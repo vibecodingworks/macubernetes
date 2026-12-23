@@ -286,11 +286,21 @@ func (c *targetConfig) client(t *tunnel) (*http.Client, func(), *problem) {
 	} else if tr.Proxy == nil {
 		tr.Proxy = http.ProxyFromEnvironment
 	}
-	wrap, err := rest.HTTPWrappersForConfig(rc, tr)
+	// SPDY uses an HTTP/1.1 upgrade. Share the exact dialer, TLS settings,
+	// proxy and authentication stack of the online client, never its HTTP/2 pool.
+	upgrade := tr.Clone()
+	upgrade.Protocols = new(http.Protocols)
+	upgrade.Protocols.SetHTTP1(true)
+	upgrade.ForceAttemptHTTP2 = false
+	upgrade.TLSNextProto = nil
+	if upgrade.TLSClientConfig != nil {
+		upgrade.TLSClientConfig.NextProtos = []string{"http/1.1"}
+	}
+	wrap, err := rest.HTTPWrappersForConfig(rc, apiTransport{tr, upgrade})
 	if err != nil {
 		return nil, nil, blocked("auth", "无法配置 API 请求凭据。")
 	}
 	client := &http.Client{Transport: wrap, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return client, tr.CloseIdleConnections, nil
+	return client, func() { tr.CloseIdleConnections(); upgrade.CloseIdleConnections() }, nil
 }
 func (c *targetConfig) base() string { return strings.TrimRight(c.url.String(), "/") }

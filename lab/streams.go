@@ -1,125 +1,300 @@
-//go:build streamtest
-
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/gorilla/websocket"
-	"k8s.io/client-go/tools/portforward"
 	"k8s.io/streaming/pkg/httpstream"
 	"k8s.io/streaming/pkg/httpstream/spdy"
 )
 
-func init() { streamTest = syntheticStreams }
+const successStatus = `{"kind":"Status","apiVersion":"v1","status":"Success"}`
 
-// The fixture never runs commands and never dials a supplied port. Only the
-// protocol upgrade and the request/response channels are real.
-func syntheticStreams(w http.ResponseWriter, r *http.Request) {
-	execStream := strings.HasSuffix(r.URL.Path, "/exec")
+// Only the separate transport regression build includes WebSocket support.
+var testWebsocket func(http.ResponseWriter, *http.Request, bool, httpstream.NewStreamHandler) httpstream.Connection
+
+type incoming struct {
+	httpstream.Stream
+	ack <-chan struct{}
+}
+
+// Only accept generated Pod identities and the fixture protocols. No shell,
+// command interpreter, subprocess or network dial is used for their contents.
+func (l *lab) syntheticStreams(id string, w http.ResponseWriter, r *http.Request, status func(int, string)) {
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) != 7 || parts[0] != "api" || parts[1] != "v1" || parts[2] != "namespaces" || parts[4] != "pods" {
+		status(http.StatusNotFound, "NotFound")
+		return
+	}
+	var known bool
+	for i := 0; i < l.n; i++ {
+		if podNamespace(i) == parts[3] && podName(id, i) == parts[5] {
+			known = true
+			break
+		}
+	}
+	if !known {
+		status(http.StatusNotFound, "NotFound")
+		return
+	}
+	if l.modeFor(id) == "streams-forbidden" {
+		status(http.StatusForbidden, "Forbidden")
+		return
+	}
+	// Mark before sending HTTP 101 so the client's second identity check
+	// deterministically sees a replacement, even on the fastest loopback.
+	if l.modeFor(id) == "replaced-during-stream" {
+		l.replaced.Store(parts[5])
+	}
+	isExec := parts[6] == "exec"
 	protocol := "portforward.k8s.io"
-	if execStream {
-		if r.URL.Query().Get("command") != "kh-smoke" {
-			http.Error(w, "unknown fixture", 400)
+	terminal := false
+	if isExec {
+		q := r.URL.Query()
+		cmd := q.Get("command")
+		terminal = cmd == "/bin/sh" || cmd == "/bin/bash"
+		if len(q["command"]) != 1 || (!terminal && cmd != "kh-smoke") || terminal && (q.Get("tty") != "true" || q.Get("stdin") != "true" || q.Get("stdout") != "true") {
+			status(http.StatusBadRequest, "UnsupportedLabCommand")
 			return
 		}
 		protocol = "v4.channel.k8s.io"
 	}
-	type incoming struct {
-		httpstream.Stream
-		ack <-chan struct{}
-	}
-	streams := make(chan incoming, 2)
+	streams := make(chan incoming, 16)
 	onStream := func(s httpstream.Stream, ack <-chan struct{}) error {
 		select {
 		case streams <- incoming{s, ack}:
 			return nil
 		default:
-			return fmt.Errorf("too many streams")
+			return fmt.Errorf("lab stream queue full")
 		}
 	}
 	var conn httpstream.Connection
-	if websocket.IsWebSocketUpgrade(r) {
-		protocol = "SPDY/3.1+portforward.k8s.io"
-		if execStream {
-			protocol = "v5.channel.k8s.io"
-		}
-		u := websocket.Upgrader{Subprotocols: []string{protocol}, HandshakeTimeout: 3 * time.Second}
-		ws, err := u.Upgrade(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer ws.Close()
-		if ws.Subprotocol() != protocol {
-			return
-		}
-		if execStream {
-			ws.WriteMessage(websocket.BinaryMessage, append([]byte{1}, []byte("fixture stdout\n")...))
-			ws.WriteMessage(websocket.BinaryMessage, append([]byte{3}, []byte(`{"kind":"Status","apiVersion":"v1","status":"Success"}`)...))
-			ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
-			return
-		}
-		conn, err = spdy.NewServerConnection(portforward.NewTunnelingConnection("fixture", ws), onStream)
-		if err != nil {
-			return
-		}
-	} else {
+	switch {
+	case testWebsocket != nil && !terminal && strings.EqualFold(r.Header.Get("Upgrade"), "websocket"):
+		conn = testWebsocket(w, r, isExec, onStream)
+	case r.Method == http.MethodPost:
 		if _, err := httpstream.Handshake(r, w, []string{protocol}); err != nil {
 			return
 		}
 		conn = spdy.NewResponseUpgrader().UpgradeResponse(w, r, onStream)
+	default:
+		status(http.StatusMethodNotAllowed, "MethodNotAllowed")
+		return
 	}
 	if conn == nil {
 		return
 	}
 	defer conn.Close()
-	conn.SetIdleTimeout(5 * time.Second)
-	received := make(map[string]httpstream.Stream)
-	for len(received) < 2 {
+	conn.SetIdleTimeout(2 * time.Minute)
+	if isExec {
+		runLabExec(conn, streams, terminal)
+	} else {
+		runLabForward(conn, streams)
+	}
+}
+
+// The peer must receive the stream acknowledgment before we write any data.
+func receiveStream(conn httpstream.Connection, streams <-chan incoming) httpstream.Stream {
+	select {
+	case <-conn.CloseChan():
+		return nil
+	case s := <-streams:
 		select {
 		case <-conn.CloseChan():
-			return
-		case s := <-streams:
-			select {
-			case <-conn.CloseChan():
-				return
-			case <-s.ack:
-			}
-			kind := s.Headers().Get("streamType")
-			if !execStream && s.Headers().Get("port") != "8080" {
-				return
-			}
-			received[kind] = s
+			return nil
+		case <-s.ack:
+			return s.Stream
 		}
 	}
-	status := received["error"]
-	if status == nil {
+}
+
+func runLabExec(conn httpstream.Connection, streams <-chan incoming, terminal bool) {
+	count := 2
+	if terminal {
+		count = 4
+	}
+	received := make(map[string]httpstream.Stream)
+	for len(received) < count {
+		s := receiveStream(conn, streams)
+		if s == nil {
+			return
+		}
+		k := s.Headers().Get("streamType")
+		if received[k] != nil {
+			return
+		}
+		received[k] = s
+	}
+	out, errs := received["stdout"], received["error"]
+	if out == nil || errs == nil {
 		return
 	}
-	if execStream {
-		out := received["stdout"]
-		if out == nil {
+	if terminal {
+		in, resize := received["stdin"], received["resize"]
+		if in == nil || resize == nil {
 			return
 		}
-		io.WriteString(out, "fixture stdout\n")
-		out.Close()
-		io.WriteString(status, `{"kind":"Status","apiVersion":"v1","status":"Success"}`)
+		go io.Copy(io.Discard, resize)
+		simulatedShell(in, out)
 	} else {
-		data := received["data"]
-		if data == nil {
-			return
-		}
-		buf := make([]byte, 4)
-		if _, err := io.ReadFull(data, buf); err != nil || string(buf) != "ping" {
-			return
-		}
-		io.WriteString(data, "pong")
-		data.Close()
+		io.WriteString(out, "fixture stdout\n")
 	}
-	status.Close()
-	<-conn.CloseChan()
+	out.Close()
+	io.WriteString(errs, successStatus)
+	errs.Close()
+	select {
+	case <-conn.CloseChan():
+	case <-time.After(3 * time.Second):
+	}
+}
+
+// Interpret only complete, literal demo words and basic terminal editing.
+// Never evaluate input, expand variables or pass bytes to a local program.
+func simulatedShell(in io.Reader, out io.Writer) {
+	reader := bufio.NewReader(in)
+	if _, err := io.WriteString(out, "Macubernetes Lab · simulated shell\r\n$ "); err != nil {
+		return
+	}
+	line := make([]byte, 0, 256)
+	afterCR, overflow := false, false
+	for {
+		c, err := reader.ReadByte()
+		if err != nil {
+			return
+		}
+		if c == '\n' && afterCR {
+			afterCR = false
+			continue
+		}
+		afterCR = c == '\r'
+		var reply string
+		switch c {
+		case 4:
+			io.WriteString(out, "\r\nlogout\r\n")
+			return
+		case 3:
+			line = line[:0]
+			overflow = false
+			reply = "^C\r\n$ "
+		case 8, 127:
+			if len(line) > 0 && !overflow {
+				line = line[:len(line)-1]
+				reply = "\b \b"
+			}
+		case '\r', '\n':
+			command := strings.TrimSpace(string(line))
+			if overflow {
+				command = "*"
+			}
+			line = line[:0]
+			overflow = false
+			reply = "\r\n"
+			switch command {
+			case "":
+			case "exit":
+				io.WriteString(out, "\r\nlogout\r\n")
+				return
+			case "hello":
+				reply += "Hello from Macubernetes Lab\r\n"
+			case "pwd":
+				reply += "/workspace\r\n"
+			case "whoami":
+				reply += "lab\r\n"
+			case "help":
+				reply += "hello   pwd   whoami   exit\r\n"
+			default:
+				reply += "Simulated shell. Type help for demo commands.\r\n"
+			}
+			reply += "$ "
+		default:
+			if c < 32 || c > 126 {
+				continue
+			}
+			if len(line) >= cap(line) {
+				overflow = true
+				continue
+			}
+			line = append(line, c)
+			reply = string(c)
+		}
+		if reply != "" {
+			if _, err := io.WriteString(out, reply); err != nil {
+				return
+			}
+		}
+	}
+}
+
+func runLabForward(conn httpstream.Connection, streams <-chan incoming) {
+	// OpenSSH and client-go handle the network. We only answer pairs of
+	// streams identified by request ID; several local clients may share a tunnel.
+	pending := map[string]httpstream.Stream{}
+	busy := make(chan struct{}, 8)
+	for {
+		s := receiveStream(conn, streams)
+		if s == nil {
+			return
+		}
+		h := s.Headers()
+		key := h.Get("requestID")
+		switch h.Get("streamType") {
+		case "error":
+			if pending[key] != nil || len(pending) >= 8 {
+				return
+			}
+			pending[key] = s
+		case "data":
+			errs := pending[key]
+			if errs == nil {
+				return
+			}
+			delete(pending, key)
+			select {
+			case busy <- struct{}{}:
+			default:
+				return
+			}
+			go func(data, errs httpstream.Stream) {
+				defer func() { <-busy }()
+				defer conn.RemoveStreams(data, errs)
+				defer errs.Close()
+				defer data.Close()
+				if data.Headers().Get("port") != "8080" || errs.Headers().Get("port") != "8080" {
+					io.WriteString(errs, "Macubernetes Lab accepts port 8080 only")
+					return
+				}
+				answerLabPort(data)
+			}(s, errs)
+		default:
+			return
+		}
+	}
+}
+
+func answerLabPort(data io.ReadWriter) {
+	var prefix [4]byte
+	if _, err := io.ReadFull(data, prefix[:]); err != nil {
+		return
+	}
+	switch string(prefix[:]) {
+	case "ping":
+		io.WriteString(data, "pong")
+	case "GET ":
+		headers := bufio.NewReader(io.LimitReader(data, 8192))
+		for {
+			line, err := headers.ReadString('\n')
+			if err != nil {
+				return
+			}
+			if line == "\r\n" || line == "\n" {
+				break
+			}
+		}
+		const body = "Macubernetes Lab\n"
+		fmt.Fprintf(data, "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(body), body)
+	}
 }

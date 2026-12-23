@@ -273,8 +273,10 @@ func TestEngine(t *testing.T) {
 	defer cancel()
 	a := c.subscribe(t, ctx, tunnel)
 	b := c.subscribe(t, ctx, direct)
-	firstA := verifySnapshot(t, a.wait(t, "online", 10*time.Second), "10.32.")
-	firstB := verifySnapshot(t, b.wait(t, "online", 5*time.Second), "10.54.")
+	initialA := a.wait(t, "online", 10*time.Second)
+	initialB := b.wait(t, "online", 5*time.Second)
+	firstA := verifySnapshot(t, initialA, "10.32.")
+	firstB := verifySnapshot(t, initialB, "10.54.")
 	l.waitSessions(t, 1)
 	if verifySnapshot(t, a.wait(t, "online", 8*time.Second), "10.32.") == firstA {
 		t.Fatal("WATCH did not modify the gateway pod")
@@ -282,12 +284,21 @@ func TestEngine(t *testing.T) {
 	if verifySnapshot(t, b.wait(t, "online", 8*time.Second), "10.54.") == firstB {
 		t.Fatal("direct WATCH did not modify the gateway pod")
 	}
+	streamsCtx, closeStreams := context.WithTimeout(ctx, 30*time.Second)
+	defer closeStreams()
+	sshDemo := c.openDemo(t, streamsCtx, tunnel, initialA.Pods)
+	directDemo := c.openDemo(t, streamsCtx, direct, initialB.Pods)
 	l.setMode(t, "blackhole")
 	outage := time.Now()
+	directDemo.exercise(t)
 	failure := a.wait(t, "retrying", 15*time.Second)
 	if failure.Pods != nil || failure.Stage != "api" {
 		t.Fatal("blackhole should identify an API fault and retain cached rows")
 	}
+	sshDemo.disconnected(t)
+	directDemo.exercise(t)
+	closeStreams()
+	t.Log("API timeout released SSH terminal and port. Direct terminal and HTTP forward remained responsive.")
 	// The other context keeps streaming while the SSH-backed API is stuck.
 	verifySnapshot(t, b.wait(t, "online", 8*time.Second), "10.54.")
 	probe(direct, "online")

@@ -60,6 +60,10 @@ extension AppDelegate {
         for route in Route.allCases.filter(\.isCatalog) {
             w.sessions[0].route = route
             try await wait(route.rawValue) { w.current?.catalog[route]?.items.isEmpty == false }
+            if route == .podmetrics {
+                try await Task.sleep(for: .milliseconds(180))
+                try snapshot("metrics")
+            }
             if route == .deployments {
                 try await Task.sleep(for: .milliseconds(230))
                 try snapshot("deployments")
@@ -72,7 +76,7 @@ extension AppDelegate {
                 try snapshot("yaml")
             }
         }
-        print("PASS nine resource types and Deployment YAML")
+        print("PASS 19 resource types and Deployment YAML")
         w.sessions[0].route = .pods
         guard let pod = w.current?.pods.first(where: { $0.name.hasPrefix("api-gateway-") }) else {
             throw Failure("sample Pod missing")

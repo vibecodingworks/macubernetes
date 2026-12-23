@@ -1,6 +1,18 @@
 import Foundation
 import Transport
 
+enum CatalogScope {
+    static func clusterWide(_ resource: String) -> Bool {
+        switch resource {
+        case "persistentvolumes", "storageclasses", "clusterroles", "clusterrolebindings",
+            "customresourcedefinitions":
+            return true
+        default:
+            return false
+        }
+    }
+}
+
 struct CatalogItem: Decodable, Identifiable, Equatable, Sendable {
     let uid, name, namespace, status, detail, ready: String
     let created: Int64
@@ -134,7 +146,12 @@ struct CatalogResponse: Sendable {
             return Self(snapshot: nil, error: reply.error, stage: reply.stage)
         }
         let scope = profile.namespace.isEmpty ? namespace : profile.namespace
-        guard let rows = reply.items, rows.allSatisfy({ scope.isEmpty || $0.namespace == scope }),
+        let cluster = CatalogScope.clusterWide(resource)
+        guard let rows = reply.items,
+            rows.allSatisfy({
+                !$0.uid.isEmpty && !$0.name.isEmpty && $0.namespace.isEmpty == cluster
+                    && (scope.isEmpty || $0.namespace == scope)
+            }),
             Set(rows.map(\.id)).count == rows.count
         else { throw Failure("资源列表无效。") }
         try Task.checkCancellation()

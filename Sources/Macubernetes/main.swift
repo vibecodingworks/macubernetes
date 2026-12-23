@@ -43,9 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func applicationWillTerminate(_ notification: Notification) { workspace.shutdown() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-    @objc func add() { if window.attachedSheet == nil { workspace.editing = Profile() } }
+    @objc func add() { if window.isKeyWindow && window.attachedSheet == nil { workspace.editing = Profile() } }
     @objc func reload() {
-        guard window.attachedSheet == nil else { return }
+        guard window.isKeyWindow, window.attachedSheet == nil else { return }
         if let i = workspace.index, workspace.sessions[i].isOnline, let id = workspace.sessions[i].selectedTab,
             let j = workspace.sessions[i].documents.firstIndex(where: { $0.id == id })
         {
@@ -59,6 +59,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
     @objc func closePage() {
+        if let key = NSApp.keyWindow, key !== window, key.sheetParent !== window {
+            key.performClose(nil)
+            return
+        }
         if let sheet = window.attachedSheet {
             sheet.performClose(nil)
             return
@@ -71,12 +75,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func chooseCluster(_ sender: NSMenuItem) {
         let ids = workspace.orderedInstances
-        guard window.attachedSheet == nil, ids.indices.contains(sender.tag) else { return }
+        guard window.isKeyWindow, window.attachedSheet == nil, ids.indices.contains(sender.tag) else { return }
         workspace.selection = ids[sender.tag]
         if let id = workspace.folders.folderID(for: workspace.selection) { workspace.layout.closed.remove(id) }
     }
-    @objc func forwardPage() { if let i = workspace.index { workspace.sessions[i].changeTab(1) } }
-    @objc func backPage() { if let i = workspace.index { workspace.sessions[i].changeTab(-1) } }
+    @objc func forwardPage() {
+        if window.isKeyWindow, let i = workspace.index { workspace.sessions[i].changeTab(1) }
+    }
+    @objc func backPage() { if window.isKeyWindow, let i = workspace.index { workspace.sessions[i].changeTab(-1) } }
     @objc func toggleNav() {
         NotificationCenter.default.post(name: Notification.Name("MacubernetesNavigator"), object: nil)
     }
@@ -86,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func toggleDock() { if let i = workspace.index { workspace.sessions[i].showDock.toggle() } }
     @objc func search() {
-        guard window.attachedSheet == nil, let i = workspace.index else { return }
+        guard window.isKeyWindow, window.attachedSheet == nil, let i = workspace.index else { return }
         if workspace.sessions[i].currentDocument != nil {
             NotificationCenter.default.post(name: .documentFind, object: nil)
             return

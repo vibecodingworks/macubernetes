@@ -144,7 +144,7 @@ struct DocumentTabs: View {
                     Button {
                         s.selectedTab = nil
                     } label: {
-                        Label(s.route.rawValue, systemImage: s.route.icon).padding(.horizontal, 14)
+                        Label(s.route.navigatorTitle, systemImage: s.route.icon).padding(.horizontal, 14)
                             .frame(height: 30).contentShape(Rectangle())
                     }.buttonStyle(.plain).id("root")
                         .background(.primary.opacity(s.selectedTab == nil ? 0.075 : 0))

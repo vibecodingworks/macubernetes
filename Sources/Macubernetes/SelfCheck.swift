@@ -145,10 +145,19 @@ extension AppDelegate {
             if let sheet = window.attachedSheet?.contentView { try snapshot("settings", sheet) }
             w.editing = nil
             try await Task.sleep(for: .milliseconds(350))
+            let streams = try await checkStreams()
+            let stalledAt = ProcessInfo.processInfo.systemUptime
             w.simulate(.blackhole)
             try await until("stale within 15s", 15) { w.sessions[0].stale && w.sessions[0].offline }
             try await Task.sleep(for: .milliseconds(150))
             try snapshot("offline")
+            guard streams.0.phase == .ended, streams.1.phase == .ended, streams.2.phase == .running else {
+                throw Failure("offline shell or forwarding not isolated")
+            }
+            try await checkForward(streams.2)
+            for stream in [streams.0, streams.1, streams.2] { stream.window?.close() }
+            guard w.streams.isEmpty else { throw Failure("window cleanup") }
+            print("PASS isolated terminal and forwarding cancellation on API stall")
             guard let tab = w.sessions[0].documents.first(where: { $0.isLog }) else {
                 throw Failure("missing frozen tab")
             }
@@ -186,6 +195,25 @@ extension AppDelegate {
                 }
             }
             print("PASS 30 warm selections + layout, not physical frame time, p95", Int(timings.sorted()[28]), "ms")
+            if ProcessInfo.processInfo.environment["KH_QA_LONG_STALL"] == "1" {
+                let previous = w.sessions[1].updated
+                w.selection = "tunnel"
+                w.editing = tunnel
+                try await Task.sleep(for: .milliseconds(600))
+                guard window.attachedSheet != nil else { throw Failure("offline settings") }
+                w.editing = nil
+                var gaps: [Double] = []
+                while ProcessInfo.processInfo.systemUptime - stalledAt < 60 {
+                    let now = ProcessInfo.processInfo.systemUptime
+                    try await Task.sleep(for: .milliseconds(100))
+                    gaps.append(ProcessInfo.processInfo.systemUptime - now)
+                    guard w.sessions[0].stale, w.sessions[1].isOnline else { throw Failure("long stall isolation") }
+                }
+                guard w.sessions[1].updated != previous else { throw Failure("healthy watch silent") }
+                print(
+                    "PASS settings and 60s API stall, max 100ms task wake delay ms",
+                    Int(max(0, (gaps.max() ?? 0) - 0.1) * 1000))
+            }
             w.simulate(.normal)
             try await until("API automatic recovery", 42) { w.sessions[0].isOnline }
             w.selection = "tunnel"

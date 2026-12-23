@@ -12,9 +12,6 @@ import (
 
 type obj = map[string]any
 
-// Only registered in lab builds with -tags streamtest.
-var streamTest http.HandlerFunc
-
 var apps = []string{
 	"api-gateway", "auth-service", "web-frontend", "redis", "sync-worker", "postgres", "queue", "report-worker",
 	"metrics-agent", "cert-issuer", "billing-api", "preview", "registry", "coredns", "event-router", "proxy",
@@ -116,8 +113,8 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 		status(403, "Forbidden")
 		return
 	}
-	if streamTest != nil && (r.Method == "POST" || r.Method == "GET") && (strings.HasSuffix(path, "/exec") || strings.HasSuffix(path, "/portforward")) {
-		streamTest(w, r)
+	if (r.Method == "POST" || r.Method == "GET") && (strings.HasSuffix(path, "/exec") || strings.HasSuffix(path, "/portforward")) {
+		l.syntheticStreams(id, w, r, status)
 		return
 	}
 	if r.Method != "GET" {
@@ -227,7 +224,8 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 				status(http.StatusForbidden, "Forbidden")
 			} else {
 				meta := pod["metadata"].(obj)
-				if mode == "replaced-during-log" && l.replaced.Load() == meta["uid"] {
+				if mode == "replaced-before-stream" || (mode == "replaced-during-log" && l.replaced.Load() == meta["uid"]) ||
+					(mode == "replaced-during-stream" && l.replaced.Load() == meta["name"]) {
 					meta["uid"] = meta["uid"].(string) + "-replacement"
 				}
 				send(pod)

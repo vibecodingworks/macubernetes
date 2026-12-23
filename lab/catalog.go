@@ -38,7 +38,7 @@ func discovery(path string) obj {
 	if path == "/apis" {
 		groups := []obj{}
 		seen := map[string]bool{}
-		for _, r := range catalogKinds {
+		for _, r := range allKinds {
 			group, version, ok := strings.Cut(r.version, "/")
 			if !ok || seen[group] {
 				continue
@@ -59,12 +59,16 @@ func discovery(path string) obj {
 			{"name": "pods/log", "kind": "Pod", "namespaced": true, "verbs": []string{"get"}},
 		}
 	}
-	for _, r := range catalogKinds {
+	for _, r := range allKinds {
 		if path != apiBase(r.version) {
 			continue
 		}
 		version = r.version
-		resources = append(resources, obj{"name": r.resource, "kind": r.kind, "namespaced": true, "verbs": []string{"get", "list"}})
+		verbs := []string{"get", "list"}
+		if r.kind == "PodMetrics" {
+			verbs = []string{"list"}
+		}
+		resources = append(resources, obj{"name": r.resource, "kind": r.kind, "namespaced": !r.clusterScoped(), "verbs": verbs})
 	}
 	if version == "" {
 		return nil
@@ -75,7 +79,7 @@ func discovery(path string) obj {
 // Accept only exact, read-only Kubernetes API paths. A name is only meaningful
 // in a namespace, and the same names in the two clusters have distinct UIDs.
 func (l *lab) catalog(id, path string, watch bool, send func(any), status func(int, string)) bool {
-	for _, r := range catalogKinds {
+	for _, r := range allKinds {
 		tail, ok := strings.CutPrefix(path, apiBase(r.version)+"/")
 		if !ok {
 			continue
@@ -84,7 +88,9 @@ func (l *lab) catalog(id, path string, watch bool, send func(any), status func(i
 		ns, name := "", ""
 		switch {
 		case len(parts) == 1 && parts[0] == r.resource:
-		case (len(parts) == 3 || len(parts) == 4) && parts[0] == "namespaces" && parts[1] != "" && parts[2] == r.resource:
+		case len(parts) == 2 && r.clusterScoped() && parts[0] == r.resource:
+			name = parts[1]
+		case !r.clusterScoped() && (len(parts) == 3 || len(parts) == 4) && parts[0] == "namespaces" && parts[1] != "" && parts[2] == r.resource:
 			ns = parts[1]
 			if len(parts) == 4 {
 				name = parts[3]
@@ -97,12 +103,33 @@ func (l *lab) catalog(id, path string, watch bool, send func(any), status func(i
 			return true
 		}
 		mode := l.modeFor(id)
+		if r.kind == "PodMetrics" {
+			switch {
+			case name != "":
+				status(404, "NotFound")
+				return true
+			case mode == "metrics-unavailable":
+				status(503, "ServiceUnavailable")
+				return true
+			case mode == "metrics-forbidden":
+				status(403, "Forbidden")
+				return true
+			}
+		}
 		if (mode == "catalog-forbidden" && name == "") || (mode == "document-forbidden" && name != "") {
 			status(http.StatusForbidden, "Forbidden")
 			return true
 		}
 		items := []obj{}
-		for _, i := range r.apps {
+		count := len(r.apps)
+		if r.kind == "PodMetrics" {
+			count = l.n
+		}
+		for index := 0; index < count; index++ {
+			i := index
+			if r.kind != "PodMetrics" {
+				i = r.apps[index]
+			}
 			if ns != "" && podNamespace(i) != ns {
 				continue
 			}
@@ -127,6 +154,11 @@ func (l *lab) catalog(id, path string, watch bool, send func(any), status func(i
 }
 
 func (l *lab) sampleResource(id string, r catalogKind, i int) obj {
+	switch r.kind {
+	case "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "CronJob", "Job", "Service", "Ingress", "Event":
+	default:
+		return l.platformResource(id, r, i)
+	}
 	app, ns := apps[i], podNamespace(i)
 	name := app
 	if r.kind == "ReplicaSet" {

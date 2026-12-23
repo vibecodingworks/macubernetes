@@ -10,6 +10,7 @@ type session struct {
 	p               Profile
 	emit            func(Event)
 	expose          func(*activeClient)
+	changed         func(*activeClient, Pod, bool)
 	tunnel          *tunnel
 	destination     string
 	server, version string
@@ -180,6 +181,7 @@ func (s *session) follow(parent context.Context, k *kube, data podCache, rv stri
 	publish := func() { s.report("online", "watch", "Pod 列表已同步，正在订阅变更。", 0, data.rows()) }
 	var flush <-chan time.Time
 	ready := false
+	var live *activeClient
 	for {
 		select {
 		case <-ctx.Done():
@@ -210,7 +212,8 @@ func (s *session) follow(parent context.Context, k *kube, data podCache, rv stri
 					s.online = true
 					if s.expose != nil {
 						// A fresh scope is required even after a 410 and same-client re-list.
-						s.expose(&activeClient{profile: s.p, lifetime: ctx, client: k})
+						live = &activeClient{profile: s.p, lifetime: ctx, client: k}
+						s.expose(live)
 						defer s.expose(nil)
 					}
 					publish()
@@ -224,6 +227,9 @@ func (s *session) follow(parent context.Context, k *kube, data podCache, rv stri
 				continue
 			default:
 				return transient("watch", "订阅事件类型无效。")
+			}
+			if s.changed != nil && live != nil {
+				s.changed(live, c.pod, c.kind == "DELETED")
 			}
 			if len(data) > 20000 {
 				return blocked("api", "当前订阅超过 20,000 个 Pod，请指定命名空间。")

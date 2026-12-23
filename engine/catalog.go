@@ -43,21 +43,31 @@ type readRoute struct{ prefix, kind string }
 // No discovery-based fallback: credentials, arbitrary paths, and write or
 // streaming subresources are deliberately outside this list of GET routes.
 var readRoutes = map[string]readRoute{
-	"pods":         {"/api/v1", "Pod"},
-	"services":     {"/api/v1", "Service"},
-	"events":       {"/api/v1", "Event"},
-	"deployments":  {"/apis/apps/v1", "Deployment"},
-	"statefulsets": {"/apis/apps/v1", "StatefulSet"},
-	"daemonsets":   {"/apis/apps/v1", "DaemonSet"},
-	"replicasets":  {"/apis/apps/v1", "ReplicaSet"},
-	"jobs":         {"/apis/batch/v1", "Job"},
-	"cronjobs":     {"/apis/batch/v1", "CronJob"},
-	"ingresses":    {"/apis/networking.k8s.io/v1", "Ingress"},
+	"pods":                      {"/api/v1", "Pod"},
+	"services":                  {"/api/v1", "Service"},
+	"events":                    {"/api/v1", "Event"},
+	"deployments":               {"/apis/apps/v1", "Deployment"},
+	"statefulsets":              {"/apis/apps/v1", "StatefulSet"},
+	"daemonsets":                {"/apis/apps/v1", "DaemonSet"},
+	"replicasets":               {"/apis/apps/v1", "ReplicaSet"},
+	"jobs":                      {"/apis/batch/v1", "Job"},
+	"cronjobs":                  {"/apis/batch/v1", "CronJob"},
+	"ingresses":                 {"/apis/networking.k8s.io/v1", "Ingress"},
+	"podmetrics":                {"/apis/metrics.k8s.io/v1beta1", "PodMetrics"},
+	"configmaps":                {"/api/v1", "ConfigMap"},
+	"persistentvolumeclaims":    {"/api/v1", "PersistentVolumeClaim"},
+	"persistentvolumes":         {"/api/v1", "PersistentVolume"},
+	"storageclasses":            {"/apis/storage.k8s.io/v1", "StorageClass"},
+	"roles":                     {"/apis/rbac.authorization.k8s.io/v1", "Role"},
+	"rolebindings":              {"/apis/rbac.authorization.k8s.io/v1", "RoleBinding"},
+	"clusterroles":              {"/apis/rbac.authorization.k8s.io/v1", "ClusterRole"},
+	"clusterrolebindings":       {"/apis/rbac.authorization.k8s.io/v1", "ClusterRoleBinding"},
+	"customresourcedefinitions": {"/apis/apiextensions.k8s.io/v1", "CustomResourceDefinition"},
 }
 
 func (q readQuery) target(k *kube, single bool) (string, string, *problem) {
 	route, ok := readRoutes[q.Resource]
-	if !ok || (!single && q.Resource == "pods") {
+	if !ok || (!single && q.Resource == "pods") || (single && q.Resource == "podmetrics") {
 		return "", "", blocked("config", "不支持此资源。")
 	}
 	ns := q.Namespace
@@ -67,6 +77,9 @@ func (q readQuery) target(k *kube, single bool) (string, string, *problem) {
 	if q.Profile.Namespace != "" && ns != q.Profile.Namespace {
 		return "", "", blocked("config", "请求超出此连接的命名空间范围。")
 	}
+	if route.clusterScoped() && ns != "" {
+		return "", "", blocked("config", "命名空间限定的连接不能读取集群级资源。")
+	}
 	endpoint := k.base + route.prefix
 	if ns != "" {
 		if len(validation.IsDNS1123Label(ns)) != 0 {
@@ -74,10 +87,14 @@ func (q readQuery) target(k *kube, single bool) (string, string, *problem) {
 		}
 		endpoint += "/namespaces/" + ns
 	}
-	endpoint += "/" + q.Resource
+	if q.Resource == "podmetrics" {
+		endpoint += "/pods"
+	} else {
+		endpoint += "/" + q.Resource
+	}
 	if single {
-		if ns == "" || q.UID == "" || len(validation.IsDNS1123Subdomain(q.Name)) != 0 {
-			return "", "", blocked("config", "请从列表中重新选择带命名空间和 UID 的对象。")
+		if (!route.clusterScoped() && ns == "") || q.UID == "" || len(q.UID) > 128 || !route.validName(q.Name) {
+			return "", "", blocked("config", "请从列表中重新选择有效的资源对象。")
 		}
 		endpoint += "/" + q.Name
 	}
@@ -91,8 +108,10 @@ type objectMeta struct {
 }
 
 type catalogObject struct {
+	catalogFields
 	Metadata objectMeta
 	Spec     struct {
+		catalogStorageSpec
 		Replicas, Completions *int
 		Suspend, Paused       bool
 		Template              struct {
@@ -106,6 +125,8 @@ type catalogObject struct {
 		Rules []struct{ Host string }
 	}
 	Status struct {
+		Phase                                                         string
+		Capacity                                                      map[string]string
 		ReadyReplicas, NumberReady, DesiredNumberScheduled, Succeeded int
 		Active                                                        activity
 		Conditions                                                    []struct{ Type, Status string }
@@ -160,6 +181,10 @@ func (c catalogObject) item(resource string) catalogItem {
 		addresses = append(addresses, firstText(x.IP, x.Hostname))
 	}
 	switch resource {
+	case "podmetrics":
+		row = c.metricsRow(row)
+	case "configmaps", "persistentvolumes", "persistentvolumeclaims", "storageclasses", "customresourcedefinitions", "roles", "rolebindings", "clusterroles", "clusterrolebindings":
+		c.describe(resource, &row)
 	case "services":
 		row.Status = firstText(s.Type, "ClusterIP")
 		row.Detail = firstText(strings.Join(addresses, ", "), s.ExternalName, s.ClusterIP)
@@ -255,12 +280,19 @@ func (s *server) catalog(ctx context.Context, q readQuery) catalogResult {
 		if bad != nil {
 			return nil, bad
 		}
-		kind := readRoutes[q.Resource].kind
+		route := readRoutes[q.Resource]
+		kind := route.kind
 		rows := make([]catalogItem, 0)
 		seen := map[string]bool{}
 		bad = readPages(ctx, k, endpoint, kind+"List", kind, q.Resource, func(obj catalogObject) *problem {
 			m := obj.Metadata
-			if m.UID == "" || seen[m.UID] || len(m.UID) > 128 || len(validation.IsDNS1123Label(m.Namespace)) > 0 || len(validation.IsDNS1123Subdomain(m.Name)) > 0 || (ns != "" && m.Namespace != ns) {
+			if q.Resource == "podmetrics" {
+				// Metrics snapshots have no stable API UID. They never open a document.
+				m.UID = m.Namespace + "/" + m.Name
+				obj.Metadata.UID = m.UID
+			}
+			if m.UID == "" || seen[m.UID] || (q.Resource != "podmetrics" && len(m.UID) > 128) ||
+				!route.validNamespace(m.Namespace, ns) || !route.validName(m.Name) {
 				return blocked("api", "资源列表身份或命名空间异常，请刷新。")
 			}
 			seen[m.UID] = true
@@ -268,6 +300,14 @@ func (s *server) catalog(ctx context.Context, q readQuery) catalogResult {
 			return nil
 		})
 		if bad != nil {
+			if q.Resource == "podmetrics" {
+				switch bad.stage {
+				case "rbac":
+					return nil, blocked("rbac", "当前身份缺少 Pod 指标读取权限（403，list pods.metrics.k8s.io）。")
+				case "api":
+					return nil, transient("metrics", "无法读取 Pod 指标，请检查 metrics.k8s.io API、metrics-server 和网络连接。")
+				}
+			}
 			return nil, bad
 		}
 		sort.Slice(rows, func(i, j int) bool {

@@ -25,10 +25,11 @@ import (
 
 type server struct {
 	pb.UnimplementedEngineServer
-	token  string
-	mu     sync.Mutex
-	next   uint64
-	active map[string]subscription
+	token   string
+	mu      sync.Mutex
+	next    uint64
+	active  map[string]subscription
+	streams map[string]*podStream
 }
 type subscription struct {
 	generation uint64
@@ -64,6 +65,8 @@ func (s *server) Call(ctx context.Context, q *pb.Request) (*pb.Response, error) 
 		return &pb.Response{Payload: "pong"}, nil
 	}
 	switch q.Command {
+	case "terminalInput", "terminalResize", "streamClose":
+		return s.streamControl(ctx, q)
 	case "catalog", "document", "podLogs":
 		var query readQuery
 		if json.Unmarshal([]byte(q.Payload), &query) != nil {
@@ -109,6 +112,12 @@ func (s *server) Call(ctx context.Context, q *pb.Request) (*pb.Response, error) 
 func (s *server) Subscribe(q *pb.Request, stream pb.Engine_SubscribeServer) error {
 	if err := s.authorize(q); err != nil {
 		return err
+	}
+	if q.Command == "terminal" || q.Command == "forward" {
+		return s.subscribePod(q, stream)
+	}
+	if q.Command != "subscribe" && q.Command != "" {
+		return status.Error(codes.Unimplemented, "Unknown subscription")
 	}
 	var p Profile
 	if err := json.Unmarshal([]byte(q.Payload), &p); err != nil || p.ID == "" {
@@ -164,7 +173,7 @@ func (s *server) Subscribe(q *pb.Request, stream pb.Engine_SubscribeServer) erro
 			s.active[p.ID] = current
 		}
 	}
-	worker := session{p: p, emit: send, expose: expose}
+	worker := session{p: p, emit: send, expose: expose, changed: s.podChanged}
 	worker.run(ctx)
 	return sendErr
 }
@@ -209,6 +218,9 @@ func serve() error {
 	srv.mu.Lock()
 	for _, a := range srv.active {
 		a.cancel()
+	}
+	for _, stream := range srv.streams {
+		stream.cancel(nil)
 	}
 	srv.mu.Unlock()
 	done := make(chan struct{})

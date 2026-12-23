@@ -2,7 +2,7 @@
 
 A native macOS Kubernetes client with per-cluster SSH tunnels, isolated kubeconfigs and offline snapshots.
 
-Macubernetes 是一个只读的 macOS Kubernetes 客户端。选择实例后，可以筛选 Pod、查看容器和镜像、按节点或命名空间定位工作负载。连接中断时，当前实例保留带时间标记的快照，其他实例继续更新。
+Macubernetes 是一个原生 macOS Kubernetes 客户端。选择实例后，可以筛选 Pod、查看容器和镜像、按节点或命名空间定位工作负载。连接中断时，当前实例保留带时间标记的快照，其他实例继续更新。
 
 [下载 0.1.0 历史预览版](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.1.0) · [断网预览](docs/screenshots/offline.png) · [配置连接](docs/screenshots/add.png) · [实验环境](lab/README.md)
 
@@ -56,7 +56,17 @@ Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Node
 
 双击 Pod 打开[日志](docs/screenshots/logs.png)，可切换容器、上一实例、最近行数和自动刷新。自动刷新仅在标签可见时每 5 秒读取一次。每次最多 2,000 行、1 MiB。识别出的敏感内容会遮盖，业务自定义信息仍可能出现在快照里。分享前请检查。断线时可重看[上一次读取的内容](docs/screenshots/frozen.png)。已打开的标签按 UID 识别资源，同名重建后的对象需要重新打开。
 
-每个实例支持 12 个只读文档标签。右键标签可关闭其他或全部标签。正常退出时记住窗口与面板尺寸、资源导航展开状态、当前实例和资源页。日志、资源内容、筛选词和文档标签不会写入布局偏好。此版本未提供终端、端口转发或集群写操作。
+每个实例支持 12 个只读文档标签。右键标签可关闭其他或全部标签。正常退出时记住窗口与面板尺寸、资源导航展开状态、当前实例和资源页。日志、资源内容、筛选词和文档标签不会写入布局偏好。
+
+### 0.3.0 排障工作区
+
+在 Pod 检查器中点终端图标，选择容器和 Shell 后手动连接。[终端](docs/screenshots/terminal.png) 使用 SwiftTerm 和 Kubernetes 的 SPDY 协议。输入会在目标容器执行。实验终端仅接受少量模拟命令，输入 `help` 查看。运行时需要容器有对应 Shell，且身份可以创建 `pods/exec`。本地终端历史不写入文件，目标容器仍可能保存历史。
+
+点双向箭头打开[端口转发](docs/screenshots/forward.png)。只监听 127.0.0.1，留空自动分配本地端口，需有创建 `pods/portforward` 的权限。实验环境可用远端 8080，通过本地地址访问模拟 HTTP 服务。其他本地进程也可以访问该端口。
+
+两个窗口固定实例、命名空间和 Pod UID。断开连接、目标被替换或关闭窗口时，客户端停止流，不会自动重发输入。断开后远端进程是否继续工作取决于容器和命令。代理须支持 SPDY 升级。
+
+[Pod Metrics](docs/screenshots/metrics.png) 汇总容器 CPU 和内存，依赖 metrics.k8s.io。配置与存储包括 ConfigMaps、PVC、PV 和 StorageClasses。访问控制包括 Roles、RoleBindings、ClusterRoles、ClusterRoleBindings。CRD 页面显示定义及服务版本。受限命名空间下部分集群范围视图不可用，ConfigMap 内容按键名遮盖。
 
 ## 从源码构建
 

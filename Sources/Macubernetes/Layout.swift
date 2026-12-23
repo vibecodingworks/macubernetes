@@ -8,6 +8,7 @@ struct WorkspaceLayout: Codable {
     }
     var showNav = true, workloads = true, network = true
     var navWidth: CGFloat = 215, inspectorWidth: CGFloat = 285, dockHeight: CGFloat = 162
+    var expandedGroups: Set<String>?
     var closed: Set<String> = []
     var last = ""
     var panes = [String: Pane]()

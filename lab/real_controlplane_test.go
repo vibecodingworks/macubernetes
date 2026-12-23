@@ -321,6 +321,7 @@ users:
 	}
 	checkResources()
 	checkRealCatalog(t, rpc, profile, id, request)
+	checkRealPlatform(t, rpc, profile, id, request)
 	path := "/api/v1/namespaces/default/pods"
 	body := fmt.Sprintf(`{"apiVersion":"v1","kind":"Pod","metadata":{"name":"watch-%s"},"spec":{"containers":[{"name":"test","image":"local.invalid/observe:1"}]}}`, id)
 	if code, out := request("POST", path, body); code != 201 {

@@ -46,12 +46,35 @@ enum Route: String, CaseIterable, Identifiable {
     case services = "Services"
     case ingresses = "Ingresses"
     case events = "Events"
+    case podmetrics = "PodMetrics"
+    case configmaps = "ConfigMaps"
+    case persistentvolumeclaims = "PersistentVolumeClaims"
+    case persistentvolumes = "PersistentVolumes"
+    case storageclasses = "StorageClasses"
+    case roles = "Roles"
+    case rolebindings = "RoleBindings"
+    case clusterroles = "ClusterRoles"
+    case clusterrolebindings = "ClusterRoleBindings"
+    case customresourcedefinitions = "CustomResourceDefinitions"
+    static let storage: [Route] = [.configmaps, .persistentvolumeclaims, .persistentvolumes, .storageclasses]
+    static let access: [Route] = [.roles, .rolebindings, .clusterroles, .clusterrolebindings]
+    static let extras: [Route] = [.podmetrics, .customresourcedefinitions] + storage + access
+    var navigatorTitle: String {
+        switch self {
+        case .persistentvolumeclaims: return "PVCs"
+        case .persistentvolumes: return "PVs"
+        case .customresourcedefinitions: return "CRDs"
+        case .podmetrics: return "Pod Metrics"
+        default: return rawValue
+        }
+    }
     static let workloads: [Route] = [
         .pods, .deployments, .statefulsets, .daemonsets, .replicasets, .jobs, .cronjobs,
     ]
     static let network: [Route] = [.services, .ingresses]
     var isCatalog: Bool {
-        self == .events || Self.network.contains(self) || (self != .pods && Self.workloads.contains(self))
+        Self.extras.contains(self) || self == .events || Self.network.contains(self)
+            || (self != .pods && Self.workloads.contains(self))
     }
     case connection = "连接诊断"
     var id: String { rawValue }
@@ -70,6 +93,14 @@ enum Route: String, CaseIterable, Identifiable {
         case .services: return "network"
         case .ingresses: return "arrow.down.right.and.arrow.up.left"
         case .events: return "list.bullet.rectangle"
+        case .configmaps: return "doc.text"
+        case .persistentvolumeclaims: return "externaldrive.badge.checkmark"
+        case .persistentvolumes: return "externaldrive"
+        case .storageclasses: return "internaldrive"
+        case .roles, .clusterroles: return "person.badge.key"
+        case .rolebindings, .clusterrolebindings: return "person.2"
+        case .customresourcedefinitions: return "puzzlepiece.extension"
+        case .podmetrics: return "chart.bar"
         case .connection: return "waveform.path.ecg"
         }
     }

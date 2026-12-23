@@ -1,0 +1,239 @@
+import AppKit
+import SwiftTerm
+import SwiftUI
+import Transport
+
+enum StreamKind: String {
+    case terminal, forward
+    var title: String { self == .terminal ? "容器终端" : "端口转发" }
+}
+
+struct StreamEvent: Decodable, Sendable {
+    let streamID, state, stage, error, text: String
+    let localPort: Int
+}
+
+extension Workspace {
+    @discardableResult func openStream(_ session: Session, _ pod: Pod, _ kind: StreamKind) -> PodStream? {
+        guard let rpc, session.isOnline, session.snapshot.index[pod.uid] != nil,
+            sessions.contains(where: { $0.id == session.id && $0.generation == session.generation && $0.isOnline })
+        else {
+            alertText = "实例已断开，请重新连接后再操作。"
+            return nil
+        }
+        guard streams.count < 16 else {
+            alertText = "请先关闭部分终端或端口转发窗口。"
+            return nil
+        }
+        let stream = PodStream(owner: self, session: session, pod: pod, rpc: rpc, kind: kind)
+        streams[stream.id] = stream
+        stream.present()
+        return stream
+    }
+}
+
+/// A window is bound to a single Pod UID and connection generation. It is never reused.
+@MainActor final class PodStream: NSObject, ObservableObject, NSWindowDelegate, TerminalViewDelegate {
+    enum Phase { case initial, starting, running, ended }
+    let id = UUID().uuidString
+    let profile: Profile, generation: UUID, pod: Pod, kind: StreamKind, rpc: EngineRPC
+    private weak var workspace: Workspace?
+    private(set) var window: NSWindow?
+    @Published private(set) var phase: Phase = .initial
+    @Published private(set) var message = ""
+    @Published var container: String
+    @Published var shell = "/bin/sh"
+    @Published var remote = "8080"
+    @Published var local = ""
+    private(set) var port = 0
+    var endpoint: String { "127.0.0.1:\(port)" }
+    private(set) var testTail = ""
+    private var reader: Task<Void, Never>?, sender: Task<Void, Never>?
+    private var pending = [(command: String, payload: String)]()
+    private var columns = 92, rows = 26
+    lazy var terminal: TerminalView = {
+        let t = TerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 460))
+        t.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        t.nativeBackgroundColor = NSColor(srgbRed: 0.095, green: 0.105, blue: 0.12, alpha: 1)
+        t.nativeForegroundColor = NSColor(white: 0.92, alpha: 1)
+        t.changeScrollback(2500)
+        t.terminalDelegate = self
+        return t
+    }()
+    init(owner: Workspace, session: Session, pod: Pod, rpc: EngineRPC, kind: StreamKind) {
+        self.workspace = owner
+        self.profile = session.profile
+        self.generation = session.generation
+        self.pod = pod
+        self.rpc = rpc
+        self.kind = kind
+        self.container = pod.containers?.first ?? ""
+        super.init()
+    }
+    func present() {
+        let isTTY = kind == .terminal
+        var mask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
+        if isTTY { mask.insert(.resizable) }
+        let w = NSWindow(contentRect: .zero, styleMask: mask, backing: .buffered, defer: false)
+        w.title = "\(kind.title) · \(profile.name) / \(pod.namespace) / \(pod.name)"
+        w.isReleasedWhenClosed = false
+        w.delegate = self
+        w.contentView = NSHostingView(
+            rootView: StreamPanel(stream: self).background(Color(nsColor: .windowBackgroundColor)))
+        w.contentMinSize = .init(width: isTTY ? 640 : 470, height: isTTY ? 340 : 220)
+        w.setContentSize(.init(width: isTTY ? 844 : 470, height: isTTY ? 516 : 220))
+        w.center()
+        window = w
+        if qaMode {
+            w.setFrameOrigin(.init(x: -16000, y: -16000))
+            w.orderBack(nil)
+        } else {
+            w.makeKeyAndOrderFront(nil)
+        }
+    }
+    func windowWillClose(_ notification: Notification) {
+        finish("窗口已关闭")
+        window?.contentView = nil
+        window = nil
+        workspace?.streams.removeValue(forKey: id)
+    }
+    func verify(_ sessions: [Session]) {
+        guard phase != .ended else { return }
+        guard let s = sessions.first(where: { $0.id == profile.id && $0.generation == generation }),
+            s.isOnline, s.profile == profile, let i = s.snapshot.index[pod.uid],
+            s.pods[i].namespace == pod.namespace, s.pods[i].name == pod.name
+        else {
+            finish("连接中断或 Pod 已变更。请从实例重新打开。")
+            return
+        }
+    }
+    var valid: Bool {
+        if kind == .terminal { return !container.isEmpty }
+        return (1...65535).contains(Int(remote) ?? -1) && (local.isEmpty || (1...65535).contains(Int(local) ?? -1))
+    }
+    func start() {
+        guard phase == .initial, valid, let workspace else { return }
+        verify(workspace.sessions)
+        guard phase == .initial else { return }
+        phase = .starting
+        message = "正在连接"
+        reader = Task { [weak self, kind, rpc, profile, id, pod, container, shell, columns, rows, local, remote] in
+            do {
+                let profileData = try await profile.runtimePayload()
+                let data: [String: Any] = [
+                    "profile": try JSONSerialization.jsonObject(with: Data(profileData.utf8)),
+                    "streamID": id, "namespace": pod.namespace, "name": pod.name, "uid": pod.uid,
+                    "container": container, "shell": shell, "columns": columns, "rows": rows,
+                    "localPort": Int(local) ?? 0, "remotePort": Int(remote) ?? 0,
+                ]
+                try Task.checkCancellation()
+                let payload = String(decoding: try JSONSerialization.data(withJSONObject: data), as: UTF8.self)
+                for try await line in rpc.subscribe(payload, command: kind.rawValue) {
+                    try Task.checkCancellation()
+                    let e = try JSONDecoder().decode(StreamEvent.self, from: Data(line.utf8))
+                    guard let self, e.streamID == id else { throw Failure("stream identity") }
+                    self.accept(e)
+                    if self.phase == .ended { return }
+                    await Task.yield()
+                }
+                self?.finish("会话已结束")
+            } catch {
+                if !Task.isCancelled { self?.finish("会话中断，请从 Pod 重新打开。") }
+            }
+        }
+    }
+    private func accept(_ e: StreamEvent) {
+        guard phase != .ended else { return }
+        switch e.state {
+        case "ready":
+            port = e.localPort
+            phase = .running
+            message = "已连接"
+            if kind == .terminal {
+                resize()
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.phase == .running else { return }
+                    self.window?.makeFirstResponder(self.terminal)
+                }
+            }
+        case "output" where kind == .terminal:
+            terminal.feed(text: e.text)
+            if qaMode { testTail = String((testTail + e.text).suffix(4096)) }
+        case "closed": finish("会话已结束")
+        default: finish(e.error.isEmpty ? "会话异常，请重新打开。" : e.error)
+        }
+    }
+    func finish(_ reason: String) {
+        guard phase != .ended else { return }
+        let started = phase != .initial
+        phase = .ended
+        message = reason
+        pending.removeAll()
+        reader?.cancel()
+        sender?.cancel()
+        reader = nil
+        sender = nil
+        if started {
+            Task { [id, rpc] in
+                _ = try? await rpc.call("streamClose", "{\"streamID\":\"\(id)\"}", timeout: 2)
+            }
+        }
+    }
+    private func enqueue(_ action: String, _ body: [String: Any]) {
+        guard phase == .running else { return }
+        var data = body
+        data["streamID"] = id
+        guard let json = try? JSONSerialization.data(withJSONObject: data), pending.count < 128 else {
+            finish("输入队列已满，会话已停止。请检查容器执行结果。")
+            return
+        }
+        if action == "terminalResize", pending.last?.command == action { pending.removeLast() }
+        pending.append((action, String(decoding: json, as: UTF8.self)))
+        guard sender == nil else { return }
+        sender = Task { [weak self] in
+            guard let self else { return }
+            defer { self.sender = nil }
+            while !Task.isCancelled && self.phase == .running && !self.pending.isEmpty {
+                let next = self.pending.removeFirst()
+                do {
+                    let raw = try await self.rpc.call(next.command, next.payload, timeout: 4)
+                    let e = try JSONDecoder().decode(StreamEvent.self, from: Data(raw.utf8))
+                    guard e.streamID == self.id, e.state == "ok" else {
+                        self.finish(e.error.isEmpty ? "输入未确认，会话已关闭。" : e.error)
+                        return
+                    }
+                } catch {
+                    self.finish("输入状态未知，会话已停止。请检查容器执行结果。")
+                }
+            }
+        }
+    }
+    private func resize() { enqueue("terminalResize", ["columns": columns, "rows": rows]) }
+    func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+        guard newCols > 0, newRows > 0 else { return }
+        columns = newCols
+        rows = newRows
+        resize()
+    }
+    func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        guard phase == .running else { return }
+        guard data.count <= 16384, let value = String(bytes: data, encoding: .utf8) else {
+            finish("仅支持单次 16 KiB 以内的 UTF-8 输入，终端已关闭。")
+            return
+        }
+        if !value.isEmpty { enqueue("terminalInput", ["text": value]) }
+    }
+    // Remote escape sequences must not change the window identity, open links,
+    // send notifications, or use the system clipboard.
+    func setTerminalTitle(source: TerminalView, title: String) {}
+    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+    func scrolled(source: TerminalView, position: Double) {}
+    func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+    func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {}
+    func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {}
+    func clipboardCopy(source: TerminalView, content: Data) {}
+    func clipboardRead(source: TerminalView) -> Data? { nil }
+    func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
+    func notification(source: TerminalView, title: String, body: String) {}
+    func bell(source: TerminalView) {}
+}

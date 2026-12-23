@@ -1,6 +1,10 @@
 import SwiftUI
 import Transport
 
+extension Route {
+    fileprivate var clusterList: Bool { CatalogScope.clusterWide(rawValue.lowercased()) }
+}
+
 private struct CatalogRequest: Equatable {
     let id: String
     let generation: UUID
@@ -22,6 +26,7 @@ struct CatalogBrowser: View {
     @FocusState private var focused: Bool
 
     private var page: CatalogListing { s.catalog[s.route] ?? CatalogListing() }
+    private var restricted: Bool { s.route.clusterList && !s.profile.namespace.isEmpty }
     private var request: CatalogRequest {
         CatalogRequest(
             id: s.id, generation: s.generation, route: s.route, namespace: page.namespace,
@@ -46,11 +51,15 @@ struct CatalogBrowser: View {
         let listing = page
         VStack(spacing: 0) {
             toolbar(listing)
-            if !listing.error.isEmpty || ["auth", "rbac"].contains(listing.stage) {
+            if !restricted && (!listing.error.isEmpty || ["auth", "rbac"].contains(listing.stage)) {
                 notice(listing)
             }
             Divider()
-            if listing.filtered.isEmpty {
+            if restricted {
+                Label("此连接限定了命名空间，无法读取集群级资源。", systemImage: "lock")
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if listing.filtered.isEmpty {
                 empty(listing)
             } else {
                 CatalogTable(
@@ -67,20 +76,31 @@ struct CatalogBrowser: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("MacubernetesDirectoryRefresh"))) {
             _ in
-            if s.isOnline { refresh = UUID() }
+            if s.isOnline && !restricted { refresh = UUID() }
         }
-        .task(id: key) { await load(key) }
+        .task(id: key) {
+            guard !restricted else { return }
+            repeat {
+                await load(key)
+                // Only the active metrics page refreshes automatically. Don't poll
+                // an unavailable metrics-server or repeatedly prompt for credentials.
+                guard key.route == .podmetrics, key.online, key == request, page.updated != nil,
+                    page.error.isEmpty, store.selection == key.id, s.currentDocument == nil
+                else { return }
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            } while !Task.isCancelled
+        }
     }
 
     private func toolbar(_ listing: CatalogListing) -> some View {
         HStack(spacing: 8) {
-            Text(s.route.rawValue).font(.system(size: 13, weight: .medium))
-            if listing.updated != nil {
+            Text(s.route.navigatorTitle).font(.system(size: 13, weight: .medium)).help(s.route.rawValue)
+            if !restricted && listing.updated != nil {
                 Text("\(listing.filtered.count)").monospacedDigit().foregroundStyle(.secondary)
                     .help("共 \(listing.items.count) 项")
             }
             namespacePicker(listing)
-            if let updated = listing.updated, !s.isOnline || !listing.error.isEmpty {
+            if !restricted, let updated = listing.updated, !s.isOnline || !listing.error.isEmpty {
                 Text("快照 " + clockStamp(updated)).monospacedDigit().foregroundStyle(.secondary)
             }
             Spacer(minLength: 2)
@@ -98,13 +118,20 @@ struct CatalogBrowser: View {
             }
             .padding(.horizontal, 6).frame(minWidth: 95, idealWidth: 156, maxWidth: 190, minHeight: 22)
             .overlay(Rectangle().strokeBorder(focused ? Color.accentColor : Color.line).allowsHitTesting(false))
-            Button {
-                if let id = listing.selected { showYAML(id) }
-            } label: {
-                Label("YAML", systemImage: "doc.text").labelStyle(.titleAndIcon)
+            if s.route == .podmetrics {
+                if let date = listing.updated, s.isOnline, listing.error.isEmpty {
+                    Text(clockStamp(date)).monospacedDigit().foregroundStyle(.secondary)
+                        .help("此页每 30 秒更新一次。采样时间由 metrics-server 提供。")
+                }
+            } else {
+                Button {
+                    if let id = listing.selected { showYAML(id) }
+                } label: {
+                    Label("YAML", systemImage: "doc.text").labelStyle(.titleAndIcon)
+                }
+                .controlSize(.small).disabled(restricted || !s.isOnline || listing.selected == nil)
+                .help(s.isOnline ? "选择资源后查看 YAML，也可双击列表行" : "恢复连接后可读取 YAML")
             }
-            .controlSize(.small).disabled(!s.isOnline || listing.selected == nil)
-            .help(s.isOnline ? "选择资源后查看 YAML，也可双击列表行" : "恢复连接后可读取 YAML")
             if loading != nil {
                 ProgressView().controlSize(.mini).frame(width: 22, height: 22)
             } else {
@@ -114,7 +141,7 @@ struct CatalogBrowser: View {
                     Image(systemName: "arrow.clockwise").font(.system(size: 12))
                         .frame(width: 22, height: 22).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).disabled(!s.isOnline).accessibilityLabel("刷新列表")
+                .buttonStyle(.plain).disabled(restricted || !s.isOnline).accessibilityLabel("刷新列表")
                 .help(listing.updated.map { "刷新列表 · 上次更新 " + clockStamp($0) } ?? "刷新列表")
             }
         }
@@ -123,7 +150,9 @@ struct CatalogBrowser: View {
 
     @ViewBuilder
     private func namespacePicker(_ listing: CatalogListing) -> some View {
-        if !s.profile.namespace.isEmpty {
+        if s.route.clusterList {
+            Text("集群级").foregroundStyle(.secondary)
+        } else if !s.profile.namespace.isEmpty {
             Text(s.profile.namespace).foregroundStyle(.secondary).truncationMode(.middle)
                 .help("此连接仅访问命名空间 " + s.profile.namespace)
         } else {
@@ -163,7 +192,7 @@ struct CatalogBrowser: View {
     }
 
     private func setNamespace(_ value: String) {
-        guard s.profile.namespace.isEmpty else { return }
+        guard s.profile.namespace.isEmpty, !s.route.clusterList else { return }
         s.catalog[s.route, default: CatalogListing()].selectNamespace(
             value.trimmingCharacters(in: .whitespacesAndNewlines))
     }
@@ -171,7 +200,9 @@ struct CatalogBrowser: View {
     private func notice(_ listing: CatalogListing) -> some View {
         let denied = ["auth", "rbac"].contains(listing.stage)
         let message: String
-        if listing.stage == "rbac" {
+        if listing.stage == "rbac" && (s.route.clusterList || s.route == .podmetrics) {
+            message = listing.error.isEmpty ? "当前身份缺少列出此类资源的权限。" : listing.error
+        } else if listing.stage == "rbac" {
             message =
                 listing.namespace.isEmpty && s.profile.namespace.isEmpty
                 ? "缺少列出 \(s.route.rawValue) 的集群权限。可在上方指定有权限的命名空间。"
@@ -205,7 +236,7 @@ struct CatalogBrowser: View {
     }
 
     private func showYAML(_ id: String) {
-        guard s.isOnline, store.selection == s.id, s.currentDocument == nil,
+        guard s.route != .podmetrics, !restricted, s.isOnline, store.selection == s.id, s.currentDocument == nil,
             let item = page.filtered.first(where: { $0.id == id })
         else { return }
         binding(\.selected).wrappedValue = id
@@ -250,6 +281,14 @@ private struct CatalogTable: View {
 
     private var headings: (status: String, ready: String, detail: String) {
         switch route {
+        case .podmetrics: return ("CPU", "Memory", "Window · Containers")
+        case .configmaps: return ("Mode", "Keys", "Key names")
+        case .persistentvolumeclaims: return ("Status", "Capacity", "Storage class · Access · Volume")
+        case .persistentvolumes: return ("Status", "Capacity", "Storage class · Access · Claim · Reclaim")
+        case .storageclasses: return ("Reclaim", "Binding mode", "Provisioner")
+        case .roles, .clusterroles: return ("Rules", "Verbs", "Resources")
+        case .rolebindings, .clusterrolebindings: return ("Kind", "Subjects", "Role reference")
+        case .customresourcedefinitions: return ("Status", "Scope", "Kind · Group · Served versions")
         case .services: return ("Type", "Ports", "Address")
         case .ingresses: return ("Class", "Address", "Hosts")
         case .events: return ("Type", "Count", "Object · Reason · Message")
@@ -261,42 +300,45 @@ private struct CatalogTable: View {
 
     var body: some View {
         let labels = headings
-        let network = route == .services || route == .ingresses
+        let wide = [Route.services, .ingresses, .storageclasses, .roles, .clusterroles, .customresourcedefinitions]
+            .contains(route)
         Table(rows, selection: $selected) {
             TableColumn("Name") { item in
                 Text(item.name).truncationMode(.middle).help(item.name)
             }.width(min: 136, ideal: 215)
-            TableColumn("Namespace") { item in
-                Text(item.namespace).help(item.namespace)
-            }.width(min: 84, ideal: 108, max: 200)
+            if !route.clusterList {
+                TableColumn("Namespace") { item in
+                    Text(item.namespace).help(item.namespace)
+                }.width(min: 84, ideal: 108, max: 200)
+            }
             TableColumn(labels.status) { item in
                 Text(value(item.status)).foregroundStyle(tint(item.status)).help(item.status)
             }.width(min: 80, ideal: 94, max: 164)
             TableColumn(labels.ready) { item in
                 Text(value(item.ready)).monospacedDigit().help(item.ready)
-            }.width(min: network ? 88 : 54, ideal: network ? 125 : 72, max: network ? 240 : 110)
+            }.width(min: wide ? 88 : 60, ideal: wide ? 135 : 85, max: wide ? 240 : 160)
             TableColumn(labels.detail) { item in
                 Text(value(item.detail)).foregroundStyle(.secondary).help(item.detail)
             }.width(min: 120, ideal: route == .events ? 360 : 205)
-            TableColumn("Age") { item in
+            TableColumn(route == .podmetrics ? "Sample" : "Age") { item in
                 Text(item.age).monospacedDigit().foregroundStyle(.secondary)
             }.width(min: 43, ideal: 49, max: 70)
         }
         .tableStyle(.inset(alternatesRowBackgrounds: false))
         .font(.system(size: 12)).lineLimit(1).environment(\.defaultMinListRowHeight, 24)
         .contextMenu(forSelectionType: String.self) { ids in
-            if let id = ids.first { Button("查看 YAML") { open(id) }.disabled(!online) }
+            if route != .podmetrics, let id = ids.first { Button("查看 YAML") { open(id) }.disabled(!online) }
         } primaryAction: { ids in
-            if online, let id = ids.first { open(id) }
+            if online, route != .podmetrics, let id = ids.first { open(id) }
         }
     }
 
     private func value(_ text: String) -> String { text.isEmpty ? "—" : text }
     private func tint(_ text: String) -> Color {
         switch text {
-        case "Ready", "Complete", "Running", "Scheduled": return .khGreen
-        case "Progressing", "Warning": return .khOrange
-        case "Degraded", "Failed": return .red
+        case "Ready", "Complete", "Running", "Scheduled", "Bound", "Available", "Established": return .khGreen
+        case "Progressing", "Warning", "Pending", "Released": return .khOrange
+        case "Degraded", "Failed", "Lost": return .red
         case "Paused", "ScaledDown", "Suspended": return .secondary
         default: return .primary
         }

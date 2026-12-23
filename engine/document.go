@@ -59,7 +59,7 @@ func (s *server) readText(ctx context.Context, q readQuery, logs bool) textResul
 		if logs {
 			return q.logs(ctx, k, path, data)
 		}
-		return renderDocument(data)
+		return renderDocument(data, q.Resource)
 	})
 	if bad != nil {
 		return textResult{Stage: bad.stage, Error: bad.message}
@@ -188,12 +188,16 @@ func (q readQuery) logs(ctx context.Context, k *kube, path string, data []byte) 
 // A preview is intentionally not an apply-ready manifest. Remove generated
 // ownership and last-applied copies even from nested workload templates.
 // Do not follow a reference to a Secret or ConfigMap.
-func renderDocument(data []byte) (textResult, *problem) {
+func renderDocument(data []byte, resource string) (textResult, *problem) {
 	fail := blocked("api", "无法生成只读 YAML 预览。")
 	var obj map[string]any
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
-	if d.Decode(&obj) != nil || !scrubObject(obj, 0) {
+	if d.Decode(&obj) != nil || obj == nil {
+		return textResult{}, fail
+	}
+	obj = catalogPreview(resource, obj)
+	if !scrubObject(obj, 0) {
 		return textResult{}, fail
 	}
 	clean, err := json.Marshal(obj)
@@ -237,12 +241,12 @@ func scrubObject(value any, depth int) bool {
 	switch x := value.(type) {
 	case map[string]any:
 		for key, v := range x {
-			switch key {
-			case "managedFields", "kubectl.kubernetes.io/last-applied-configuration":
+			switch strings.ToLower(key) {
+			case "managedfields", "kubectl.kubernetes.io/last-applied-configuration":
 				delete(x, key)
 				continue
-			case "annotations":
-				// Annotation contents are arbitrary, including nested JSON and scripts.
+			case "annotations", "data", "binarydata", "parameters", "volumeattributes":
+				// Never include payloads, even if a map value is nested JSON or a script.
 				if annotations, ok := v.(map[string]any); ok {
 					delete(annotations, "kubectl.kubernetes.io/last-applied-configuration")
 					for k := range annotations {
@@ -252,7 +256,7 @@ func scrubObject(value any, depth int) bool {
 					delete(x, key)
 				}
 				continue
-			case "args", "command", "data", "stringData", "value":
+			case "args", "command", "stringdata", "value", "mountoptions":
 				x[key] = redacted
 				continue
 			}

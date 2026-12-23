@@ -42,7 +42,14 @@ final class Workspace: ObservableObject {
         }
     }
     let folders = InstanceFolders()
-    @Published var sessions: [Session] = []
+    var streams = [String: PodStream]()
+    @Published var sessions: [Session] = [] {
+        didSet {
+            if !streams.isEmpty {
+                for stream in streams.values { stream.verify(sessions) }
+            }
+        }
+    }
     @Published var selection = "tunnel"
     @Published var editing: Profile?
     @Published var removal: Profile?
@@ -184,6 +191,7 @@ final class Workspace: ObservableObject {
     }
 
     private func endEngine() {
+        for stream in streams.values { stream.finish("引擎已断开") }
         for sub in subscriptions.values { sub.cancel() }
         subscriptions = [:]
         rpc?.shutdown()

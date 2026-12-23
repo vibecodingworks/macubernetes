@@ -68,6 +68,15 @@ struct Navigator: View {
             if expanded.wrappedValue { ForEach(options) { item in resource(item, s) } }
         }.padding(.top, 7)
     }
+    private func expanded(_ group: String) -> Binding<Bool> {
+        Binding(
+            get: { store.layout.expandedGroups?.contains(group) == true },
+            set: { value in
+                var groups = store.layout.expandedGroups ?? []
+                if value { groups.insert(group) } else { groups.remove(group) }
+                store.layout.expandedGroups = groups
+            })
+    }
     private func resource(_ route: Route, _ s: Session) -> some View {
         let active = s.route == route
         return Button {
@@ -76,7 +85,7 @@ struct Navigator: View {
             HStack(spacing: 8) {
                 Image(systemName: route.icon).frame(width: 17)
                     .foregroundStyle(active ? Color.accentColor : .secondary)
-                Text(route.rawValue)
+                Text(route.navigatorTitle).lineLimit(1).help(route.rawValue)
                 Spacer(minLength: 0)
             }.padding(.horizontal, 10).frame(height: 27)
                 .background(.primary.opacity(active ? 0.105 : 0), in: RoundedRectangle(cornerRadius: 7))
@@ -171,9 +180,12 @@ struct Navigator: View {
                     }
                     if let s = store.current {
                         heading("资源").padding(.top, 13)
-                        ForEach([Route.summary, .nodes, .groups, .events]) { r in resource(r, s) }
+                        ForEach([Route.summary, .nodes, .groups, .events, .podmetrics]) { r in resource(r, s) }
                         section("工作负载", Route.workloads, $store.layout.workloads, s)
                         section("网络", Route.network, $store.layout.network, s)
+                        section("配置与存储", Route.storage, expanded("storage"), s)
+                        section("访问控制", Route.access, expanded("access"), s)
+                        section("扩展", [.customresourcedefinitions], expanded("extensions"), s)
                     }
                 }
             }

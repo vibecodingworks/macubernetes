@@ -193,13 +193,21 @@ github.com/fxamacker/cbor/v2 v2.9.0
   [060] LICENSE
 
 github.com/go-logr/logr v1.4.3
-  kube-engine
+  kube-engine, kube-lab
   [061] LICENSE
   [062] Source copyright notices
 
 github.com/json-iterator/go v1.1.12
   kube-engine
   [063] LICENSE
+
+github.com/moby/spdystream v0.5.1
+  kube-engine, kube-lab
+  [001] LICENSE
+  [064] NOTICE
+  [065] Source copyright notices
+  [066] spdy/LICENSE
+  [049] spdy/PATENTS
 
 github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd
   kube-engine
@@ -211,140 +219,151 @@ github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee
 
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822
   kube-engine
-  [064] LICENSE
-  [065] Source copyright notices
-  [066] autoneg.go (notice)
+  [067] LICENSE
+  [068] Source copyright notices
+  [069] autoneg.go (notice)
 
 github.com/spf13/pflag v1.0.9
   kube-engine
-  [067] LICENSE
-  [068] Source copyright notices
+  [070] LICENSE
+  [071] Source copyright notices
 
 github.com/x448/float16 v0.8.4
   kube-engine
-  [069] LICENSE
-  [070] Source copyright notices
+  [072] LICENSE
+  [073] Source copyright notices
 
 go.yaml.in/yaml/v2 v2.4.3
   kube-engine
   [061] LICENSE
-  [071] LICENSE.libyaml
-  [072] NOTICE
+  [074] LICENSE.libyaml
+  [075] NOTICE
 
 golang.org/x/crypto v0.53.0
   kube-lab
   [048] LICENSE
   [049] PATENTS
-  [073] Source copyright notices
+  [076] Source copyright notices
 
 golang.org/x/net v0.49.0
   kube-engine
   [048] LICENSE
   [049] PATENTS
-  [074] Source copyright notices
+  [077] Source copyright notices
+
+golang.org/x/net v0.55.0
+  kube-lab
+  [048] LICENSE
+  [049] PATENTS
+  [078] Source copyright notices
 
 golang.org/x/oauth2 v0.34.0
   kube-engine
   [048] LICENSE
-  [075] Source copyright notices
+  [079] Source copyright notices
 
 golang.org/x/sys v0.40.0
   kube-engine
   [048] LICENSE
   [049] PATENTS
-  [076] Source copyright notices
+  [080] Source copyright notices
 
 golang.org/x/term v0.39.0
   kube-engine
   [048] LICENSE
   [049] PATENTS
-  [077] Source copyright notices
+  [081] Source copyright notices
 
 golang.org/x/text v0.33.0
   kube-engine
   [048] LICENSE
   [049] PATENTS
-  [078] Source copyright notices
+  [082] Source copyright notices
 
 golang.org/x/time v0.14.0
   kube-engine
   [048] LICENSE
   [049] PATENTS
-  [079] Source copyright notices
+  [083] Source copyright notices
 
 google.golang.org/genproto/googleapis/rpc v0.0.0-20251202230838-ff82c1b0f217
   kube-engine
   [001] LICENSE
-  [080] Source copyright notices
+  [084] Source copyright notices
 
 google.golang.org/grpc v1.79.3
   kube-engine
   [001] LICENSE
-  [081] NOTICE.txt
-  [082] Source copyright notices
+  [085] NOTICE.txt
+  [086] Source copyright notices
 
 google.golang.org/protobuf v1.36.12-0.20260120151049-f2248ac996af
   kube-engine
-  [083] LICENSE
+  [087] LICENSE
   [049] PATENTS
-  [084] Source copyright notices
-  [085] types/known/anypb/any.pb.go (notice)
-  [085] types/known/durationpb/duration.pb.go (notice)
-  [085] types/known/timestamppb/timestamp.pb.go (notice)
+  [088] Source copyright notices
+  [089] types/known/anypb/any.pb.go (notice)
+  [089] types/known/durationpb/duration.pb.go (notice)
+  [089] types/known/timestamppb/timestamp.pb.go (notice)
 
 gopkg.in/inf.v0 v0.9.1
   kube-engine
-  [086] LICENSE
+  [090] LICENSE
 
 k8s.io/apimachinery v0.36.0
   kube-engine
   [001] LICENSE
-  [087] Source copyright notices
-  [088] third_party/forked/golang/LICENSE
+  [091] Source copyright notices
+  [066] third_party/forked/golang/LICENSE
   [049] third_party/forked/golang/PATENTS
 
 k8s.io/client-go v0.36.0
   kube-engine
   [001] LICENSE
-  [089] Source copyright notices
+  [092] Source copyright notices
 
 k8s.io/klog/v2 v2.140.0
-  kube-engine
-  [090] LICENSE
-  [091] Source copyright notices
+  kube-engine, kube-lab
+  [093] LICENSE
+  [094] Source copyright notices
 
 k8s.io/kube-openapi v0.0.0-20260317180543-43fb72c5454a
   kube-engine
   [001] LICENSE
-  [092] Source copyright notices
+  [095] Source copyright notices
+
+k8s.io/streaming v0.36.0
+  kube-engine, kube-lab
+  [001] LICENSE
+  [096] Source copyright notices
 
 k8s.io/utils v0.0.0-20260210185600-b8788abfbbc2
-  kube-engine
+  kube-engine, kube-lab
   [001] LICENSE
-  [093] Source copyright notices
-  [094] internal/third_party/forked/golang/LICENSE
+  [097] Source copyright notices
+  [098] internal/third_party/forked/golang/LICENSE
   [049] internal/third_party/forked/golang/PATENTS
 
 sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730
   kube-engine
-  [095] LICENSE
-  [096] Source copyright notices
+  [099] LICENSE
+  [100] Source copyright notices
 
 sigs.k8s.io/randfill v1.0.0
   kube-engine
-  [097] LICENSE
-  [098] NOTICE
-  [099] Source copyright notices
+  [101] LICENSE
+  [102] NOTICE
+  [103] Source copyright notices
 
 sigs.k8s.io/structured-merge-diff/v6 v6.3.2
   kube-engine
   [061] LICENSE
-  [100] Source copyright notices
+  [104] Source copyright notices
 
 sigs.k8s.io/yaml v1.6.0
   kube-engine
-  [101] LICENSE
-  [102] Source copyright notices
+  [105] LICENSE
+  [106] Source copyright notices
 
 License texts and notices
 =========================
@@ -3214,6 +3233,62 @@ SOFTWARE.
 
 [064]
 ------------------------------------------------------------------------
+SpdyStream
+Copyright 2014-2021 Docker Inc.
+
+This product includes software developed at
+Docker Inc. (https://www.docker.com/).
+
+SPDY implementation (spdy/)
+
+The spdy directory contains code derived from the Go project (golang.org/x/net).
+
+Copyright 2009-2013 The Go Authors.
+Licensed under the BSD 3-Clause License.
+
+Modifications Copyright 2014-2021 Docker Inc.
+
+The BSD license text and Go patent grant are included in
+spdy/LICENSE and spdy/PATENTS.
+
+[065]
+------------------------------------------------------------------------
+Copyright 2011 The Go Authors. All rights reserved.
+Copyright 2013 The Go Authors. All rights reserved.
+Copyright 2014-2021 Docker Inc.
+
+[066]
+------------------------------------------------------------------------
+Copyright (c) 2009 The Go Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+[067]
+------------------------------------------------------------------------
 Copyright (c) 2011, Open Knowledge Foundation Ltd.
 All rights reserved.
 
@@ -3246,11 +3321,11 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-[065]
+[068]
 ------------------------------------------------------------------------
 Copyright (c) 2011, Open Knowledge Foundation Ltd.
 
-[066]
+[069]
 ------------------------------------------------------------------------
 HTTP Content-Type Autonegotiation.
 
@@ -3289,7 +3364,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-[067]
+[070]
 ------------------------------------------------------------------------
 Copyright (c) 2012 Alex Ogier. All rights reserved.
 Copyright (c) 2012 The Go Authors. All rights reserved.
@@ -3320,11 +3395,11 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-[068]
+[071]
 ------------------------------------------------------------------------
 Copyright 2009 The Go Authors. All rights reserved.
 
-[069]
+[072]
 ------------------------------------------------------------------------
 MIT License
 
@@ -3348,11 +3423,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-[070]
+[073]
 ------------------------------------------------------------------------
 Copyright 2019 Montgomery Edwards⁴⁴⁸ and Faye Amacker
 
-[071]
+[074]
 ------------------------------------------------------------------------
 The following files were ported to Go from C files of libyaml, and thus
 are still covered by their original copyright and license:
@@ -3386,7 +3461,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-[072]
+[075]
 ------------------------------------------------------------------------
 Copyright 2011-2016 Canonical Ltd.
 
@@ -3402,7 +3477,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-[073]
+[076]
 ------------------------------------------------------------------------
 Copyright 2010 The Go Authors. All rights reserved.
 Copyright 2011 The Go Authors. All rights reserved.
@@ -3416,25 +3491,33 @@ Copyright 2019 The Go Authors. All rights reserved.
 Copyright 2024 The Go Authors. All rights reserved.
 Copyright 2026 The Go Authors. All rights reserved.
 
-[074]
+[077]
 ------------------------------------------------------------------------
+Copyright 2011 The Go Authors. All rights reserved.
 Copyright 2014 The Go Authors. All rights reserved.
 Copyright 2015 The Go Authors. All rights reserved.
 Copyright 2016 The Go Authors. All rights reserved.
 Copyright 2017 The Go Authors. All rights reserved.
 Copyright 2018 The Go Authors. All rights reserved.
+Copyright 2019 The Go Authors. All rights reserved.
 Copyright 2021 The Go Authors. All rights reserved.
 Copyright 2023 The Go Authors. All rights reserved.
 Copyright 2024 The Go Authors. All rights reserved.
 Copyright 2025 The Go Authors. All rights reserved.
 
-[075]
+[078]
+------------------------------------------------------------------------
+Copyright 2011 The Go Authors. All rights reserved.
+Copyright 2018 The Go Authors. All rights reserved.
+Copyright 2019 The Go Authors. All rights reserved.
+
+[079]
 ------------------------------------------------------------------------
 Copyright 2014 The Go Authors. All rights reserved.
 Copyright 2017 The Go Authors. All rights reserved.
 Copyright 2023 The Go Authors. All rights reserved.
 
-[076]
+[080]
 ------------------------------------------------------------------------
 Copyright 2009 The Go Authors. All rights reserved.
 Copyright 2009,2010 The Go Authors. All rights reserved.
@@ -3452,29 +3535,29 @@ Copyright 2023 The Go Authors. All rights reserved.
 Copyright 2024 The Go Authors. All rights reserved.
 Copyright 2025 The Go Authors. All rights reserved.
 
-[077]
+[081]
 ------------------------------------------------------------------------
 Copyright 2011 The Go Authors. All rights reserved.
 Copyright 2013 The Go Authors. All rights reserved.
 Copyright 2019 The Go Authors. All rights reserved.
 
-[078]
+[082]
 ------------------------------------------------------------------------
 Copyright 2011 The Go Authors. All rights reserved.
 Copyright 2013 The Go Authors. All rights reserved.
 Copyright 2015 The Go Authors. All rights reserved.
 Copyright 2016 The Go Authors. All rights reserved.
 
-[079]
+[083]
 ------------------------------------------------------------------------
 Copyright 2015 The Go Authors. All rights reserved.
 Copyright 2022 The Go Authors. All rights reserved.
 
-[080]
+[084]
 ------------------------------------------------------------------------
 Copyright 2025 Google LLC
 
-[081]
+[085]
 ------------------------------------------------------------------------
 Copyright 2014 gRPC authors.
 
@@ -3490,7 +3573,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-[082]
+[086]
 ------------------------------------------------------------------------
 Copyright 2014 gRPC authors.
 Copyright 2015 gRPC authors.
@@ -3506,7 +3589,7 @@ Copyright 2023 gRPC authors.
 Copyright 2024 gRPC authors.
 Copyright 2025 gRPC authors.
 
-[083]
+[087]
 ------------------------------------------------------------------------
 Copyright (c) 2018 The Go Authors. All rights reserved.
 
@@ -3536,7 +3619,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-[084]
+[088]
 ------------------------------------------------------------------------
 Copyright 2008 Google Inc.  All rights reserved.
 Copyright 2018 The Go Authors. All rights reserved.
@@ -3547,7 +3630,7 @@ Copyright 2023 The Go Authors. All rights reserved.
 Copyright 2024 The Go Authors. All rights reserved.
 Copyright 2025 The Go Authors. All rights reserved.
 
-[085]
+[089]
 ------------------------------------------------------------------------
 Protocol Buffers - Google's data interchange format
 Copyright 2008 Google Inc.  All rights reserved.
@@ -3579,7 +3662,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-[086]
+[090]
 ------------------------------------------------------------------------
 Copyright (c) 2012 Péter Surányi. Portions Copyright (c) 2009 The Go
 Authors. All rights reserved.
@@ -3610,7 +3693,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-[087]
+[091]
 ------------------------------------------------------------------------
 Copyright 2009 The Go Authors. All rights reserved.
 Copyright 2014 The Kubernetes Authors.
@@ -3625,37 +3708,7 @@ Copyright 2023 The Kubernetes Authors.
 Copyright 2024 The Kubernetes Authors.
 Copyright 2025 The Kubernetes Authors.
 
-[088]
-------------------------------------------------------------------------
-Copyright (c) 2009 The Go Authors. All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-   * Redistributions of source code must retain the above copyright
-notice, this list of conditions and the following disclaimer.
-   * Redistributions in binary form must reproduce the above
-copyright notice, this list of conditions and the following disclaimer
-in the documentation and/or other materials provided with the
-distribution.
-   * Neither the name of Google Inc. nor the names of its
-contributors may be used to endorse or promote products derived from
-this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
-"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
-A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
-OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
-THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-[089]
+[092]
 ------------------------------------------------------------------------
 Copyright 2014 The Kubernetes Authors.
 Copyright 2015 The Kubernetes Authors.
@@ -3668,7 +3721,7 @@ Copyright 2021 The Kubernetes Authors.
 Copyright 2022 The Kubernetes Authors.
 Copyright 2024 The Kubernetes Authors.
 
-[090]
+[093]
 ------------------------------------------------------------------------
 Apache License
 Version 2.0, January 2004
@@ -3862,7 +3915,7 @@ third-party archives.
    See the License for the specific language governing permissions and
    limitations under the License.
 
-[091]
+[094]
 ------------------------------------------------------------------------
 Copyright 2013 Google Inc. All Rights Reserved.
 Copyright 2014 The Kubernetes Authors.
@@ -3872,12 +3925,16 @@ Copyright 2021 The Kubernetes Authors.
 Copyright 2022 The Kubernetes Authors.
 Copyright 2023 The Kubernetes Authors.
 
-[092]
+[095]
 ------------------------------------------------------------------------
 Copyright 2016 The Kubernetes Authors.
 Copyright 2017 The Kubernetes Authors.
 
-[093]
+[096]
+------------------------------------------------------------------------
+Copyright 2015 The Kubernetes Authors.
+
+[097]
 ------------------------------------------------------------------------
 Copyright 2009 The Go Authors. All rights reserved.
 Copyright 2014 The Kubernetes Authors.
@@ -3888,7 +3945,7 @@ Copyright 2021 The Kubernetes Authors.
 Copyright 2023 The Kubernetes Authors.
 Copyright 2024 The Kubernetes Authors.
 
-[094]
+[098]
 ------------------------------------------------------------------------
 Copyright (c) 2012 The Go Authors. All rights reserved.
 
@@ -3918,7 +3975,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-[095]
+[099]
 ------------------------------------------------------------------------
 Files other than internal/golang/* licensed under:
 
@@ -4159,7 +4216,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-[096]
+[100]
 ------------------------------------------------------------------------
 Copyright 2010 The Go Authors. All rights reserved.
 Copyright 2011 The Go Authors. All rights reserved.
@@ -4167,7 +4224,7 @@ Copyright 2013 The Go Authors. All rights reserved.
 Copyright 2016 The Go Authors. All rights reserved.
 Copyright 2021 The Kubernetes Authors.
 
-[097]
+[101]
 ------------------------------------------------------------------------
 Apache License
                            Version 2.0, January 2004
@@ -4372,7 +4429,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
-[098]
+[102]
 ------------------------------------------------------------------------
 When donating the randfill project to the CNCF, we could not reach all the
 gofuzz contributors to sign the CNCF CLA. As such, according to the CNCF rules
@@ -4399,19 +4456,19 @@ Submitted on behalf of a third-party: @yanzhoupan (Andrew Pan)
 Submitted on behalf of a third-party: @STRRL (Zhiqiang ZHOU)
 Submitted on behalf of a third-party: @disconnect3d (Disconnect3d)
 
-[099]
+[103]
 ------------------------------------------------------------------------
 Copyright 2014 Google Inc. All rights reserved.
 Copyright 2014 The gofuzz Authors.
 Copyright 2025 The Kubernetes Authors.
 
-[100]
+[104]
 ------------------------------------------------------------------------
 Copyright 2018 The Kubernetes Authors.
 Copyright 2019 The Kubernetes Authors.
 Copyright 2020 The Kubernetes Authors.
 
-[101]
+[105]
 ------------------------------------------------------------------------
 The MIT License (MIT)
 
@@ -4720,7 +4777,71 @@ Apache license:
    See the License for the specific language governing permissions and
    limitations under the License.
 
-[102]
+[106]
 ------------------------------------------------------------------------
 Copyright 2013 The Go Authors. All rights reserved.
 Copyright 2021 The Kubernetes Authors.
+
+SwiftTerm 1.99.6
+https://github.com/migueldeicaza/SwiftTerm.git @ 2ac12e98beadedc67cd56e622285a38f369075b8
+
+LICENSE
+
+Copyright (c) 2019-2026 Miguel de Icaza (https://github.com/migueldeicaza)
+Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
+Copyright (c) 2014-2016, SourceLair Private Company (https://www.sourcelair.com)
+Copyright (c) 2012-2013, Christopher Jeffrey (https://github.com/chjj/)
+Copyright (c) 2016 Ryan L McIntyre (Powerline Extra Symbols flame silhouette, https://github.com/ryanoasis/powerline-extra-symbols)
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Sources/SwiftTerm/Mac/TerminalLinkOpening.swift (notice), Sources/SwiftTerm/Mac/UntrustedTerminalLink.swift (notice)
+
+Adapted from Ghostty's untrusted URL policy and alert.
+https://github.com/ghostty-org/ghostty/commit/77537c8065f3055d214144caab7d137543a6e133
+
+MIT License
+
+Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Source copyright notices
+
+Copyright (c) 2016 Ryan L McIntyre; MIT license (see LICENSE).
+Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors
+Copyright © 2019 Miguel de Icaza. All rights reserved.
+Copyright © 2020 Miguel de Icaza. All rights reserved.

@@ -24,8 +24,8 @@ private struct ResponseDeserializer: MessageDeserializer {
     }
 }
 
-private extension Macubernetes_V1_Response {
-    func checkedPayload() throws -> String {
+extension Macubernetes_V1_Response {
+    fileprivate func checkedPayload() throws -> String {
         guard error.isEmpty else { throw EngineError(description: error) }
         return payload
     }
@@ -37,6 +37,7 @@ public final class EngineRPC: Sendable {
     private typealias Client = GRPCClient<HTTP2ClientTransport.Posix>
     private let control: Client
     private let events: Client
+    private let streams: Client
     private let runners: [Task<Void, Never>]
     private let token: String
 
@@ -52,7 +53,8 @@ public final class EngineRPC: Sendable {
         self.token = token
         control = try makeClient()
         events = try makeClient()
-        runners = [control, events].map { client in
+        streams = try makeClient()
+        runners = [control, events, streams].map { client in
             Task.detached {
                 // A failed runner closes its client. The supervisor sees this on the next RPC.
                 try? await client.runConnections()
@@ -80,7 +82,7 @@ public final class EngineRPC: Sendable {
     public func call(_ command: String, _ payload: String, timeout: Int) async throws -> String {
         var options = Self.options
         options.timeout = .seconds(timeout)
-        options.waitForReady = true
+        options.waitForReady = !command.hasPrefix("terminal")
         return try await control.unary(
             request: request(command, payload),
             descriptor: MethodDescriptor(fullyQualifiedService: "macubernetes.v1.Engine", method: "Call"),
@@ -90,14 +92,17 @@ public final class EngineRPC: Sendable {
         }
     }
 
-    public func subscribe(_ payload: String) -> AsyncThrowingStream<String, Error> {
-        let request = request("subscribe", payload)
-        return AsyncThrowingStream(bufferingPolicy: .bufferingOldest(8)) { continuation in
-            let task = Task.detached { [events] in
+    public func subscribe(_ payload: String, command: String = "subscribe") -> AsyncThrowingStream<String, Error> {
+        let request = request(command, payload)
+        let channel = command == "subscribe" ? events : streams
+        return AsyncThrowingStream(bufferingPolicy: .bufferingOldest(command == "subscribe" ? 8 : 64)) {
+            continuation in
+            let task = Task.detached { [channel] in
                 do {
-                    try await events.serverStreaming(
+                    try await channel.serverStreaming(
                         request: request,
-                        descriptor: MethodDescriptor(fullyQualifiedService: "macubernetes.v1.Engine", method: "Subscribe"),
+                        descriptor: MethodDescriptor(
+                            fullyQualifiedService: "macubernetes.v1.Engine", method: "Subscribe"),
                         serializer: RequestSerializer(), deserializer: ResponseDeserializer(), options: Self.options
                     ) { response in
                         for try await message in response.messages {
@@ -128,6 +133,7 @@ public final class EngineRPC: Sendable {
     public func shutdown() {
         control.beginGracefulShutdown()
         events.beginGracefulShutdown()
+        streams.beginGracefulShutdown()
         for runner in runners { runner.cancel() }
     }
 

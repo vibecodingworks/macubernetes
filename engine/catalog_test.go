@@ -113,7 +113,7 @@ func TestRejectUnsafeReadQueries(t *testing.T) {
 		requests.Add(1)
 		http.Error(w, "must not be reached", 418)
 	})
-	for _, resource := range []string{"secrets", "configmaps", "pods/log", "../secrets", "pods%2Flog", ""} {
+	for _, resource := range []string{"secrets", "configmaps/status", "pods/log", "../secrets", "pods%2Flog", ""} {
 		q := readQuery{Profile: p, Resource: resource, Name: "example", UID: "x"}
 		if result := s.catalog(t.Context(), q); result.Stage != "config" {
 			t.Fatalf("allowed catalog %q", resource)

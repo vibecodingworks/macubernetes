@@ -15,7 +15,10 @@ struct WorkArea: View {
                     DocumentPage(store: store, s: $s, doc: doc).id(doc.id)
                 } else {
                     switch s.route {
-                    case .pods: PodBrowser(s: $s, inspectorWidth: $store.layout.inspectorWidth)
+                    case .pods:
+                        PodBrowser(s: $s, inspectorWidth: $store.layout.inspectorWidth) { pod, kind in
+                            store.openStream(s, pod, kind)
+                        }
                     case .connection: ConnectionDetails(store: store, s: $s)
                     case .nodes, .groups: DirectoryBrowser(store: store, s: $s)
                     case .summary: PodReport(s: $s)
@@ -85,6 +88,7 @@ struct PodBrowser: View {
     @Binding var s: Session
     @FocusState private var focus: Bool
     @Binding var inspectorWidth: CGFloat
+    let stream: (Pod, StreamKind) -> Void
     var body: some View {
         let rows = s.filtered
         let chosen = s.selected.flatMap { id in rows.first(where: { $0.uid == id }) } ?? rows.first
@@ -150,8 +154,10 @@ struct PodBrowser: View {
                             size: $inspectorWidth, limits: 245...max(245, min(460, area.size.width - 445)),
                             reversed: true
                         )
-                        Inspector(p: pod, stale: s.stale, open: { s.open(pod, logs: $0) })
-                            .frame(width: min(inspectorWidth, max(245, area.size.width - 445)))
+                        Inspector(
+                            p: pod, stale: s.stale, open: { s.open(pod, logs: $0) }, stream: { stream(pod, $0) }
+                        )
+                        .frame(width: min(inspectorWidth, max(245, area.size.width - 445)))
                     }
                 }
             }
@@ -175,6 +181,7 @@ struct DetailRow: View {
 struct Inspector: View {
     let p: Pod, stale: Bool
     let open: (Bool) -> Void
+    let stream: (StreamKind) -> Void
     @LocalState private var showIdentity = true
     @LocalState private var showRuntime = true
     @LocalState private var showContainers = true
@@ -226,7 +233,17 @@ struct Inspector: View {
                     } label: {
                         Label("YAML", systemImage: "doc.text")
                     }
-                    Spacer()
+                    Spacer(minLength: 0)
+                    Button {
+                        stream(.terminal)
+                    } label: {
+                        Image(systemName: "terminal")
+                    }.help("容器终端…").accessibilityLabel("容器终端").disabled(stale)
+                    Button {
+                        stream(.forward)
+                    } label: {
+                        Image(systemName: "arrow.left.arrow.right")
+                    }.help("端口转发…").accessibilityLabel("端口转发").disabled(stale)
                 }.buttonStyle(.borderless).font(.callout).padding(.horizontal, 16).frame(height: 34)
                 Divider().opacity(0.65)
                 section("Identity", $showIdentity) {
