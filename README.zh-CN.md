@@ -1,0 +1,131 @@
+# <img src="docs/macubernetes.png" width="56" height="56" align="absmiddle" alt=""> Macubernetes
+
+[English](README.md) · **简体中文**
+
+Macubernetes 是原生 macOS Kubernetes 客户端。每个集群可以单独配置直连或 SSH 隧道。API 无响应时，你仍可筛选上一次同步的 Pod、查看已打开的 YAML 和日志，或切到其他集群继续工作。连接恢复后，应用会重新拉取数据。
+
+**0.4.0 RC5 预发布版** · macOS 15 及以上 · [官网与截图](https://vibecodingworks.github.io/macubernetes/) · [发行说明](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0-rc.5) · [试用指南](docs/M3.md) · [验收记录与 SHA-256](docs/ACCEPTANCE-M3.md)
+
+[下载 Apple Silicon 版（arm64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-arm64.dmg)　·　[下载 Intel 版（x86_64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-x86_64.dmg)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png">
+  <img alt="Macubernetes 本机实验环境，左侧切换实例和资源，中间筛选 Pod，右侧查看容器和镜像" src="docs/screenshots/online.png">
+</picture>
+
+## 安装与试用
+
+在  菜单的「关于本机」中查看芯片。下载对应架构的 DMG，打开后把 Macubernetes 拖进「应用程序」，再推出磁盘映像。两个安装包均采用临时签名，未做 Developer ID 签名和 Apple 公证。macOS 可能会拦截下载的应用，也可以[从源码构建](#从源码构建)。Intel 包已通过 Rosetta 自检，尚未在 Intel 真机上验证。
+
+本版支持修改集群资源。初次体验时，建议先在内置实验环境中练习预览和保存。
+
+**没有集群也能试用。** 首次启动时会出现两个独立的本机实验实例。Lab Alpha 通过系统 OpenSSH 连接本机测试跳板，Lab Beta 直连模拟服务。两者都使用临时证书和模拟资源。
+
+1. 选中 **Lab Alpha**，点击右上角的烧杯，选择 **API 无响应** 或 **SSH 断开**。
+2. 出现[离线提示](docs/screenshots/offline.png)后，试着按名称筛选 Pod，再切到 **Lab Beta**，观察 `api-gateway` 的重启次数是否继续更新。
+3. 切回 **Lab Alpha**，选择 **网络正常**，观察自动重连。按 ⌘J 打开[诊断和资源变化面板](docs/screenshots/console.png)。终端和端口转发需要手动重开，写操作不会自动重试。
+4. 试用结束后，在左下角的更多菜单关闭[实验环境](lab/README.md)。应用会记住这个选择。
+
+## 接入集群
+
+按 ⌘N 打开[添加集群](docs/screenshots/add.png)。直接粘贴 kubeconfig，或点「从本机导入」选择文件。应用只读扫描 `~/.kube` 顶层和 `~/.kube/clusters/`，优先检查 `config`，跳过隐藏项、符号链接和其他子目录。也可以手动选择其他文件。应用不会合并 `KUBECONFIG` 环境变量中列出的文件。
+
+![导入 kubeconfig 后选择 Context，核对服务器、身份和命名空间](docs/screenshots/add-imported.png)
+
+**通过跳板机连接**时，在[网络设置](docs/screenshots/settings.png)选择 **SSH Tunnel**，填写 SSH Host 别名或主机名，可指定用户、端口和私钥文件路径。请提前核对主机指纹、配置 `known_hosts` 并准备 SSH Agent 或其他非交互认证。应用会自行启动和回收隧道。
+
+默认由跳板机访问原 API 地址。如果原配置指向手动转发的本机端口，请将「远端目标」设为跳板机能访问的 API 地址和端口，保留证书要求的 TLS 名称。当前不支持关闭 TLS 校验、同时使用 SSH 和 kubeconfig 的 `proxy-url`，或使用 SSH 配置中的额外端口转发。
+
+核对 Context、API Server、身份和命名空间。点「测试连接」检查访问，点「保存并连接」才会保存。重新打开应用后，真实实例需要手动连接。右键实例选择「移到文件夹」即可[分组管理](docs/screenshots/folder.png)。删除文件夹时，实例会回到根列表。
+
+### 配置如何保存
+
+- 每份 kubeconfig 最多 8 MiB。应用使用 AES-GCM 加密独立副本，密钥由 macOS 钥匙串管理。原文件更新后需重新导入。旧版文件引用可继续使用，编辑并保存后转为副本。应用不会修改原文件、写入 `~/.kube` 或切换本机 kubectl 的当前 Context。
+- 从文件导入会保留相对路径的基准目录。整份粘贴时请使用绝对路径或内嵌证书。外部引用的证书、私钥和认证程序仍需可用。只导入可信配置，外部认证程序和 OpenSSH 配置都可能执行本机命令。外部认证插件每次启动应用后需要重新授权。
+- 连接名称、路径、Context 和 SSH 主机等参数以明文保存在 `~/Library/Application Support/Macubernetes/connections.json`。不要在这些字段中输入秘密，也不要分享这个文件。配置密文保存在同一目录下的 `Configurations`。
+
+## 工作区
+
+Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Nodes](docs/screenshots/nodes.png) 和 Namespaces 独立查询 API，权限不足时会标明基于已载入 Pod 的有限视图。大型集群可限定命名空间。离线快照仅保留在内存，主订阅认证或授权被拒时会清空对应快照。
+
+### 同屏查看 YAML 和日志
+
+选中 Pod，在右侧检查器点「YAML」，按 ⌘J 展开同一 Pod 的日志。用 ⌘F 查找、⌘L 跳行，点击行号旁的箭头折叠代码。点击「对比」可与其他实例已打开的同类资源快照比较。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/pod-workspace-dark.png">
+  <img alt="Pod 工作区上方显示 YAML 行号、折叠和字段路径，下方实时显示容器日志" src="docs/screenshots/pod-workspace.png">
+</picture>
+
+双击 Pod 打开[独立日志标签](docs/screenshots/logs.png)。可以切换容器、查看上一实例、暂停跟随，或[按级别和文字筛选](docs/screenshots/logs-filter.png)。日志保留 ANSI 颜色，选中文字时画面保持稳定。每个日志视图最多保留 2,000 行或 1 MiB，以先达到的限制为准。断线时可回看[已读取的内容](docs/screenshots/frozen.png)。断线或高流量时可能缺行，分享前请检查敏感信息。
+
+每个实例最多打开 12 个文档标签。标签按 UID 识别资源，同名重建后需重新打开。正常退出时记住窗口与面板尺寸、资源导航展开状态、当前实例和资源页。日志、资源内容、筛选词和文档标签不会写入布局偏好。
+
+### 编辑与确认变更
+
+在 [YAML 快照](docs/screenshots/yaml.png)中按 ⇧⌘E 进入[编辑器](docs/screenshots/pod-edit.png)。编辑器重新读取可修改的字段，并在本机检查语法。**⌘S 会请求服务端预演**。核对差异和目标，输入完整的 `命名空间/名称`，点「确认保存」才会提交。遇到版本冲突时请重新读取、核对并预览。若提交结果未知，先只读核对，避免重复操作。
+
+![Pod 保存前的差异预览，示例只更改 team 标签](docs/screenshots/pod-save.png)
+
+| 已有资源 | 可编辑内容 |
+| --- | --- |
+| Pod | 标签、普通容器和初始化容器的镜像。控制器重建 Pod 后可能还原改动，长期调整请修改工作负载模板。 |
+| [Deployment](docs/screenshots/deployments.png)、StatefulSet、DaemonSet | 标签和 `spec`，使用 Server-Side Apply。含有需隐藏内容的清单会限制编辑。 |
+| Service、Ingress、ReplicaSet、Job、CronJob、PVC | 标签和可安全显示的 `spec` 字段。不可变字段由 Kubernetes API 校验。 |
+| ConfigMap | 仅标签，保留原有 `data` 和 `binaryData`。 |
+
+只读 YAML 预览最多 2 MiB，部分字段会遮盖，请勿直接用于部署。编辑内容最多 512 KiB。权限、版本和准入策略仍由 API Server 校验。
+
+### 实例终端与容器终端
+
+- **在 Mac 上运行命令**时，选中在线实例，按 ⌘T 打开[本机 zsh](docs/screenshots/context-terminal.png)。需要自行安装 `kubectl`。终端使用临时 HOME 和单独的 kubeconfig，复用当前直连或 SSH 隧道。切换侧栏不会改变已有终端的目标。关闭或断线后清理临时目录，要保留的文件请另存。命令使用本机用户及当前集群身份的权限，写操作不会经过图形界面确认。
+- **在容器内运行命令**时，在 Pod 检查器点[终端图标](docs/screenshots/terminal.png)，选择容器和 Shell 后连接。需要容器有对应 Shell，且身份可创建 `pods/exec`。实验容器终端支持 `help`。目标容器可能保留历史记录。
+- **转发端口**时，点双向箭头打开[端口转发](docs/screenshots/forward.png)，本地端口留空可自动分配。实验环境可试远端端口 8080。需要创建 `pods/portforward` 的权限。只监听 `127.0.0.1`，其他本地进程也能访问该端口。
+
+容器终端和端口转发绑定实例、命名空间和 Pod UID，代理须支持 SPDY 升级。断线、目标被替换或关闭窗口时客户端停止流，不会自动重发输入。远端进程能否继续运行取决于容器和命令。
+
+### 指标、配置与权限
+
+[Pod Metrics](docs/screenshots/metrics.png) 汇总容器 CPU 和内存，需要 `metrics.k8s.io`。还可查看 Events、PVC、PV、StorageClasses、角色和角色绑定、CRD 定义及服务版本。[Helm](docs/screenshots/helm.png) 支持查看基于 Secret 存储的发布状态与修订历史。
+
+[Secrets 列表](docs/screenshots/metadata.png)只请求元数据。选中普通 Secret 并主动选择「显示内容 15 秒」才读取该对象，切换选择、失焦或断线时隐藏。普通可变 Opaque Secret 支持创建、管理键和删除，具体限制见[试用指南](docs/M3.md)。
+
+### 快捷键与设置
+
+按 ⌘, 可调整[应用外观](docs/screenshots/settings-general.png)、[YAML 编辑器](docs/screenshots/settings-editor.png)和[日志控制台](docs/screenshots/settings-console.png)。
+
+| 快捷键 | 操作 |
+| --- | --- |
+| ⌘0 / ⌥⌘0 | 显示或隐藏导航器 / Pod 检查器 |
+| ⌘J | 在 Pod YAML 中显示或隐藏日志，其他页面切换诊断面板 |
+| ⌘T | 打开当前实例的本机终端 |
+| ⌘L | 在 YAML 中跳转到指定行 |
+| ⇧⌘E / ⌘S | 打开 YAML 编辑器 / 从编辑器预览保存 |
+| ⌘, | 打开 Macubernetes 设置 |
+| ⌘1 至 ⌘9 | 按实例顺序切换，包括自定义文件夹中的实例 |
+| ⌘F | 筛选当前资源或查找文档内容 |
+| ⌘{ / ⌘} | 上一个或下一个标签 |
+| ⌘W | 关闭当前文档标签或窗口 |
+| ⌘R | 刷新当前列表或文档，Pod 列表会重新连接 |
+| ⌘N | 添加集群 |
+
+## 从源码构建
+
+SwiftUI 和 AppKit 负责窗口与表格。独立 Go 进程通过本机 Unix Domain Socket 提供 gRPC 服务，负责 SSH 转发、Kubernetes 请求、监听和重试。每个实例维护独立的会话。应用随包附带本机实验服务。
+
+使用支持 Swift 6.2 及以上的工具链、macOS 26 或更新的 SDK 和 Go 1.26。首次构建需要下载依赖。在仓库根目录运行以下命令。
+
+```bash
+./packaging/build.sh "$PWD/../Macubernetes-local.app"
+"$PWD/../Macubernetes-local.app/Contents/MacOS/Macubernetes" --self-check
+KH_QA_PODS=10000 "$PWD/../Macubernetes-local.app/Contents/MacOS/Macubernetes" --self-check
+./lab/check.sh
+```
+
+自检使用临时 HOME、临时配置和内存密钥。更多测试步骤见[本机实验说明](lab/README.md)。发行包包含[第三方许可声明](THIRD_PARTY_NOTICES.txt)。
+
+## 构建安装包
+
+运行 `./packaging/release.py` 可在 `dist/` 生成 Apple Silicon 和 Intel 各一份 DMG，以及一份本机架构的应用。需要 Python 3.9 或更高版本。两份映像都会只读挂载，检查应用签名、三个可执行文件的架构和「应用程序」快捷方式。默认运行本机架构自检，在已安装 Rosetta 的 Apple Silicon Mac 上加 `--test-both` 即可同时验证 Intel 包。
+
+用 `--output` 指定专用交付目录。两份映像均通过验证后，脚本替换该目录中的旧版 Macubernetes 应用和安装包。若应用仍在运行，请正常退出后再打包。脚本只生成本地文件，不创建 GitHub Release。

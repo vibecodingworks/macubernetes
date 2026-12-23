@@ -1,119 +1,119 @@
 # <img src="docs/macubernetes.png" width="56" height="56" align="absmiddle" alt=""> Macubernetes
 
-A native macOS Kubernetes client with per-cluster SSH tunnels, isolated kubeconfigs and offline snapshots.
+**English** · [简体中文](README.zh-CN.md)
 
-Macubernetes 是原生 macOS Kubernetes 客户端。每个集群可以单独配置直连或 SSH 隧道。API 无响应时，你仍可筛选上一次同步的 Pod、查看已打开的 YAML 和日志，或切到其他集群继续工作。连接恢复后，应用会重新拉取数据。
+Macubernetes is a native Kubernetes client for macOS. Connect to each cluster directly or through its own SSH tunnel. If the API stops responding, you can still filter the last Pod snapshot, read open YAML and log tabs, or work on another cluster. Macubernetes refreshes the data when the connection returns.
 
-**0.4.0 RC5 预发布版** · macOS 15 及以上 · [官网与截图](https://vibecodingworks.github.io/macubernetes/) · [发行说明](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0-rc.5) · [试用指南](docs/M3.md) · [验收记录与 SHA-256](docs/ACCEPTANCE-M3.md)
+**0.4.0 RC5 pre-release** · macOS 15 or later · [Website and screenshots](https://vibecodingworks.github.io/macubernetes/) · [Release notes](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0-rc.5) · [User guide (Chinese)](docs/M3.md) · [Test results and SHA-256 (Chinese)](docs/ACCEPTANCE-M3.md)
 
-[下载 Apple Silicon 版（arm64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-arm64.dmg)　·　[下载 Intel 版（x86_64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-x86_64.dmg)
+[Download for Apple Silicon (arm64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-arm64.dmg) · [Download for Intel (x86_64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-x86_64.dmg)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png">
-  <img alt="Macubernetes 本机实验环境，左侧切换实例和资源，中间筛选 Pod，右侧查看容器和镜像" src="docs/screenshots/online.png">
+  <img alt="Macubernetes showing the lab clusters and resource navigator, a sortable Pod list and the selected Pod’s containers and images" src="docs/screenshots/online.png">
 </picture>
 
-## 安装与试用
+## Install and try the app
 
-在  菜单的「关于本机」中查看芯片。下载对应架构的 DMG，打开后把 Macubernetes 拖进「应用程序」，再推出磁盘映像。两个安装包均采用临时签名，未做 Developer ID 签名和 Apple 公证。macOS 可能会拦截下载的应用，也可以[从源码构建](#从源码构建)。Intel 包已通过 Rosetta 自检，尚未在 Intel 真机上验证。
+Check **Apple menu → About This Mac** to identify your processor. Open the matching DMG, drag Macubernetes to Applications and eject the disk image. Both builds are ad hoc signed. They lack Developer ID signing and Apple notarization, so macOS may block them. You can also [build from source](#build-from-source). The Intel build passed its self-check under Rosetta. Testing on Intel hardware is still pending.
 
-本版支持修改集群资源。初次体验时，建议先在内置实验环境中练习预览和保存。
+**This release can modify cluster resources.** Try the preview and save workflow in the built-in lab before connecting to a live cluster.
 
-**没有集群也能试用。** 首次启动时会出现两个独立的本机实验实例。Lab Alpha 通过系统 OpenSSH 连接本机测试跳板，Lab Beta 直连模拟服务。两者都使用临时证书和模拟资源。
+You can try Macubernetes without a cluster. On first launch, you’ll see two isolated local environments. Lab Alpha uses the system OpenSSH client to connect through a local jump host. Lab Beta connects directly. Both use temporary certificates and simulated resources.
 
-1. 选中 **Lab Alpha**，点击右上角的烧杯，选择 **API 无响应** 或 **SSH 断开**。
-2. 出现[离线提示](docs/screenshots/offline.png)后，试着按名称筛选 Pod，再切到 **Lab Beta**，观察 `api-gateway` 的重启次数是否继续更新。
-3. 切回 **Lab Alpha**，选择 **网络正常**，观察自动重连。按 ⌘J 打开[诊断和资源变化面板](docs/screenshots/console.png)。终端和端口转发需要手动重开，写操作不会自动重试。
-4. 试用结束后，在左下角的更多菜单关闭[实验环境](lab/README.md)。应用会记住这个选择。
+1. Select **Lab Alpha**. Click the flask in the upper-right corner and simulate an unresponsive API or an SSH disconnection.
+2. When the [offline banner](docs/screenshots/offline.png) appears, filter Pods by name. Switch to **Lab Beta** and watch the restart count for `api-gateway` continue to change.
+3. Return to **Lab Alpha** and restore the network to see it reconnect. Press ⌘J to open the [diagnostics and resource changes panel](docs/screenshots/console.png). Reopen terminals and port forwards manually. Macubernetes never retries writes automatically.
+4. When you’re done, turn off the [lab environment](lab/README.md) in the More menu at the bottom left. The app remembers your choice.
 
-## 接入集群
+## Connect a cluster
 
-按 ⌘N 打开[添加集群](docs/screenshots/add.png)。直接粘贴 kubeconfig，或点「从本机导入」选择文件。应用只读扫描 `~/.kube` 顶层和 `~/.kube/clusters/`，优先检查 `config`，跳过隐藏项、符号链接和其他子目录。也可以手动选择其他文件。应用不会合并 `KUBECONFIG` 环境变量中列出的文件。
+Press ⌘N to [add a cluster](docs/screenshots/add.png). Paste a kubeconfig or choose a local file. Macubernetes looks for files directly inside `~/.kube` and `~/.kube/clusters/`, checking `config` first. It skips hidden files, symlinks and other subdirectories. You can also pick a file elsewhere. It does not merge files listed in the `KUBECONFIG` environment variable.
 
-![导入 kubeconfig 后选择 Context，核对服务器、身份和命名空间](docs/screenshots/add-imported.png)
+![Review the selected context, API server, identity and namespace after importing a kubeconfig](docs/screenshots/add-imported.png)
 
-**通过跳板机连接**时，在[网络设置](docs/screenshots/settings.png)选择 **SSH Tunnel**，填写 SSH Host 别名或主机名，可指定用户、端口和私钥文件路径。请提前核对主机指纹、配置 `known_hosts` 并准备 SSH Agent 或其他非交互认证。应用会自行启动和回收隧道。
+**To connect through a jump host**, choose **SSH Tunnel** in [network settings](docs/screenshots/settings.png). Enter an SSH host alias or hostname. You can also specify the user, port and private key path. Verify the host fingerprint, configure `known_hosts` and set up an SSH agent or another non-interactive authentication method. Macubernetes starts and closes the tunnel for you.
 
-默认由跳板机访问原 API 地址。如果原配置指向手动转发的本机端口，请将「远端目标」设为跳板机能访问的 API 地址和端口，保留证书要求的 TLS 名称。当前不支持关闭 TLS 校验、同时使用 SSH 和 kubeconfig 的 `proxy-url`，或使用 SSH 配置中的额外端口转发。
+By default, the jump host connects to the API address in your kubeconfig. If it points to a manually forwarded local port, set the remote target to the API host and port reachable from the jump host. Keep the TLS server name that matches the certificate. The app requires TLS verification. SSH tunnels cannot be combined with a kubeconfig `proxy-url` or additional port forwards in your SSH configuration.
 
-核对 Context、API Server、身份和命名空间。点「测试连接」检查访问，点「保存并连接」才会保存。重新打开应用后，真实实例需要手动连接。右键实例选择「移到文件夹」即可[分组管理](docs/screenshots/folder.png)。删除文件夹时，实例会回到根列表。
+Review the context, API server, identity and namespace. **Test Connection** checks access without saving. Choose **Save and Connect** to keep the configuration. After relaunching, reconnect to your own clusters manually. To [organize clusters](docs/screenshots/folder.png), right-click an entry and move it to a folder. Removing a folder returns its entries to the top level.
 
-### 配置如何保存
+### How configurations are stored
 
-- 每份 kubeconfig 最多 8 MiB。应用使用 AES-GCM 加密独立副本，密钥由 macOS 钥匙串管理。原文件更新后需重新导入。旧版文件引用可继续使用，编辑并保存后转为副本。应用不会修改原文件、写入 `~/.kube` 或切换本机 kubectl 的当前 Context。
-- 从文件导入会保留相对路径的基准目录。整份粘贴时请使用绝对路径或内嵌证书。外部引用的证书、私钥和认证程序仍需可用。只导入可信配置，外部认证程序和 OpenSSH 配置都可能执行本机命令。外部认证插件每次启动应用后需要重新授权。
-- 连接名称、路径、Context 和 SSH 主机等参数以明文保存在 `~/Library/Application Support/Macubernetes/connections.json`。不要在这些字段中输入秘密，也不要分享这个文件。配置密文保存在同一目录下的 `Configurations`。
+- Each kubeconfig can be up to 8 MiB. Macubernetes saves a separate AES-GCM encrypted copy and keeps the key in macOS Keychain. Reimport the file to pick up changes. Legacy file references continue to work and become independent copies when edited and saved. The app leaves the source file, `~/.kube` and your current kubectl context untouched.
+- File imports preserve the base directory for relative paths. When pasting an entire config, use absolute paths or inline certificates. Referenced certificates, keys and authentication programs must remain available. Only import trusted configurations. Authentication plugins and OpenSSH settings can run local commands. You must authorize external authentication plugins again after each launch.
+- The app stores connection names, paths, contexts and SSH hosts in plain text in `~/Library/Application Support/Macubernetes/connections.json`. Keep secrets out of these fields and keep this file private. Encrypted copies live in the adjacent `Configurations` directory.
 
-## 工作区
+## Workspace
 
-Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Nodes](docs/screenshots/nodes.png) 和 Namespaces 独立查询 API，权限不足时会标明基于已载入 Pod 的有限视图。大型集群可限定命名空间。离线快照仅保留在内存，主订阅认证或授权被拒时会清空对应快照。
+Sort or filter the Pod table. Overview summarizes the current Pod scope. [Nodes](docs/screenshots/nodes.png) and Namespaces query the API independently. If access is restricted, the app labels the limited view derived from loaded Pods. For larger clusters, narrow the scope to a namespace. Offline snapshots stay in memory. If the API rejects authentication or authorization for the main subscription, the app clears the corresponding snapshot.
 
-### 同屏查看 YAML 和日志
+### View YAML and logs together
 
-选中 Pod，在右侧检查器点「YAML」，按 ⌘J 展开同一 Pod 的日志。用 ⌘F 查找、⌘L 跳行，点击行号旁的箭头折叠代码。点击「对比」可与其他实例已打开的同类资源快照比较。
+Select a Pod, open YAML in the inspector and press ⌘J to show that Pod’s logs below the document. Use ⌘F to find text, ⌘L to jump to a line and the arrows beside line numbers to fold sections. Choose Compare to compare an open snapshot of the same resource kind from another cluster.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/pod-workspace-dark.png">
-  <img alt="Pod 工作区上方显示 YAML 行号、折叠和字段路径，下方实时显示容器日志" src="docs/screenshots/pod-workspace.png">
+  <img alt="Pod YAML with line numbers, folding controls and a field path above the live container log console" src="docs/screenshots/pod-workspace.png">
 </picture>
 
-双击 Pod 打开[独立日志标签](docs/screenshots/logs.png)。可以切换容器、查看上一实例、暂停跟随，或[按级别和文字筛选](docs/screenshots/logs-filter.png)。日志保留 ANSI 颜色，选中文字时画面保持稳定。每个日志视图最多保留 2,000 行、1 MiB。断线时可回看[已读取的内容](docs/screenshots/frozen.png)。断线或高流量时可能缺行，分享前请检查敏感信息。
+Double-click a Pod to open a [dedicated log tab](docs/screenshots/logs.png). Switch containers, inspect the previous container instance, pause following or [filter by level and text](docs/screenshots/logs-filter.png). The console preserves ANSI colors and holds the view steady while you select text. Each log view retains up to 2,000 lines or 1 MiB, whichever comes first. You can [review buffered lines offline](docs/screenshots/frozen.png). Gaps are possible during outages or traffic bursts. Check for sensitive data before sharing logs.
 
-每个实例最多打开 12 个文档标签。标签按 UID 识别资源，同名重建后需重新打开。正常退出时记住窗口与面板尺寸、资源导航展开状态、当前实例和资源页。日志、资源内容、筛选词和文档标签不会写入布局偏好。
+Each cluster supports up to 12 document tabs. Tabs track resource UIDs, so reopen a resource if it’s recreated under the same name. On a normal quit, Macubernetes remembers the window and pane sizes, expanded navigation sections, selected cluster and resource page. Layout preferences exclude logs, resource contents, filters and document tabs.
 
-### 编辑与确认变更
+### Edit and confirm changes
 
-在 [YAML 快照](docs/screenshots/yaml.png)中按 ⇧⌘E 进入[编辑器](docs/screenshots/pod-edit.png)。编辑器重新读取可修改的字段，并在本机检查语法。**⌘S 会请求服务端预演**。核对差异和目标，输入完整的 `命名空间/名称`，点「确认保存」才会提交。遇到版本冲突时请重新读取、核对并预览。若提交结果未知，先只读核对，避免重复操作。
+Press ⇧⌘E in a [YAML snapshot](docs/screenshots/yaml.png) to open the [editor](docs/screenshots/pod-edit.png). The editor fetches the latest editable fields and checks syntax locally. **⌘S requests a server-side dry run.** Review the diff and destination, type the full `namespace/name` and confirm the save. On a version conflict, reload, review and preview again. If the outcome is unclear, check the live resource before submitting another change.
 
-![Pod 保存前的差异预览，示例只更改 team 标签](docs/screenshots/pod-save.png)
+![Pod change preview showing only the team label changing from platform to console](docs/screenshots/pod-save.png)
 
-| 已有资源 | 可编辑内容 |
+| Existing resource | Editable fields |
 | --- | --- |
-| Pod | 标签、普通容器和初始化容器的镜像。控制器重建 Pod 后可能还原改动，长期调整请修改工作负载模板。 |
-| [Deployment](docs/screenshots/deployments.png)、StatefulSet、DaemonSet | 标签和 `spec`，使用 Server-Side Apply。含有需隐藏内容的清单会限制编辑。 |
-| Service、Ingress、ReplicaSet、Job、CronJob、PVC | 标签和可安全显示的 `spec` 字段。不可变字段由 Kubernetes API 校验。 |
-| ConfigMap | 仅标签，保留原有 `data` 和 `binaryData`。 |
+| Pod | Labels and image references for regular and init containers. A controller may revert these changes when it recreates a Pod. Edit the workload template for lasting changes. |
+| [Deployment](docs/screenshots/deployments.png), StatefulSet, DaemonSet | Labels and `spec` via Server-Side Apply. Editing is restricted when a manifest contains fields that need redaction. |
+| Service, Ingress, ReplicaSet, Job, CronJob, PVC | Labels and the fields of `spec` that can be safely displayed. The API enforces immutability rules. |
+| ConfigMap | Labels only. Existing `data` and `binaryData` are preserved. |
 
-只读 YAML 预览最多 2 MiB，部分字段会遮盖，请勿直接用于部署。编辑内容最多 512 KiB。权限、版本和准入策略仍由 API Server 校验。
+Read-only YAML previews are limited to 2 MiB and may contain redactions. Avoid using them as deployment manifests. Edits are limited to 512 KiB. The API server enforces permissions, version checks and admission policies.
 
-### 实例终端与容器终端
+### Cluster terminals, container shells and port forwarding
 
-- **在 Mac 上运行命令**时，选中在线实例，按 ⌘T 打开[本机 zsh](docs/screenshots/context-terminal.png)。需要自行安装 `kubectl`。终端使用临时 HOME 和单独的 kubeconfig，复用当前直连或 SSH 隧道。切换侧栏不会改变已有终端的目标。关闭或断线后清理临时目录，要保留的文件请另存。命令使用本机用户及当前集群身份的权限，写操作不会经过图形界面确认。
-- **在容器内运行命令**时，在 Pod 检查器点[终端图标](docs/screenshots/terminal.png)，选择容器和 Shell 后连接。需要容器有对应 Shell，且身份可创建 `pods/exec`。实验容器终端支持 `help`。目标容器可能保留历史记录。
-- **转发端口**时，点双向箭头打开[端口转发](docs/screenshots/forward.png)，本地端口留空可自动分配。实验环境可试远端端口 8080。需要创建 `pods/portforward` 的权限。只监听 `127.0.0.1`，其他本地进程也能访问该端口。
+- **Run commands on your Mac.** Select a connected cluster and press ⌘T to open a [local zsh session](docs/screenshots/context-terminal.png). Install `kubectl` separately. The shell uses a temporary HOME, a dedicated kubeconfig and the selected cluster’s direct connection or SSH tunnel. Switching clusters in the sidebar leaves the shell on its original target. Closing or disconnecting removes the temporary directory, so save files elsewhere. Commands have your local user and cluster identity permissions. Writes bypass the app’s confirmation dialog.
+- **Run commands in a container.** Click the [terminal icon](docs/screenshots/terminal.png) in the Pod inspector and choose a container and shell. The shell must be installed in that container, and your identity needs permission to create `pods/exec` requests. Try `help` in the simulated container. The target container may retain shell history.
+- **Forward a port.** Click the double arrow to open [port forwarding](docs/screenshots/forward.png). Leave the local port blank to allocate one automatically. Try remote port 8080 in the lab. You need permission to create `pods/portforward` requests. The listener binds to `127.0.0.1` and is accessible to other local processes.
 
-容器终端和端口转发绑定实例、命名空间和 Pod UID，代理须支持 SPDY 升级。断线、目标被替换或关闭窗口时客户端停止流，不会自动重发输入。远端进程能否继续运行取决于容器和命令。
+Container shells and port forwards are tied to the cluster, namespace and Pod UID. Proxies must support SPDY upgrades. Disconnecting, replacing the target or closing the window ends the client stream. Input is never replayed. Whether a remote process continues to run depends on the container and command.
 
-### 指标、配置与权限
+### Metrics, configuration and access
 
-[Pod Metrics](docs/screenshots/metrics.png) 汇总容器 CPU 和内存，需要 `metrics.k8s.io`。还可查看 Events、PVC、PV、StorageClasses、角色和角色绑定、CRD 定义及服务版本。[Helm](docs/screenshots/helm.png) 支持查看基于 Secret 存储的发布状态与修订历史。
+[Pod Metrics](docs/screenshots/metrics.png) aggregates CPU and memory usage across containers and requires `metrics.k8s.io`. You can also inspect Events, PVCs, PVs, StorageClasses, roles and bindings, CRD definitions and server versions. The [Helm view](docs/screenshots/helm.png) shows release status and revision history for releases stored in Secrets.
 
-[Secrets 列表](docs/screenshots/metadata.png)只请求元数据。选中普通 Secret 并主动选择「显示内容 15 秒」才读取该对象，切换选择、失焦或断线时隐藏。普通可变 Opaque Secret 支持创建、管理键和删除，具体限制见[试用指南](docs/M3.md)。
+The [Secrets list](docs/screenshots/metadata.png) requests metadata only. To read a Secret, select it and choose the option to reveal its contents for 15 seconds. Changing selection, losing focus or disconnecting hides the contents. You can create and delete ordinary mutable Opaque Secrets and manage their keys. See the [user guide (Chinese)](docs/M3.md) for restrictions.
 
-### 快捷键与设置
+### Shortcuts and settings
 
-按 ⌘, 可调整[应用外观](docs/screenshots/settings-general.png)、[YAML 编辑器](docs/screenshots/settings-editor.png)和[日志控制台](docs/screenshots/settings-console.png)。
+Press ⌘, to customize the [app appearance](docs/screenshots/settings-general.png), [YAML editor](docs/screenshots/settings-editor.png) and [log console](docs/screenshots/settings-console.png).
 
-| 快捷键 | 操作 |
+| Shortcut | Action |
 | --- | --- |
-| ⌘0 / ⌥⌘0 | 显示或隐藏导航器 / Pod 检查器 |
-| ⌘J | 在 Pod YAML 中显示或隐藏日志，其他页面切换诊断面板 |
-| ⌘T | 打开当前实例的本机终端 |
-| ⌘L | 在 YAML 中跳转到指定行 |
-| ⇧⌘E / ⌘S | 打开 YAML 编辑器 / 从编辑器预览保存 |
-| ⌘, | 打开 Macubernetes 设置 |
-| ⌘1 至 ⌘9 | 按实例顺序切换，包括自定义文件夹中的实例 |
-| ⌘F | 筛选当前资源或查找文档内容 |
-| ⌘{ / ⌘} | 上一个或下一个标签 |
-| ⌘W | 关闭当前文档标签或窗口 |
-| ⌘R | 刷新当前列表或文档，Pod 列表会重新连接 |
-| ⌘N | 添加集群 |
+| ⌘0 / ⌥⌘0 | Toggle the navigator / Pod inspector |
+| ⌘J | Toggle logs in Pod YAML, or diagnostics on other pages |
+| ⌘T | Open a local terminal for the selected cluster |
+| ⌘L | Go to a line in YAML |
+| ⇧⌘E / ⌘S | Open the YAML editor / preview a save |
+| ⌘, | Open Macubernetes settings |
+| ⌘1 through ⌘9 | Switch clusters in sidebar order, including those in folders |
+| ⌘F | Filter the current resource list or search the document |
+| ⌘{ / ⌘} | Go to the previous / next tab |
+| ⌘W | Close the current document tab or window |
+| ⌘R | Refresh the current list or document, reconnecting the Pod list |
+| ⌘N | Add a cluster |
 
-## 从源码构建
+## Build from source
 
-SwiftUI 和 AppKit 负责窗口与表格。独立 Go 进程通过本机 Unix Domain Socket 提供 gRPC 服务，负责 SSH 转发、Kubernetes 请求、监听和重试。每个实例维护独立的会话。应用随包附带本机实验服务。
+SwiftUI and AppKit provide the native windows and tables. A separate Go process handles SSH forwarding, Kubernetes requests, watches and retries over a local gRPC service on a Unix domain socket. Each cluster has its own session. The app includes a local lab service.
 
-使用支持 Swift 6.2 及以上的工具链、macOS 26 或更新的 SDK 和 Go 1.26。首次构建需要下载依赖。在仓库根目录运行以下命令。
+Use a Swift 6.2 or newer toolchain, the macOS 26 SDK or later, and Go 1.26. The first build downloads dependencies. Run these commands from the repository root.
 
 ```bash
 ./packaging/build.sh "$PWD/../Macubernetes-local.app"
@@ -122,10 +122,10 @@ KH_QA_PODS=10000 "$PWD/../Macubernetes-local.app/Contents/MacOS/Macubernetes" --
 ./lab/check.sh
 ```
 
-自检使用临时 HOME、临时配置和内存密钥。更多测试步骤见[本机实验说明](lab/README.md)。发行包包含[第三方许可声明](THIRD_PARTY_NOTICES.txt)。
+Self-checks use a temporary HOME, temporary configurations and in-memory keys. See the [lab guide (Chinese)](lab/README.md) for more tests. Release builds include [third-party notices](THIRD_PARTY_NOTICES.txt).
 
-## 构建安装包
+## Build disk images
 
-运行 `./packaging/release.py` 可在 `dist/` 生成 Apple Silicon 和 Intel 各一份 DMG，以及一份本机架构的应用。需要 Python 3.9 或更高版本。两份映像都会只读挂载，检查应用签名、三个可执行文件的架构和「应用程序」快捷方式。默认运行本机架构自检，在已安装 Rosetta 的 Apple Silicon Mac 上加 `--test-both` 即可同时验证 Intel 包。
+Run `./packaging/release.py` with Python 3.9 or later to create an Apple Silicon DMG, an Intel DMG and a native app for your Mac in `dist/`. The script mounts each image read-only and checks the app signature, the architectures of all three executables and the Applications shortcut. By default it runs the self-check for your Mac’s architecture. On Apple Silicon with Rosetta, pass `--test-both` to test the Intel build as well.
 
-用 `--output` 指定专用交付目录。两份映像均通过验证后，脚本替换该目录中的旧版 Macubernetes 应用和安装包。若应用仍在运行，请正常退出后再打包。脚本只生成本地文件，不创建 GitHub Release。
+Use `--output` to choose a dedicated output directory. Once both images pass verification, the script replaces older Macubernetes apps and installers in that directory. Quit any running copy before packaging. The script creates local files only. It does not create a GitHub Release.
