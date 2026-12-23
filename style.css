@@ -209,7 +209,7 @@ html:has(dialog[open]) { overflow: hidden; }
   .brand img { width: 2.1rem; }
   .nav-tools { gap: 10px; }
   .nav-tools::before { display: none; }
-  #menu { display: grid; place-content: center; gap: 5px; width: 42px; height: 44px; margin-right: -10px; }
+  #menu { display: grid; place-content: center; gap: 5px; width: 42px; height: 44px; }
   #menu span { display: block; height: 1.7px; width: 18px; background: currentColor; border-radius: 2px; transition: transform .2s; }
   .open #menu span:first-child { transform: translateY(3.35px) rotate(45deg); }
   .open #menu span:last-child { transform: translateY(-3.35px) rotate(-45deg); }
@@ -310,4 +310,45 @@ html:has(dialog[open]) { overflow: hidden; }
   .compatibility span:nth-child(2)::before { display: none; }
   .switcher button { padding-inline: .58rem; }
   .pref-controls button { font-size: .84rem; }
+}
+
+/* Product summary and the two-cluster lab */
+.lead {
+  max-width: 39rem; margin: .7rem auto 0; color: var(--secondary);
+  font-size: 1.03rem; line-height: 1.6; text-wrap: balance;
+}
+:lang(zh-CN) .lead { max-width: 31rem; }
+.lab { margin: clamp(80px, 8vw, 128px) auto 0; width: var(--measure); }
+.lab h2 { text-align: center; font-size: clamp(1.9rem, 3vw, 2.7rem); }
+.lab p { font-size: 1.02rem; color: var(--secondary); line-height: 1.68; text-wrap: pretty; }
+.lab-intro { max-width: 41rem; text-align: center; text-wrap: balance; margin: 1.1rem auto 0; }
+.lab ol {
+  margin: clamp(2rem,4vw,3.5rem) 0 2rem; padding: 0; display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr)); gap: clamp(1.5rem,4vw,3.75rem);
+  list-style: none; counter-reset: step;
+}
+.lab li { counter-increment: step; }
+.lab li::before {
+  content: counter(step); color: var(--blue); background: #eaf3ff;
+  display: grid; place-items: center; width: 2rem; height: 2rem;
+  font-size: 1.05rem; font-weight: 600; border-radius: 50%;
+}
+.lab h3 { font-size: 1.22rem; letter-spacing: -.015em; margin: .85rem 0 .55rem; }
+.lab aside { padding: 1.25rem 1.5rem; border-radius: 16px; background: #f3f7fc; }
+.lab aside p, .lab aside a { font-size: .96rem; }
+.lab aside a { display: inline-block; margin-top: .5rem; color: #005fcf; }
+.lab aside a:hover { text-decoration: underline; }
+@media (max-width: 900px) {
+  #links { gap: 1rem; }
+  .lab ol { grid-template-columns: 1fr; margin-top: 2rem; }
+  .lab h2, .lab-intro { text-align: left; }
+  .lab-intro { max-width: none; }
+  .lab li { padding-left: 2.8rem; position: relative; }
+  .lab li::before { position: absolute; left: 0; top: -.25rem; }
+  .lab h3 { margin-top: 0; }
+}
+@media (max-width: 720px) {
+  .lead { font-size: .94rem; padding-inline: .5rem; }
+  .lab { width: 86vw; }
+  .lab aside { padding: 1.1rem; }
 }

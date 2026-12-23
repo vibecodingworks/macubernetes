@@ -1,0 +1,26 @@
+# Macubernetes
+
+> Macubernetes is a native Kubernetes (K8s) GUI for macOS 15 and later. It connects to multiple clusters directly or through per-cluster SSH tunnels. Inspect Pod YAML alongside container logs and filter the last in-memory Pod list during a network outage.
+
+The GUI can modify resources subject to Kubernetes permissions. Read subscriptions can reconnect automatically. Writes are never replayed automatically. The local lab uses simulated resources.
+
+## Product and installation
+
+- [English website](https://vibecodingworks.github.io/macubernetes/en/): Screenshots, supported Macs and downloads.
+- [中文官网](https://vibecodingworks.github.io/macubernetes/): 原生 macOS 客户端、多集群管理、SSH 跳板机和断线演练。
+- [GitHub releases](https://github.com/vibecodingworks/macubernetes/releases): Check the pre-release label, signing status, architecture and version before installing.
+- [English guide](https://raw.githubusercontent.com/vibecodingworks/macubernetes/main/README.md): Requirements, importing kubeconfigs, editing limits and source builds.
+- [中文指南](https://raw.githubusercontent.com/vibecodingworks/macubernetes/main/README.zh-CN.md): 安装试用、配置保存、资源编辑范围与源码构建。
+
+## Common tasks
+
+- [Connect through a jump host](https://vibecodingworks.github.io/macubernetes/en/#jump-host): OpenSSH authentication, remote API target and TLS name.
+- [Use kubectl with a specific cluster](https://vibecodingworks.github.io/macubernetes/en/#kubectl): How local terminals and the default context differ.
+- [Investigate a restarting Pod](https://vibecodingworks.github.io/macubernetes/en/#pod-logs): Previous container logs and YAML.
+- [Try the two-cluster outage lab](https://vibecodingworks.github.io/macubernetes/en/#lab): Reproduce a network outage with no live cluster.
+- [Preview YAML changes](https://vibecodingworks.github.io/macubernetes/en/#dry-run): Server-side dry run and explicit confirmation.
+
+## Release evidence
+
+- [RC5 acceptance report and SHA-256 checksums (Chinese)](https://raw.githubusercontent.com/vibecodingworks/macubernetes/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md): Separate results for read-only access to a real cluster, isolated control-plane writes and simulated outages.
+- [RC5 操作指南](https://raw.githubusercontent.com/vibecodingworks/macubernetes/v0.4.0-rc.5/docs/M3.md): 集群连接、日志、终端、变更确认与实验步骤。

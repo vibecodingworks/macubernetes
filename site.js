@@ -8,7 +8,7 @@
   const canvas = one('.canvas');
   const large = one('#large');
   const zoom = one('#zoom');
-  let english = false;
+  const english = document.documentElement.lang === 'en';
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
   function onScroll() {
@@ -37,43 +37,19 @@
   });
   matchMedia('(max-width: 720px)').addEventListener('change', () => setMenu(false));
 
-  // Keep Chinese in the HTML so the page works without any network requests.
-  const strings = [];
-  for (const [attr, prop] of [['en', 'textContent'], ['label', 'ariaLabel'], ['alt', 'alt'], ['href', 'href']]) {
-    for (const node of all('[data-' + attr + ']')) {
-      strings.push({ node, prop, zh: node[prop], en: node.dataset[attr] });
-    }
+  // Keep the same section when following the link to the other language.
+  function syncSection() {
+    language.hash = location.hash;
+    const target = document.getElementById(location.hash.slice(1));
+    if (target?.matches('.questions details')) target.open = true;
   }
-  const title = document.title;
-  const description = one('meta[name="description"]');
-  const intro = description.content;
-  function translate(useEnglish) {
-    english = useEnglish;
-    document.documentElement.lang = english ? 'en' : 'zh-CN';
-    document.title = english ? 'Macubernetes · Native Kubernetes client for macOS' : title;
-    description.content = english
-      ? 'Explore Kubernetes on macOS with per-cluster SSH tunnels, Pod YAML alongside live logs, change previews and offline snapshots.'
-      : intro;
-    for (const {node, prop, zh, en} of strings) {
-      node[prop] = english ? en : zh;
-      if (prop === 'href') node.hreflang = document.documentElement.lang;
-    }
-    one('#language span').textContent = english ? '中文' : 'EN';
-    language.title = english ? '切换到中文' : 'Switch to English';
-    language.setAttribute('aria-label', language.title);
-    const enlargePrefix = english ? 'Enlarge screenshot: ' : '放大截图，';
-    for (const button of all('.enlarge')) {
-      button.setAttribute('aria-label', enlargePrefix + button.querySelector('img').alt);
-    }
+  syncSection();
+  window.addEventListener('hashchange', syncSection);
+
+  for (const button of all('.enlarge')) {
+    const prefix = english ? 'Enlarge screenshot: ' : '放大截图，';
+    button.setAttribute('aria-label', prefix + button.querySelector('img').alt);
   }
-  language.hidden = false;
-  let preferred;
-  try { preferred = localStorage.getItem('macubernetes-lang'); } catch {}
-  translate(preferred === 'en');
-  language.addEventListener('click', () => {
-    translate(!english);
-    try { localStorage.setItem('macubernetes-lang', english ? 'en' : 'zh'); } catch {}
-  });
 
   function setupSwitch(container, key, panels) {
     const controls = one(container);
