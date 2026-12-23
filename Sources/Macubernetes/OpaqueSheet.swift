@@ -55,6 +55,12 @@ struct OpaqueSheet: View {
         }
         .onAppear { if model.phase == .loading { model.begin() } }
         .onDisappear { model.invalidate() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+            model.cancelCurrentValueLoad()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            model.cancelCurrentValueLoad()
+        }
         .onReceive(
             NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)
         ) { _ in model.invalidate() }
@@ -157,37 +163,45 @@ struct OpaqueSheet: View {
     }
 
     private var entries: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("只加载键名。未修改的键保留原值。").foregroundStyle(.secondary)
-                Spacer()
-                Button {
-                    model.entries.insert(OpaqueEntry(), at: 0)
-                } label: {
-                    Label("添加键", systemImage: "plus")
+        let fields = model.entries.filter { model.focus == nil || model.focus?.key == $0.key }
+        return VStack(alignment: .leading, spacing: 10) {
+            if model.focus == nil {
+                HStack {
+                    Text("未修改的键保留原值。").foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        model.entries.insert(OpaqueEntry(), at: 0)
+                    } label: {
+                        Label("添加键", systemImage: "plus")
+                    }
+                    .disabled(model.entries.filter { $0.operation != .keep }.count >= 64)
                 }
-                .disabled(model.entries.filter { $0.operation != .keep }.count >= 64)
             }
-            ScrollView {
+            ScrollView(.vertical, showsIndicators: true) {
                 LazyVStack(alignment: .leading, spacing: 9) {
-                    ForEach(model.entries) { field in
-                        OpaqueRow(
-                            row: Binding(
-                                get: { model.entries.first(where: { $0.id == field.id }) ?? OpaqueEntry() },
-                                set: { next in
-                                    guard model.phase == .draft,
-                                        let i = model.entries.firstIndex(where: { $0.id == field.id })
-                                    else { return }
-                                    model.entries[i] = next
-                                }
-                            ), discard: { model.entries.removeAll { $0.id == field.id } })
+                    ForEach(fields) { field in
+                        entryRow(field)
                         Divider()
                     }
                 }
             }
-            Text("单行文本使用 UTF-8。多行或二进制数据请填入标准 Base64。每次最多变更 64 个键、512 KiB。")
+            Text("UTF-8 支持多行文本。二进制数据使用标准 Base64。每次最多变更 64 个键、512 KiB。")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(16)
+    }
+
+    private func entryRow(_ field: OpaqueEntry) -> OpaqueRow {
+        let binding = Binding<OpaqueEntry>(
+            get: { model.entries.first(where: { $0.id == field.id }) ?? OpaqueEntry() },
+            set: { next in
+                guard model.phase == .draft, let i = model.entries.firstIndex(where: { $0.id == field.id })
+                else { return }
+                model.entries[i] = next
+            })
+        let loadCurrent: (() -> Void)? = model.focus == nil ? nil : { model.loadCurrentValue() }
+        return OpaqueRow(
+            row: binding, discard: { model.entries.removeAll { $0.id == field.id } },
+            loadCurrent: loadCurrent, loadingCurrent: model.loadingCurrentValue)
     }
 
     @ViewBuilder private var actions: some View {
@@ -198,7 +212,7 @@ struct OpaqueSheet: View {
         case .draft:
             Button("服务端预览") { model.prepare() }.buttonStyle(.borderedProminent)
                 .disabled(
-                    !model.online
+                    !model.online || model.loadingCurrentValue
                         || (model.action != .delete && !model.entries.contains { $0.operation != .keep }))
         case .preview:
             Button("返回编辑") { model.revise() }
@@ -225,6 +239,10 @@ struct OpaqueSheet: View {
 private struct OpaqueRow: View {
     @Binding var row: OpaqueEntry
     let discard: () -> Void
+    let loadCurrent: (() -> Void)?
+    let loadingCurrent: Bool
+    @LocalState private var showsValue = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -246,13 +264,20 @@ private struct OpaqueRow: View {
                 }
             }
             if row.operation == .add || row.operation == .update {
-                HStack {
-                    if row.empty {
-                        Text("将写入 0 字节").foregroundStyle(.secondary)
-                        Spacer()
-                    } else {
-                        SecureField("新值", text: $row.value)
-                            .privacySensitive().autocorrectionDisabled()
+                HStack(spacing: 8) {
+                    if let loadCurrent, !row.empty {
+                        Button("载入当前值", systemImage: "arrow.down.circle") {
+                            showsValue = true
+                            loadCurrent()
+                        }.disabled(!row.value.isEmpty || loadingCurrent)
+                    }
+                    if loadingCurrent { ProgressView().controlSize(.mini) }
+                    Spacer()
+                    if !row.empty {
+                        Button(showsValue ? "隐藏值" : "展开编辑", systemImage: showsValue ? "eye.slash" : "eye") {
+                            showsValue.toggle()
+                        }
+                        .disabled(loadingCurrent)
                         Picker(
                             "编码",
                             selection: Binding(
@@ -264,7 +289,7 @@ private struct OpaqueRow: View {
                         ) {
                             Text("UTF-8").tag(false)
                             Text("Base64").tag(true)
-                        }.labelsHidden().frame(width: 104)
+                        }.labelsHidden().frame(width: 100).disabled(loadingCurrent)
                     }
                     Toggle(
                         "写入空值",
@@ -273,9 +298,33 @@ private struct OpaqueRow: View {
                             set: {
                                 row.value = ""
                                 row.empty = $0
-                            }))
+                            })
+                    ).disabled(loadingCurrent)
+                }
+                if row.empty {
+                    Text("将写入 0 字节").foregroundStyle(.secondary)
+                } else if showsValue {
+                    TextEditor(text: $row.value)
+                        .font(.system(size: 12, design: .monospaced))
+                        .frame(minHeight: 96, maxHeight: 160)
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.quaternary))
+                        .privacySensitive().autocorrectionDisabled().disabled(loadingCurrent)
+                        .accessibilityLabel("新值")
+                } else if row.value.contains(where: \.isNewline) {
+                    Text("多行值已隐藏").foregroundStyle(.secondary)
+                } else {
+                    SecureField("新值", text: $row.value)
+                        .privacySensitive().autocorrectionDisabled().disabled(loadingCurrent)
                 }
             }
         }.textFieldStyle(.roundedBorder).controlSize(.small)
+            .disabled(loadingCurrent)
+            .onChange(of: row.operation) { _, _ in showsValue = false }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+                showsValue = false
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+                showsValue = false
+            }
     }
 }

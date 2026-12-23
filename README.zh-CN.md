@@ -97,6 +97,8 @@ Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Node
 | Service、Ingress、ReplicaSet、Job、CronJob、PVC | 标签和可安全显示的 `spec` 字段。不可变字段由 Kubernetes API 校验。 |
 | ConfigMap | 标签和 `data` 中的普通文本。疑似凭据和 `binaryData` 保持原样。不可变的 ConfigMap 只能编辑标签。 |
 
+打开 ConfigMap 后可展开每个键的值，点击行内铅笔可编辑该键，点击「编辑数据」可添加或移除键。用「YAML」切换到资源清单，也可从该视图编辑标签。
+
 只读 YAML 预览最多 2 MiB，部分字段会遮盖，请勿直接用于部署。编辑内容最多 512 KiB。权限、版本和准入策略仍由 API Server 校验。
 
 ### 实例终端、容器终端和节点终端
@@ -111,9 +113,9 @@ Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Node
 
 ### 指标、配置与权限
 
-Pods 表格可以选择多个命名空间，按 CPU 和内存用量排序。[Pod Metrics](docs/screenshots/metrics.png) 同样展示容器用量总和，需要 `metrics.k8s.io`。从 CRD 页面可打开自定义资源实例列表和只读 YAML。还可查看 Events、PVC、PV、StorageClasses、角色和角色绑定及服务版本。[Helm](docs/screenshots/helm.png) 支持查看基于 Secret 存储的发布状态与修订历史。
+Pods 表格可以选择多个命名空间，按 CPU 和内存用量排序。[Pod Metrics](docs/screenshots/metrics.png) 同样展示容器用量总和，需要 `metrics.k8s.io`。在 CRD 定义页或实例列表点图钉，可将该资源固定到当前连接的「扩展」，从左栏直接打开实例列表。还可查看 Events、PVC、PV、StorageClasses、角色和角色绑定及服务版本。[Helm](docs/screenshots/helm.png) 支持查看基于 Secret 存储的发布状态与修订历史。
 
-[Secrets 列表](docs/screenshots/metadata.png)只请求元数据。选中普通 Secret 并主动选择「显示内容 15 秒」才读取该对象，切换选择、失焦或断线时隐藏。普通可变 Opaque Secret 支持创建、管理键和删除，具体限制见[试用指南](docs/M3.md)。
+[Secrets 列表](docs/screenshots/metadata.png)初始只请求元数据。选中普通 Secret 后会列出键名，点击行内眼睛只显示当前键的值，15 秒后隐藏。切换选择、失焦或断线也会隐藏。可编辑的 Opaque Secret 可用行内铅笔修改对应键，具体限制见[试用指南](docs/M3.md)。
 
 ### 快捷键与设置
 

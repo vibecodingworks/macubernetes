@@ -59,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.messageText = "仍有变更结果待确认，确定退出吗？"
         alert.informativeText = "退出无法撤销已发送的请求，也会丢失本次核对所需的回执。建议先留在应用中核对结果，避免重复提交。"
         if workspace.changes.values.contains(where: { $0.hasDraft }) {
-            alert.messageText = "仍有未保存的 YAML，确定退出吗？"
+            alert.messageText = "仍有未保存的变更，确定退出吗？"
             alert.informativeText = "退出后未保存的草稿和核对回执将丢失。退出无法撤回已经发送的请求。"
         }
         alert.addButton(withTitle: "留在应用中").keyEquivalent = "\r"

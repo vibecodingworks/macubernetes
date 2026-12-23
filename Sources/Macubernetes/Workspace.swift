@@ -43,6 +43,12 @@ final class Workspace: ObservableObject {
         }
     }
     let folders = InstanceFolders()
+    static let customResourcePinsKey = "Macubernetes.customResourcePins.v1"
+    @Published private(set) var customResourcePins =
+        appPreferences.dictionary(forKey: Workspace.customResourcePinsKey) as? [String: [String]] ?? [:]
+    {
+        didSet { appPreferences.set(customResourcePins, forKey: Self.customResourcePinsKey) }
+    }
     var changes = [UUID: ChangeWindow]()
     // There is only one Secret sheet. Never retain its input or a copy of the request.
     weak var secretWriter: OpaqueEditor?
@@ -502,8 +508,44 @@ final class Workspace: ObservableObject {
         subscriptions.removeValue(forKey: profile.id)?.cancel()
         sessions = next
         folders.move(profile.id, to: nil)
+        customResourcePins[profile.id] = nil
         nodeSSH.remove(instance: profile.id)
         if let id = profile.managedID { purgeIfUnused(id) }
         if index == nil { selection = next.first?.id ?? "" }
+    }
+}
+
+extension Workspace {
+    func isCustomResourcePinned(_ name: String, in instance: String) -> Bool {
+        customResourcePins[instance]?.contains(name) == true
+    }
+
+    func toggleCustomResourcePin(_ definition: CustomResourceDefinition) {
+        guard let session = current,
+            definition == session.currentCustomDefinition(name: definition.name, uid: definition.uid)
+        else { return }
+        if isCustomResourcePinned(definition.name, in: session.id) {
+            removeCustomResourcePin(definition.name, from: session.id)
+        } else {
+            customResourcePins[session.id, default: []].append(definition.name)
+            layout.expandedGroups = (layout.expandedGroups ?? []).union(["extensions"])
+        }
+    }
+
+    func removeCustomResourcePin(_ name: String, from instance: String) {
+        guard var names = customResourcePins[instance], names.contains(name) else { return }
+        names.removeAll { $0 == name }
+        customResourcePins[instance] = names.isEmpty ? nil : names
+    }
+
+    func openCustomResourcePin(_ name: String, in instance: String) {
+        guard selection == instance, let i = index, isCustomResourcePinned(name, in: instance) else { return }
+        var session = sessions[i]
+        session.route = .customresourcedefinitions
+        // A pin follows the definition name. Resolve its current UID on each open.
+        session.customResources = nil
+        session.customResourcePin = name
+        session.catalog[.customresourcedefinitions, default: CatalogListing()].invalidate()
+        sessions[i] = session
     }
 }

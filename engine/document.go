@@ -25,12 +25,13 @@ const (
 )
 
 type textResult struct {
-	ResumeOnReconnect bool   `json:"resumeOnReconnect,omitempty"`
-	ReadDenied        bool   `json:"readDenied,omitempty"`
-	Text              string `json:"text"`
-	Stage             string `json:"stage"`
-	Error             string `json:"error"`
-	Truncated         bool   `json:"truncated"`
+	ResumeOnReconnect bool           `json:"resumeOnReconnect,omitempty"`
+	ReadDenied        bool           `json:"readDenied,omitempty"`
+	Text              string         `json:"text"`
+	Stage             string         `json:"stage"`
+	Error             string         `json:"error"`
+	Truncated         bool           `json:"truncated"`
+	ConfigMap         *configMapData `json:"configMap,omitempty"`
 }
 
 func (s *server) readText(ctx context.Context, q readQuery, logs bool) textResult {
@@ -52,7 +53,11 @@ func (s *server) readText(ctx context.Context, q readQuery, logs bool) textResul
 		if logs {
 			return q.logs(ctx, k, path, data)
 		}
-		return renderDocument(data, q.Resource)
+		doc, bad := renderDocument(data, q.Resource)
+		if bad == nil && q.Resource == "configmaps" && q.ConfigMapData {
+			doc.ConfigMap = configMapContents(decodeWorkload(data))
+		}
+		return doc, bad
 	})
 	if bad != nil {
 		return textResult{Stage: bad.stage, Error: bad.message, ReadDenied: bad.readDenied}

@@ -149,8 +149,10 @@ struct CatalogResponse: Sendable {
         guard reply.error.isEmpty, reply.stage != "auth", reply.stage != "rbac" else {
             return Self(snapshot: nil, error: reply.error, stage: reply.stage)
         }
-        let scope = profile.namespace.isEmpty ? namespace : profile.namespace
         let cluster = CatalogScope.clusterWide(resource)
+        // A fixed namespace still permits CRD definition discovery. The
+        // namespace restriction applies when listing the custom instances.
+        let scope = cluster ? "" : (profile.namespace.isEmpty ? namespace : profile.namespace)
         guard let rows = reply.items,
             rows.allSatisfy({
                 !$0.uid.isEmpty && !$0.name.isEmpty && $0.namespace.isEmpty == cluster

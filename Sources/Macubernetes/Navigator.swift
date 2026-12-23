@@ -66,7 +66,14 @@ struct Navigator: View {
                 }.font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                     .padding(.horizontal, 10).frame(height: 26).contentShape(Rectangle())
             }.buttonStyle(.plain)
-            if expanded.wrappedValue { ForEach(options) { item in resource(item, s) } }
+            if expanded.wrappedValue {
+                ForEach(options) { item in resource(item, s) }
+                if options.contains(.customresourcedefinitions) {
+                    ForEach(store.customResourcePins[s.id] ?? [], id: \.self) { name in
+                        customResourcePin(name, s)
+                    }
+                }
+            }
         }.padding(.top, 7)
     }
     private func expanded(_ group: String) -> Binding<Bool> {
@@ -79,9 +86,13 @@ struct Navigator: View {
             })
     }
     private func resource(_ route: Route, _ s: Session) -> some View {
-        let active = s.route == route
+        let currentCRD = s.customResourcePin ?? s.customResources?.definition.name
+        let pinActive = currentCRD.map { store.isCustomResourcePinned($0, in: s.id) } ?? false
+        let active = s.route == route && (route != .customresourcedefinitions || !pinActive)
         return Button {
-            if let i = store.index { store.sessions[i].route = route }
+            guard store.selection == s.id, let i = store.index else { return }
+            store.sessions[i].route = route
+            if route == .customresourcedefinitions { store.sessions[i].closeCustomResourceList() }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: route.icon).frame(width: 17)
@@ -92,6 +103,27 @@ struct Navigator: View {
                 .background(.primary.opacity(active ? 0.105 : 0), in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
         }.buttonStyle(HoverAction()).accessibilityAddTraits(active ? .isSelected : [])
+    }
+    private func customResourcePin(_ name: String, _ s: Session) -> some View {
+        let currentCRD = s.customResourcePin ?? s.customResources?.definition.name
+        let active = s.route == .customresourcedefinitions && currentCRD == name
+        return Button {
+            store.openCustomResourcePin(name, in: s.id)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "pin").frame(width: 17)
+                    .foregroundStyle(active ? Color.accentColor : .secondary)
+                Text(verbatim: name).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 10).frame(height: 27)
+                .background(.primary.opacity(active ? 0.105 : 0), in: RoundedRectangle(cornerRadius: 7))
+                .contentShape(Rectangle())
+        }.buttonStyle(HoverAction()).help(name)
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityIdentifier("custom.pin." + name)
+            .contextMenu {
+                Button("取消固定", systemImage: "pin.slash") { store.removeCustomResourcePin(name, from: s.id) }
+            }
     }
     @ViewBuilder private func instanceMenu(_ s: Session) -> some View {
         Button(s.profile.demo ? "查看连接…" : "编辑连接…") { store.editing = s.profile }

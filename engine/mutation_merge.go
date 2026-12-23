@@ -110,6 +110,35 @@ func ordinaryConfigMapValue(key string, value any) bool {
 		!configMapURLCredentials.MatchString(text) && !configMapIdentityDoc.MatchString(text) && !hasRedactionMarker(text)
 }
 
+type configMapData struct {
+	Immutable bool              `json:"immutable"`
+	Text      map[string]string `json:"text"`
+	Protected []string          `json:"protected"`
+	Binary    []string          `json:"binary"`
+}
+
+func configMapContents(obj workload) *configMapData {
+	data := &configMapData{
+		Immutable: obj["immutable"] == true, Text: make(map[string]string),
+		Protected: []string{}, Binary: []string{},
+	}
+	for key, value := range fields(obj["data"]) {
+		if ordinaryConfigMapValue(key, value) {
+			data.Text[key] = value.(string)
+		} else if len(validation.IsConfigMapKey(key)) == 0 {
+			data.Protected = append(data.Protected, key)
+		}
+	}
+	for key := range fields(obj["binaryData"]) {
+		if len(validation.IsConfigMapKey(key)) == 0 {
+			data.Binary = append(data.Binary, key)
+		}
+	}
+	slices.Sort(data.Protected)
+	slices.Sort(data.Binary)
+	return data
+}
+
 func configMapEditData(obj workload) map[string]any {
 	ordinary := make(map[string]any)
 	if obj["immutable"] == true {
@@ -263,6 +292,11 @@ func mergeChanges(before, after map[string]any) map[string]any {
 }
 
 func (w workloadTarget) mergeBody(original workload) ([]byte, *problem) {
+	if w.ConfigMapData != nil {
+		edited := w.projection(original)
+		edited["data"] = w.ConfigMapData
+		return w.mergeObject(original, edited)
+	}
 	// The caller already checked the document count, expansion budget and
 	// Kubernetes YAML semantics via lintYAML. Never reparse different bytes.
 	text := yamlLineBreaks.Replace(strings.TrimPrefix(w.YAML, "\ufeff"))
@@ -270,7 +304,10 @@ func (w workloadTarget) mergeBody(original workload) ([]byte, *problem) {
 	if err != nil || len(raw) > maxMutationBytes || strings.Contains(text, redacted) {
 		return nil, blocked("validation", "请提供单个完整的 YAML 对象，不能含遮盖值，转换后不能超过 512 KiB。")
 	}
-	edited := decodeWorkload(raw)
+	return w.mergeObject(original, decodeWorkload(raw))
+}
+
+func (w workloadTarget) mergeObject(original, edited workload) ([]byte, *problem) {
 	if !w.matches(edited) || edited.version() != original.version() {
 		return nil, staleMutation()
 	}

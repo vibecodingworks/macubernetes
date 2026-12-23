@@ -6,7 +6,7 @@ struct ChangeView: View {
     private var title: String {
         switch model.phase {
         case "sending": return "正在提交…"
-        case "loading": return "正在读取可编辑的 YAML…"
+        case "loading": return model.editsConfigMapData ? "正在读取键值…" : "正在读取可编辑的 YAML…"
         case "validating": return "正在请求服务端预览…"
         case "checking": return "正在核对服务端状态…"
         case "preview": return "确认变更"
@@ -15,7 +15,7 @@ struct ChangeView: View {
         case "committed": return "服务端已接受变更"
         case "invalid": return model.awaitingResult ? "结果待确认" : "连接或权限已变化"
         case "error": return "操作未完成"
-        default: return model.action.title
+        default: return model.title
         }
     }
     private var outcomeSymbol: String {
@@ -27,7 +27,7 @@ struct ChangeView: View {
         switch model.action {
         case .scale: return "设置期望副本数。缩至 0 会停止全部副本。"
         case .restart: return "将更新 Pod 模板中的重启时间。实际进度取决于工作负载的更新策略。"
-        case .apply: return model.editHint
+        case .apply: return model.editsConfigMapData ? "" : model.editHint
         case .delete: return "删除此对象会影响它管理的 Pod。请先检查依赖和恢复方案。"
         }
     }
@@ -54,15 +54,19 @@ struct ChangeView: View {
             }.padding(14)
             Divider()
             if model.phase == "draft" {
-                HStack {
-                    Text(instruction).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                    Spacer()
-                    if model.action == .scale {
-                        TextField("副本数", text: $model.replicas).frame(width: 100)
-                    }
-                }.padding(14)
-                Divider()
-                if model.action == .apply {
+                if !model.editsConfigMapData {
+                    HStack {
+                        Text(instruction).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                        Spacer()
+                        if model.action == .scale {
+                            TextField("副本数", text: $model.replicas).frame(width: 100)
+                        }
+                    }.padding(14)
+                    Divider()
+                }
+                if model.editsConfigMapData {
+                    ConfigMapDraftView(model: model)
+                } else if model.action == .apply {
                     YAMLWorkbench(text: $model.yaml, editable: true, rpc: model.rpc)
                 } else {
                     YAMLWorkbench(text: .constant(model.initial), editable: false, rpc: nil)

@@ -186,6 +186,26 @@ extension AppDelegate {
                     && w.current?.pods.allSatisfy { $0.namespace == "default" } == true
                     && w.current?.pods.isEmpty == false
             }
+            guard let scopedIndex = w.index else { throw Failure("managed CRD pin instance") }
+            w.sessions[scopedIndex].route = .customresourcedefinitions
+            let widgetName = "widgets.lab.example.invalid"
+            try await until("namespace-limited CRD discovery") {
+                w.current?.catalog[.customresourcedefinitions]?.items.contains(where: { $0.name == widgetName })
+                    == true
+            }
+            guard let session = w.current,
+                let widget = session.catalog[.customresourcedefinitions]?.items.first(where: {
+                    $0.name == widgetName
+                }),
+                let definition = session.currentCustomDefinition(name: widget.name, uid: widget.uid)
+            else { throw Failure("managed CRD definition") }
+            w.toggleCustomResourcePin(definition)
+            w.openCustomResourcePin(widgetName, in: imported.id)
+            try await until("namespace-limited pinned CRD list") {
+                w.current?.customResources?.items.map(\.namespace) == ["default"]
+            }
+            w.sessions[scopedIndex].route = .pods
+            print("PASS pinned CRD follows the saved connection namespace")
             let nsReply = try await client.call(
                 "namespaces", try await active.runtimePayload(), timeout: 12)
             guard nsReply.contains("sandbox") else { throw Failure("managed namespace read") }
@@ -245,7 +265,8 @@ extension AppDelegate {
             await w.remove(replacement)
             try await Task.sleep(for: .milliseconds(180))
             guard (try? await ConfigVault.shared.read(id)) == nil,
-                (try? await ConfigVault.shared.read(newID)) == nil, try Data(contentsOf: localFile) == bytes
+                (try? await ConfigVault.shared.read(newID)) == nil, try Data(contentsOf: localFile) == bytes,
+                !w.isCustomResourcePinned(widgetName, in: imported.id)
             else { throw Failure("managed delete or config changed") }
             print("PASS independent encrypted copy, edit, deletion and original config preserved")
             try await checkCredentialRotation(sandbox, imported, bytes)

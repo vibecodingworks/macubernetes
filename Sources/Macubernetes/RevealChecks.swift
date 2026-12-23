@@ -13,7 +13,17 @@ extension AppDelegate {
         guard let item = rows.latest.first(where: { $0.name == "demo-settings" && !$0.helm }) else {
             throw Failure("missing synthetic Secret")
         }
-        let request = RevealID(uid: item.uid, accessEpoch: session.accessEpoch)
+        let keys = try await ExplicitReveal.request(item, client: client, profile: session.profile)
+        guard keys.keys == ["example", "sample.bin"], keys.values?.isEmpty != false, keys.editable == true,
+            let version = keys.resourceVersion
+        else { throw Failure("Secret key projection") }
+        let target = SecretKeyTarget(key: "example", version: version)
+        let binary = try await ExplicitReveal.request(
+            item, target: SecretKeyTarget(key: "sample.bin", version: version), client: client,
+            profile: session.profile)
+        guard binary.values?.map(\.key) == ["sample.bin"], binary.values?.first?.encoding == "Base64"
+        else { throw Failure("selected binary Secret key projection") }
+        let request = RevealID(uid: item.uid, accessEpoch: session.accessEpoch, key: target.key)
         var revoked = session
         revoked.clearSensitiveSnapshots()
         guard !request.matches(item.uid, epoch: revoked.accessEpoch),
@@ -25,7 +35,7 @@ extension AppDelegate {
         var published = false
         var rejected = false
         await ExplicitReveal.display(
-            item, client: client, profile: session.profile,
+            item, target: target, client: client, profile: session.profile,
             authorized: {
                 gates += 1
                 return request.matches(item.uid, epoch: gates == 1 ? session.accessEpoch : revoked.accessEpoch)
@@ -39,7 +49,7 @@ extension AppDelegate {
             var visible = false
             let task = Task { @MainActor in
                 await ExplicitReveal.display(
-                    item, client: client, profile: session.profile,
+                    item, target: target, client: client, profile: session.profile,
                     authorized: {
                         w.rpc === client
                             && w.sessions.contains {
@@ -47,8 +57,8 @@ extension AppDelegate {
                                     && request.matches(item.uid, epoch: $0.accessEpoch)
                             }
                     },
-                    publish: { fields in
-                        visible = fields?.isEmpty == false
+                    publish: { field in
+                        visible = field?.key == target.key && field?.encoding == "UTF-8"
                         if visible { start = .now } else { finish = .now }
                     }, denied: { _, _ in rejected = true })
             }
@@ -69,6 +79,6 @@ extension AppDelegate {
                 guard elapsed < .seconds(3) else { throw Failure("Secret visibility cancellation") }
             }
         }
-        print("PASS Secret access epoch, late reply rejection and immediate cancellation")
+        print("PASS Secret key-only details, selected UTF-8 and Base64 values, late replies and cancellation")
     }
 }

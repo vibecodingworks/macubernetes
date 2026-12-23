@@ -26,16 +26,20 @@ const (
 )
 
 type extraQuery struct {
-	Profile              Profile
-	Namespace, Name, UID string
-	Confirm              bool
+	Profile                               Profile
+	Namespace, Name, UID, ResourceVersion string
+	Confirm, KeysOnly                     bool
+	Key                                   *string `json:"key,omitempty"`
 }
 
 type extraResult struct {
-	Items  []extraItem   `json:"items"`
-	Values []secretValue `json:"values,omitempty"`
-	Error  string        `json:"error"`
-	Stage  string        `json:"stage"`
+	Items           []extraItem   `json:"items"`
+	Values          []secretValue `json:"values,omitempty"`
+	Keys            []string      `json:"keys,omitzero"`
+	ResourceVersion string        `json:"resourceVersion,omitempty"`
+	Editable        *bool         `json:"editable,omitempty"`
+	Error           string        `json:"error"`
+	Stage           string        `json:"stage"`
 }
 
 type extraItem struct {
@@ -129,13 +133,17 @@ func (s *server) extras(ctx context.Context, command, payload string) extraResul
 	}
 	switch command {
 	case "helm", "secrets":
-		if q.Name != "" || q.UID != "" || q.Confirm {
+		if q.Name != "" || q.UID != "" || q.Confirm || q.KeysOnly || q.Key != nil || q.ResourceVersion != "" {
 			return extrasFailure(invalid)
 		}
 	case "revealSecret":
 		if !q.Confirm || q.Namespace == "" || !extraUID.MatchString(q.UID) ||
 			len(validation.IsDNS1123Subdomain(q.Name)) != 0 || strings.HasPrefix(q.Name, helmSecretPrefix) {
 			return extrasFailure(blocked("config", "请选择指定命名空间内的普通 Secret，并明确确认显示。"))
+		}
+		if (q.Key != nil && (q.KeysOnly || len(validation.IsConfigMapKey(*q.Key)) != 0)) ||
+			(q.ResourceVersion != "" && (q.Key == nil || len(q.ResourceVersion) > 256)) {
+			return extrasFailure(blocked("config", "请选择有效的 Secret 键。"))
 		}
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
@@ -261,24 +269,44 @@ func (q extraQuery) reveal(ctx context.Context, k *kube, endpoint string) (extra
 	if bad != nil {
 		return extraResult{}, bad
 	}
-	var obj struct {
-		APIVersion, Kind, Type string
-		Metadata               extraMeta
-		Data                   map[string][]byte
-	}
+	var obj opaqueObject
+	defer func() { obj.wipe() }()
 	if !decodeExtra(body, 4<<20, &obj) || obj.APIVersion != "v1" || obj.Kind != "Secret" {
 		return extraResult{}, blocked("api", "Secret 内容无效或超过限制。")
 	}
 	m := obj.Metadata
-	if m.Name != q.Name || m.Namespace != q.Namespace || m.UID != q.UID || m.helmOwned() || obj.Type == "helm.sh/release.v1" {
+	helmOwned := obj.Type == "helm.sh/release.v1"
+	for key, value := range m.Labels {
+		if value == "helm" && strings.EqualFold(key, "owner") {
+			helmOwned = true
+			break
+		}
+	}
+	if m.Name != q.Name || m.Namespace != q.Namespace || m.UID != q.UID || helmOwned {
 		return extraResult{}, blocked("stale", "Secret 身份不一致或属于 Helm，请刷新列表。")
 	}
-	values := make([]secretValue, 0, len(obj.Data))
+	if (q.KeysOnly || q.Key != nil) && (m.ResourceVersion == "" || len(m.ResourceVersion) > 256) {
+		return extraResult{}, blocked("api", "无法读取 Secret 版本。")
+	}
+	if q.ResourceVersion != "" && m.ResourceVersion != q.ResourceVersion {
+		return extraResult{}, secretStale()
+	}
+	out := extraResult{Items: []extraItem{}, ResourceVersion: m.ResourceVersion}
+	if q.KeysOnly {
+		out.Keys = make([]string, 0, len(obj.Data))
+	}
 	size := 0
 	for key, b := range obj.Data {
 		size += len(b)
 		if size > 1<<20 || len(validation.IsConfigMapKey(key)) != 0 {
 			return extraResult{}, blocked("api", "Secret 键名无效或数据超过 1 MiB。")
+		}
+		if q.KeysOnly {
+			out.Keys = append(out.Keys, key)
+			continue
+		}
+		if q.Key != nil && key != *q.Key {
+			continue
 		}
 		value := secretValue{Key: key, Encoding: "UTF-8"}
 		if utf8.Valid(b) && !strings.ContainsRune(string(b), '\x00') {
@@ -287,9 +315,17 @@ func (q extraQuery) reveal(ctx context.Context, k *kube, endpoint string) (extra
 			value.Encoding = "Base64"
 			value.Value = base64.StdEncoding.EncodeToString(b)
 		}
-		clear(b)
-		values = append(values, value)
+		out.Values = append(out.Values, value)
 	}
-	sort.Slice(values, func(i, j int) bool { return values[i].Key < values[j].Key })
-	return extraResult{Items: []extraItem{}, Values: values}, nil
+	if q.Key != nil && len(out.Values) == 0 {
+		return extraResult{}, secretStale()
+	}
+	if q.KeysOnly {
+		sort.Strings(out.Keys)
+		target := secretTarget{secretRequest: secretRequest{Profile: q.Profile, Namespace: q.Namespace, Name: q.Name, UID: q.UID}}
+		editable := target.validate("secretKeys") == nil && target.validateObject(obj, false) == nil
+		out.Editable = &editable
+	}
+	sort.Slice(out.Values, func(i, j int) bool { return out.Values[i].Key < out.Values[j].Key })
+	return out, nil
 }

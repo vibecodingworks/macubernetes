@@ -18,6 +18,7 @@ struct ResourceDocument: Identifiable, Sendable {
     var revision = UUID()
     var displayed: UUID?
     var body = "", error = "", stage = ""
+    var configMap: ConfigMapData?
     var truncated = false, fromEarlierConnection = false
     var loaded: Date?
     var requestPending = true
@@ -34,7 +35,8 @@ struct ResourceDocument: Identifiable, Sendable {
         supportsYAMLEdit && loaded != nil && !body.isEmpty && !truncated && error.isEmpty && !requestPending
             && !fromEarlierConnection
     }
-    var label: String { isLog ? "日志" : "YAML" }
+    var isConfigMap: Bool { resource == "configmaps" && !isLog }
+    var label: String { isLog ? "日志" : isConfigMap ? "数据" : "YAML" }
     var description: String {
         [resource, namespace, name].filter { !$0.isEmpty }.joined(separator: " / ") + " · " + label
     }
@@ -46,6 +48,7 @@ struct ResourceDocument: Identifiable, Sendable {
         stage = ""
         if clear {
             body = ""
+            configMap = nil
             loaded = nil
             truncated = false
             displayed = nil
@@ -61,7 +64,7 @@ struct ResourceDocument: Identifiable, Sendable {
     private func payload(_ profile: Profile) async throws -> String {
         try await profile.scopedPayload([
             "resource": resource, "namespace": namespace, "name": name, "uid": uid,
-            "container": container, "previous": previous, "tail": tail,
+            "container": container, "previous": previous, "tail": tail, "configMapData": isConfigMap,
         ])
     }
     func stream(_ profile: Profile, via rpc: EngineRPC) async throws -> AsyncThrowingStream<String, Error> {
@@ -90,6 +93,7 @@ struct DocumentReply: Decodable, Sendable {
     let truncated: Bool
     var resumeOnReconnect: Bool?
     var readDenied: Bool?
+    var configMap: ConfigMapData?
     static func decodeLog(_ event: String) async throws -> Self {
         try Task.checkCancellation()
         return try JSONDecoder().decode(Self.self, from: Data(event.utf8))
@@ -173,7 +177,7 @@ extension Session {
             log("AUTH", result.error, true)
             return
         }
-        if result.stage == "stale" && (doc.isLog || doc.customResource != nil) {
+        if result.stage == "stale" && (doc.isLog || doc.customResource != nil || doc.isConfigMap) {
             documents[i].request(clear: true)
             documents[i].requestPending = false
             documents[i].automatic = false
@@ -207,6 +211,7 @@ extension Session {
                 documents[i].displayed = UUID()
             }
             documents[i].truncated = result.truncated
+            documents[i].configMap = result.configMap
         } else if !doc.follows
             || (result.resumeOnReconnect != true && !["session", "rpc"].contains(result.stage))
         {
@@ -283,6 +288,17 @@ struct DocumentPage: View {
     @LocalState private var comparing = false
     @LocalState private var loading: UUID?
     @LocalState private var streaming: UUID?
+    @LocalState private var showsConfigMapData = true
+    private var editingData: Bool { doc.isConfigMap && showsConfigMapData }
+    private var canEdit: Bool {
+        s.isOnline && doc.canEditYAML && loading == nil
+            && (!editingData || doc.configMap?.immutable == false)
+    }
+
+    private func editData(_ key: String? = nil) {
+        guard canEdit else { return }
+        store.changeWindow(s, doc, .apply, configMapData: true, configMapKey: key)
+    }
     private var key: ReadKey {
         .init(
             session: s.id, generation: s.connectionEpoch, id: doc.id, revision: doc.revision,
@@ -296,7 +312,7 @@ struct DocumentPage: View {
         if !doc.error.isEmpty { return doc.error }
         if doc.loaded != nil && !s.isOnline { return "已冻结 · 当前内容来自上次读取" }
         if doc.fromEarlierConnection { return "快照可能已过期 · 按 ⌘R 重新读取" }
-        if doc.truncated { return "内容已截断" }
+        if doc.truncated && !editingData { return "内容已截断" }
         if doc.loaded == nil && !s.isOnline { return "离线，等待恢复连接" }
         return ""
     }
@@ -316,8 +332,15 @@ struct DocumentPage: View {
     private var yaml: some View {
         VStack(spacing: 0) {
             HStack(spacing: 9) {
-                Image(systemName: "doc.text").foregroundStyle(.secondary)
-                Text(doc.customResource == nil ? doc.label : "只读 YAML").fontWeight(.medium)
+                if doc.isConfigMap {
+                    Picker("ConfigMap 视图", selection: $showsConfigMapData) {
+                        Text("数据").tag(true)
+                        Text("YAML").tag(false)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                } else {
+                    Image(systemName: "doc.text").foregroundStyle(.secondary)
+                    Text(doc.customResource == nil ? doc.label : "只读 YAML").fontWeight(.medium)
+                }
                 Text(doc.namespace.isEmpty ? doc.name : doc.namespace + " / " + doc.name).foregroundStyle(
                     .secondary
                 )
@@ -339,12 +362,12 @@ struct DocumentPage: View {
                 }
                 if doc.supportsYAMLEdit {
                     Button {
-                        store.changeWindow(s, doc, .apply)
+                        if editingData { editData() } else { store.changeWindow(s, doc, .apply) }
                     } label: {
-                        Label("编辑", systemImage: "pencil")
+                        Label(editingData ? "编辑数据" : "编辑", systemImage: "pencil")
                     }
-                    .buttonStyle(.borderless).disabled(!s.isOnline || !doc.canEditYAML || loading != nil)
-                    .help("编辑当前资源的 YAML  ⇧⌘E")
+                    .buttonStyle(.borderless).disabled(!canEdit)
+                    .help(editingData ? "编辑 ConfigMap 的键和值" : "编辑当前资源的 YAML  ⇧⌘E")
                 }
                 if doc.resource == "pods" {
                     Button {
@@ -388,10 +411,12 @@ struct DocumentPage: View {
                     .padding(.horizontal, 14).padding(.bottom, 8).textSelection(.enabled)
             }
             Divider()
-            if doc.body.isEmpty {
+            if editingData, let data = doc.configMap {
+                ConfigMapValuesView(data: data, edit: canEdit ? { editData($0) } : nil)
+            } else if doc.body.isEmpty || editingData {
                 VStack {
                     if doc.loaded != nil {
-                        Text("空文档")
+                        Text(editingData ? "没有可用的数据快照" : "空文档")
                     } else if loading != nil {
                         Text("读取中…")
                     }

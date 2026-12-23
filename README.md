@@ -95,6 +95,8 @@ Press ⇧⌘E in a [YAML snapshot](docs/screenshots/yaml.png) to open the [edito
 | Service, Ingress, ReplicaSet, Job, CronJob, PVC | Labels and the fields of `spec` that can be safely displayed. The API enforces immutability rules. |
 | ConfigMap | Labels and ordinary text entries in `data`. Suspected credentials and `binaryData` retain their values. Immutable ConfigMaps allow label edits. |
 
+Open a ConfigMap to see its keys. Expand a row to read its value or use the pencil to edit that key. **Edit Data** also lets you add and remove keys. Switch to **YAML** for metadata and label edits.
+
 Read-only YAML previews are limited to 2 MiB and may contain redactions. Avoid using them as deployment manifests. Edits are limited to 512 KiB. The API server enforces permissions, version checks and admission policies.
 
 ### Cluster, container and node terminals
@@ -109,9 +111,9 @@ Container shells and port forwards are tied to the cluster, namespace and Pod UI
 
 ### Metrics, configuration and access
 
-The Pods table supports selecting several namespaces and sorting by total CPU or memory usage. [Pod Metrics](docs/screenshots/metrics.png) also shows usage totals and requires `metrics.k8s.io`. The CRD view opens custom resource instance lists and their read-only YAML. You can also inspect Events, PVCs, PVs, StorageClasses, roles and bindings, and server versions. The [Helm view](docs/screenshots/helm.png) shows release status and revision history for releases stored in Secrets.
+The Pods table supports selecting several namespaces and sorting by total CPU or memory usage. [Pod Metrics](docs/screenshots/metrics.png) also shows usage totals and requires `metrics.k8s.io`. Pin a CRD from its definition or instance list to open its instance list directly under **Extensions** for that connection. You can also inspect Events, PVCs, PVs, StorageClasses, roles and bindings, and server versions. The [Helm view](docs/screenshots/helm.png) shows release status and revision history for releases stored in Secrets.
 
-The [Secrets list](docs/screenshots/metadata.png) requests metadata only. To read a Secret, select it and choose the option to reveal its contents for 15 seconds. Changing selection, losing focus or disconnecting hides the contents. You can create and delete ordinary mutable Opaque Secrets and manage their keys. See the [user guide (Chinese)](docs/M3.md) for restrictions.
+The [Secrets list](docs/screenshots/metadata.png) initially requests metadata only. Select a Secret to see its keys, then use a row’s eye button to reveal that value for 15 seconds. Changing selection, losing focus or disconnecting hides the value. On an editable Opaque Secret, use the row’s pencil to edit a key. See the [user guide (Chinese)](docs/M3.md) for restrictions.
 
 ### Shortcuts and settings
 

@@ -13,6 +13,7 @@ private struct ExtraPageKey: Hashable {
 struct RevealID: Hashable {
     let uid: String
     let accessEpoch: UUID
+    let key: String
     let request = UUID()
 
     func matches(_ selection: String?, epoch: UUID) -> Bool {
@@ -108,31 +109,26 @@ private struct ExtraPage: View {
                 if let item = selected {
                     if helm {
                         history(item)
-                    } else if let id = revealID, id.matches(item.uid, epoch: s.accessEpoch), !item.helm,
-                        let rpc = store.rpc
-                    {
+                    } else if item.helm {
+                        Divider()
+                        Label("Helm 发布记录受保护", systemImage: "lock")
+                            .font(.callout).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                    } else if let rpc = store.rpc {
                         Divider()
                         SecretPanel(
-                            item: item, client: rpc, profile: s.profile,
+                            item: item, client: rpc, profile: s.profile, accessEpoch: epoch, revealID: $revealID,
                             authorized: {
-                                current && id.matches(selection, epoch: s.accessEpoch) && revealID == id
-                                    && NSApp.isActive
-                                    && NSApp.keyWindow != nil
+                                current && selection == item.uid && s.accessEpoch == epoch
                             },
-                            close: { if revealID == id { hide() } },
-                            denied: { stage, message in
-                                guard current && revealID == id else { return }
+                            edit: { manage(.edit, focus: $0) },
+                            denied: { stage in
+                                guard current, selection == item.uid, s.accessEpoch == epoch else { return }
                                 hide()
                                 if stage == "auth" { s.clearSensitiveSnapshots() }
-                                if ["auth", "rbac", "stale"].contains(stage) {
-                                    selection = nil
-                                    listing = ExtraListing(error: message, stage: stage)
-                                } else {
-                                    listing.error = message
-                                }
                             }
                         )
-                        .id(id).frame(height: 156)
+                        .id(item.uid).frame(minHeight: 160, idealHeight: 220, maxHeight: 280)
                     }
                 }
             }
@@ -148,7 +144,7 @@ private struct ExtraPage: View {
             let message = listing.stage == "auth" ? listing.error : "访问权限已变化，请刷新列表。"
             listing = ExtraListing(error: message, stage: "auth")
         }
-        .onChange(of: reloadID) { _, _ in reload() }
+        .onChange(of: reloadID) { _, _ in reload(keepSelection: true) }
         .onChange(of: selection) { _, next in
             hide()
             if let editor, editor.phase != .invalid, editor.action != .create, editor.uid != next {
@@ -199,12 +195,12 @@ private struct ExtraPage: View {
 
     private func hide() { revealID = nil }
 
-    private func manage(_ action: OpaqueAction) {
+    private func manage(_ action: OpaqueAction, focus: SecretKeyTarget? = nil) {
         guard current, !helm, editor == nil, !loading else { return }
         hide()
         editor = OpaqueEditor(
             store: store, action: action, scope: namespace,
-            item: action == .create ? nil : selected)
+            item: action == .create ? nil : selected, focus: focus)
     }
 
     private var management: some View {
@@ -237,9 +233,9 @@ private struct ExtraPage: View {
         .help("只管理普通 Opaque Secret，提交前需预览和确认")
     }
 
-    private func reload() {
+    private func reload(keepSelection: Bool = false) {
         hide()
-        selection = nil
+        if !keepSelection { selection = nil }
         listingEpoch = nil
         listing = ExtraListing()
         refresh = UUID()
@@ -266,6 +262,9 @@ private struct ExtraPage: View {
         if result.stage == "auth" { s.clearSensitiveSnapshots() }
         listingEpoch = epoch
         listing = result
+        if let selection, !result.latest.contains(where: { $0.uid == selection }) {
+            self.selection = nil
+        }
     }
 
     private func choose(_ scope: String) {
@@ -324,23 +323,7 @@ private struct ExtraPage: View {
             TextField(helm ? "筛选发布" : "筛选 Secret", text: $search)
                 .textFieldStyle(.roundedBorder).controlSize(.small).focused($focused)
                 .frame(minWidth: 95, idealWidth: 150, maxWidth: 175)
-            if !helm {
-                Button {
-                    if revealID != nil {
-                        hide()
-                    } else if current, let item = selected, !item.helm, NSApp.isActive, NSApp.keyWindow != nil {
-                        listing.error = ""
-                        revealID = RevealID(uid: item.uid, accessEpoch: s.accessEpoch)
-                    }
-                } label: {
-                    Label(
-                        revealID == nil ? "显示内容 15 秒" : "立即隐藏",
-                        systemImage: revealID == nil ? "eye" : "eye.slash")
-                }
-                .controlSize(.small).disabled(!current || loading || selected?.helm != false)
-                .help(selected?.helm == true ? "禁止读取 Helm 发布内容" : "仅按需读取所选 Secret，离开窗口即隐藏")
-                management
-            }
+            if !helm { management }
             if loading {
                 ProgressView().controlSize(.mini).frame(width: 22, height: 22)
             } else {
@@ -441,41 +424,159 @@ private struct SecretPanel: View {
     let item: ExtraMetadata
     let client: EngineRPC
     let profile: Profile
+    let accessEpoch: UUID
+    @Binding var revealID: RevealID?
     let authorized: () -> Bool
-    let close: () -> Void
-    let denied: (String, String) -> Void
-    @LocalState private var fields: [ExplicitReveal.Field]?
+    let edit: (SecretKeyTarget) -> Void
+    let denied: (String) -> Void
+    @LocalState private var keys: [String]?
+    @LocalState private var version = ""
+    @LocalState private var editable = false
+    @LocalState private var error = ""
+    @LocalState private var reloadID = UUID()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(item.group).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                Text("数据").font(.system(size: 12, weight: .semibold))
+                if let keys {
+                    Text("\(keys.count) 个键").foregroundStyle(.secondary)
+                }
+                Text(verbatim: item.group).foregroundStyle(.secondary).truncationMode(.middle)
                 Spacer()
-                Text("15 秒内自动隐藏，切换窗口立即隐藏").font(.caption).foregroundStyle(.secondary)
+                Button("刷新键列表", systemImage: "arrow.clockwise") { reloadID = UUID() }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("刷新键列表")
+            }.font(.system(size: 12)).lineLimit(1)
+            if !error.isEmpty {
+                Label(error, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.secondary)
             }
-            if let fields {
-                if fields.isEmpty { Text("此 Secret 没有数据").foregroundStyle(.secondary) }
+            if let keys, keys.isEmpty {
+                Text("此 Secret 没有数据").font(.callout).foregroundStyle(.secondary)
+            } else if let keys {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 9) {
-                        ForEach(fields) { field in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(field.key + " · " + field.encoding).font(.caption).foregroundStyle(.secondary)
-                                Text(verbatim: field.value).font(.system(size: 12, design: .monospaced))
-                                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-                            }
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(keys, id: \.self) { key in
+                            row(key)
+                            Divider()
                         }
                     }
+                    .padding(.trailing, 1)
                 }
-            } else {
+            } else if error.isEmpty {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 9).privacySensitive()
-        .onDisappear { fields = nil }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.horizontal, 14).padding(.vertical, 9)
+        .task(id: reloadID) { await loadKeys() }
+    }
+
+    private func row(_ key: String) -> some View {
+        let target = SecretKeyTarget(key: key, version: version)
+        let active = revealID?.key == key && revealID?.matches(item.uid, epoch: accessEpoch) == true
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 10) {
+                Text(verbatim: key).font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .lineLimit(1).truncationMode(.middle).help(key)
+                Spacer()
+                if !active {
+                    Text("••••••").foregroundStyle(.secondary).accessibilityLabel("值已隐藏")
+                }
+                Button(active ? "隐藏值" : "显示值", systemImage: active ? "eye.slash" : "eye") {
+                    guard authorized(), NSApp.isActive, NSApp.keyWindow != nil else { return }
+                    error = ""
+                    revealID = active ? nil : RevealID(uid: item.uid, accessEpoch: accessEpoch, key: key)
+                }
+                .help(active ? "隐藏当前值" : "显示当前值 15 秒")
+                .accessibilityLabel((active ? "隐藏值" : "显示值") + " " + key)
+                if editable {
+                    Button("编辑值", systemImage: "pencil") {
+                        if authorized() { edit(target) }
+                    }
+                    .help("编辑当前键")
+                    .accessibilityLabel("编辑值 " + key)
+                }
+            }
+            .labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.small)
+            if let id = revealID, active {
+                SecretValueView(
+                    item: item, target: target, client: client, profile: profile,
+                    authorized: {
+                        authorized() && revealID == id && NSApp.isActive && NSApp.keyWindow != nil
+                    },
+                    close: { if revealID == id { revealID = nil } },
+                    denied: reportError
+                ).id(id)
+            }
+        }.padding(.vertical, 6)
+    }
+
+    @MainActor private func loadKeys() async {
+        guard !Task.isCancelled, authorized() else { return }
+        revealID = nil
+        keys = nil
+        editable = false
+        error = ""
+        do {
+            let result = try await ExplicitReveal.request(item, client: client, profile: profile)
+            guard !Task.isCancelled, authorized() else { return }
+            guard let resourceVersion = result.resourceVersion, result.error.isEmpty, result.stage.isEmpty else {
+                reportError(result.stage, result.error)
+                return
+            }
+            version = resourceVersion
+            editable = result.editable == true && OpaqueEditor.mayManage(item)
+            keys = result.keys?.sorted() ?? []
+        } catch {
+            guard !Task.isCancelled, authorized() else { return }
+            reportError("rpc", "未能读取 Secret 键，请刷新重试。")
+        }
+    }
+
+    private func reportError(_ stage: String, _ message: String) {
+        error = message.isEmpty ? "未能读取 Secret，请刷新重试。" : message
+        if ["auth", "rbac", "stale"].contains(stage) {
+            keys = nil
+            editable = false
+            version = ""
+        }
+        denied(stage)
+    }
+}
+
+private struct SecretValueView: View {
+    let item: ExtraMetadata
+    let target: SecretKeyTarget
+    let client: EngineRPC
+    let profile: Profile
+    let authorized: () -> Bool
+    let close: () -> Void
+    let denied: (String, String) -> Void
+    @LocalState private var field: ExplicitReveal.Field?
+
+    var body: some View {
+        Group {
+            if let field {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(field.encoding + " · 15 秒后隐藏").font(.caption2).foregroundStyle(.secondary)
+                    if field.value.isEmpty {
+                        Text("空值").font(.callout).foregroundStyle(.secondary)
+                    } else {
+                        Text(verbatim: field.value).font(.system(size: 12, design: .monospaced))
+                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ProgressView().controlSize(.mini)
+            }
+        }
+        .padding(8).background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 5))
+        .privacySensitive()
+        .onDisappear { field = nil }
         .task {
             await ExplicitReveal.display(
-                item, client: client, profile: profile,
-                authorized: authorized, publish: { fields = $0 }, denied: denied)
+                item, target: target, client: client, profile: profile,
+                authorized: authorized, publish: { field = $0 }, denied: denied)
             close()
         }
     }
@@ -485,18 +586,18 @@ extension ExplicitReveal {
     /// The timer starts only when data becomes visible. Cancellation also clears the
     /// panel, even when SwiftUI has already started removing its view hierarchy.
     @MainActor static func display(
-        _ item: ExtraMetadata, client: EngineRPC, profile: Profile,
-        authorized: () -> Bool, publish: ([Field]?) -> Void, denied: (String, String) -> Void
+        _ item: ExtraMetadata, target: SecretKeyTarget, client: EngineRPC, profile: Profile,
+        authorized: () -> Bool, publish: (Field?) -> Void, denied: (String, String) -> Void
     ) async {
         guard !Task.isCancelled, authorized() else { return }
         do {
-            let result = try await request(item, client: client, profile: profile)
+            let result = try await request(item, target: target, client: client, profile: profile)
             guard !Task.isCancelled, authorized() else { return }
-            guard result.error.isEmpty, result.stage.isEmpty else {
+            guard result.error.isEmpty, result.stage.isEmpty, let field = result.values?.first else {
                 denied(result.stage, result.error)
                 return
             }
-            publish(result.values ?? [])
+            publish(field)
             defer { publish(nil) }
             try await Task.sleep(for: .seconds(15))
         } catch {
