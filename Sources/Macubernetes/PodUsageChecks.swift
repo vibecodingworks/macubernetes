@@ -29,15 +29,23 @@ extension AppDelegate {
                     current.podUsage.checked != nil, current.podUsage.state == state, current.isOnline
                 {
                     let value = current.visiblePodUsage[first.uid]
-                    let expectedCPU = available ? "75m" : "—"
-                    let expectedMemory = available ? "96 MiB" : "—"
+                    let expectedCPU = value?.cpuText ?? "—"
+                    let expectedMemory = value?.memoryText ?? "—"
                     root.layoutSubtreeIfNeeded()
                     if cell("Name", in: grid) == first.name, grid.numberOfRows == current.filtered.count,
                         (value != nil) == available, cell("CPU", in: grid) == expectedCPU,
                         cell("Memory", in: grid) == expectedMemory
                     {
-                        if let value {
-                            guard value.cpuMillis == 75, value.memoryMiB == 96,
+                        if available {
+                            // With 10,000 rows, the first name in Beta is not the
+                            // fixed, two-container gateway used for the known totals.
+                            guard
+                                let gateway = current.snapshot.rows.first(where: {
+                                    $0.containers?.contains("proxy") == true
+                                }),
+                                let sample = current.visiblePodUsage[gateway.uid],
+                                sample.cpuMillis == 75, sample.memoryMiB == 96,
+                                sample.cpuText == "75m", sample.memoryText == "96 MiB",
                                 current.visiblePodUsage.keys.allSatisfy({ current.snapshot.index[$0] != nil })
                             else { throw Failure("Pod usage units, aggregation or instance scope") }
                         }
@@ -46,7 +54,7 @@ extension AppDelegate {
                 }
                 try await Task.sleep(for: .milliseconds(50))
             }
-            throw Failure("Pod usage did not match the live AppKit table")
+            throw Failure("Pod usage did not match the live AppKit table for \(w.selection): \(state)")
         }
         func refresh() {
             NotificationCenter.default.post(name: Notification.Name("MacubernetesDirectoryRefresh"), object: nil)
