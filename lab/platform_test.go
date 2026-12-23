@@ -101,6 +101,16 @@ func TestEnginePlatform(t *testing.T) {
 	tunnel["namespace"] = "default"
 	c.subscribe(t, ctx, tunnel).wait(t, "online", 8*time.Second)
 	c.read(t, "catalog", obj{"profile": tunnel, "resource": "clusterroles"}, "config")
+	metrics := c.read(t, "catalog", obj{"profile": tunnel, "resource": "podmetrics"}, "").Items
+	if len(metrics) != 8 {
+		t.Fatal("fixed namespace metrics must list exactly the default Pods")
+	}
+	for _, row := range metrics {
+		if row.Namespace != "default" {
+			t.Fatal("fixed namespace metrics included another namespace")
+		}
+	}
+	c.read(t, "catalog", obj{"profile": tunnel, "resource": "podmetrics", "namespace": "platform"}, "config")
 	c.read(t, "catalog", obj{"profile": tunnel, "resource": "widgets"}, "config")
 	cancel()
 	l.waitSessions(t, 0)

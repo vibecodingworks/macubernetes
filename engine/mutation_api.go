@@ -66,9 +66,6 @@ func (w workloadTarget) writeRejection(code int) *problem {
 		}
 		return blocked("rbac", fmt.Sprintf("当前身份无权执行此变更（403，%s %s）。", verb, resource))
 	case http.StatusConflict:
-		if w.Action == "apply" && !w.mergeEdit() {
-			return blocked("stale", "Apply 冲突（409），可能是对象版本已变化或字段归其他管理器所有。请重新读取并核对，未强制覆盖。")
-		}
 		return staleMutation()
 	case http.StatusNotFound, http.StatusGone:
 		return staleMutation()
@@ -98,10 +95,6 @@ func (w workloadTarget) send(ctx context.Context, body []byte, dry bool) (worklo
 		}
 	} else {
 		params.Set("fieldValidation", "Strict")
-		if w.Action == "apply" && !w.mergeEdit() {
-			mime = "application/apply-patch+yaml"
-			params.Set("fieldManager", "macubernetes")
-		}
 	}
 	if dry {
 		params.Set("dryRun", "All")
@@ -188,7 +181,6 @@ func (w workloadTarget) verify(parent context.Context, p mutationPlan) mutationR
 	return result
 }
 
-// Server-side Apply can remove a field omitted by its previous field owner.
 // Reject a preview that alters protected top-level metadata outside the diff.
 func preservesMetadata(before, after workload) bool {
 	for _, key := range []string{"finalizers", "ownerReferences"} {

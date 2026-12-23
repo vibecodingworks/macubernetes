@@ -159,35 +159,44 @@ func (c catalogObject) metricsRow(row catalogItem) catalogItem {
 	if !c.Timestamp.IsZero() {
 		row.Created = c.Timestamp.Unix()
 	}
-	row.Status = c.usage("cpu", 1000, "m")
-	row.Ready = c.usage("memory", 1.0/(1<<20), " MiB")
+	row.CPUMillis = c.usage("cpu", 1000)
+	row.MemoryMiB = c.usage("memory", 1.0/(1<<20))
+	row.Status = formatUsage(row.CPUMillis, "m")
+	row.Ready = formatUsage(row.MemoryMiB, " MiB")
 	row.Detail = joined(c.Window, fmt.Sprintf("%d 个容器", len(c.Containers)))
 	return row
 }
 
 // Kubernetes quantities span cores, millicores, nanocores and binary memory
 // units. Sum before rounding, and don't display partial usage as a Pod total.
-func (c catalogObject) usage(key string, scale float64, unit string) string {
+func (c catalogObject) usage(key string, scale float64) *float64 {
 	if len(c.Containers) == 0 {
-		return ""
+		return nil
 	}
 	var total float64
 	for _, container := range c.Containers {
 		raw := container.Usage[key]
 		if len(raw) > 64 {
-			return ""
+			return nil
 		}
 		q, err := resource.ParseQuantity(raw)
 		if err != nil || q.Sign() < 0 {
-			return ""
+			return nil
 		}
 		total += q.AsApproximateFloat64() * scale
 	}
 	if math.IsNaN(total) || math.IsInf(total, 0) || total > 1e15 {
+		return nil
+	}
+	return &total
+}
+
+func formatUsage(value *float64, unit string) string {
+	if value == nil {
 		return ""
 	}
-	if total > 0 && total < 0.1 {
+	if *value > 0 && *value < 0.1 {
 		return "<0.1" + unit
 	}
-	return strconv.FormatFloat(math.Round(total*10)/10, 'f', -1, 64) + unit
+	return strconv.FormatFloat(math.Round(*value*10)/10, 'f', -1, 64) + unit
 }

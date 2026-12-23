@@ -3,6 +3,7 @@ import Transport
 
 struct ResourceRow: Decodable, Identifiable, Sendable {
     var name: String
+    var uid: String?
     var ip = "", status = "", version = "", os = "", roles = ""
     var created: Int64 = 0
     var id: String { name }
@@ -28,13 +29,16 @@ struct ResourceListing {
     var error = "", stage = "", search = ""
 }
 
-private struct DirectoryReply: Decodable, Sendable {
+struct DirectoryReply: Decodable, Sendable {
     let items: [ResourceRow]
     let error: String, stage: String
 
-    nonisolated static func decode(_ payload: String) async throws -> DirectoryReply {
+    @concurrent static func fetch(_ rpc: EngineRPC, profile: Profile, route: Route) async throws -> Self {
+        let payload = try await profile.runtimePayload()
         try Task.checkCancellation()
-        return try JSONDecoder().decode(Self.self, from: Data(payload.utf8))
+        let raw = try await rpc.call(route == .nodes ? "nodes" : "namespaces", payload, timeout: 12)
+        try Task.checkCancellation()
+        return try JSONDecoder().decode(Self.self, from: Data(raw.utf8))
     }
 }
 
@@ -47,6 +51,7 @@ struct DirectoryBrowser: View {
     @Binding var s: Session
     @LocalState private var refresh = UUID()
     @LocalState private var loading: UUID?
+    @LocalState private var nodeSetup: NodeSSHSetup?
     @FocusState private var focused: Bool
 
     private var request: DirectoryRequest {
@@ -70,6 +75,7 @@ struct DirectoryBrowser: View {
         let source = fallback ? counts.keys.sorted().map { ResourceRow(name: $0) } : page.items
         let term = page.search.trimmingCharacters(in: .whitespacesAndNewlines)
         let rows = term.isEmpty ? source : source.filter { $0.matches(term) }
+        let origin = NodeTerminalOrigin(s)
         VStack(spacing: 0) {
             toolbar(rows.count, showCount: page.updated != nil || fallback)
             if !page.error.isEmpty || fallback {
@@ -85,7 +91,10 @@ struct DirectoryBrowser: View {
             } else {
                 DirectoryTable(
                     rows: rows, counts: counts, nodes: byNode, scope: s.profile.namespace,
-                    fallback: fallback, select: openPods
+                    fallback: fallback, pods: openPods,
+                    nodeAvailable: { byNode && origin.contains($0, in: s) },
+                    terminal: { openNode($0, origin: origin, configure: false) },
+                    configure: { openNode($0, origin: origin, configure: true) }
                 ).id(s.id + s.route.rawValue)
             }
         }
@@ -96,7 +105,22 @@ struct DirectoryBrowser: View {
             _ in
             if s.isOnline { refresh = UUID() }
         }
+        .sheet(item: $nodeSetup) { setup in
+            NodeSSHSheet(setup: setup) { target in
+                store.setNodeSSHTarget(target, origin: setup.origin, node: setup.node)
+            }
+        }
         .task(id: key) { await load(key) }
+    }
+
+    private func openNode(_ node: ResourceRow, origin: NodeTerminalOrigin, configure: Bool) {
+        guard store.selection == origin.profile.id, byNode, origin.contains(node, in: s) else { return }
+        let target = store.nodeSSH.target(profile: s.profile, node: node)
+        if configure || target == nil {
+            nodeSetup = NodeSSHSetup(node: node, origin: origin, target: target)
+        } else {
+            store.openNodeTerminal(origin, node)
+        }
     }
 
     private func toolbar(_ count: Int, showCount: Bool) -> some View {
@@ -158,10 +182,11 @@ struct DirectoryBrowser: View {
     }
 
     private func openPods(_ name: String) {
+        guard store.selection == s.id else { return }
         let scope = s.profile.namespace
         guard byNode || scope.isEmpty || scope == name else { return }
         s.node = byNode ? name : ""
-        s.space = byNode || !scope.isEmpty ? "" : name
+        s.setPodNamespaces(byNode ? [] : [name])
         s.search = ""
         s.selected = nil
         s.route = .pods
@@ -179,10 +204,7 @@ struct DirectoryBrowser: View {
         let profile = s.profile
         let result: DirectoryReply
         do {
-            let payload = try await profile.runtimePayload()
-            try Task.checkCancellation()
-            let raw = try await rpc.call(key.route == .nodes ? "nodes" : "namespaces", payload, timeout: 12)
-            result = try await DirectoryReply.decode(raw)
+            result = try await DirectoryReply.fetch(rpc, profile: profile, route: key.route)
         } catch {
             guard !Task.isCancelled else { return }
             result = DirectoryReply(items: [], error: "读取列表失败，请稍后刷新。", stage: "rpc")
@@ -211,7 +233,9 @@ struct DirectoryBrowser: View {
 
 private struct DirectoryTable: View {
     let rows: [ResourceRow], counts: [String: Int], nodes: Bool, scope: String, fallback: Bool
-    let select: (String) -> Void
+    let pods: (String) -> Void
+    let nodeAvailable: (ResourceRow) -> Bool
+    let terminal, configure: (ResourceRow) -> Void
     @LocalState private var hovered: String?
 
     var body: some View {
@@ -225,22 +249,41 @@ private struct DirectoryTable: View {
                     LazyVStack(spacing: 0) {
                         ForEach(rows) { row in
                             let scopedOut = !nodes && !scope.isEmpty && scope != row.name
+                            let ssh = nodeAvailable(row)
                             let content = columns(row, wide: wide, scopedOut: scopedOut)
+                                .overlay(alignment: .leading) {
+                                    if ssh {
+                                        Image(systemName: "terminal").font(.system(size: 10))
+                                            .foregroundStyle(.secondary).padding(.leading, 12)
+                                            .allowsHitTesting(false)
+                                    }
+                                }
                                 .font(.system(size: 12)).frame(height: 25)
                                 .contentShape(Rectangle())
-                            if scopedOut {
-                                // The resource remains readable, only the Pod drill-down is unavailable.
-                                content.help("当前连接仅订阅 \(scope) 的 Pod")
-                            } else {
-                                Button {
-                                    select(row.name)
-                                } label: {
-                                    content.background(
-                                        hovered == row.name ? Color.accentColor.opacity(0.07) : Color.clear)
+                            Button {
+                                if ssh { terminal(row) } else { pods(row.name) }
+                            } label: {
+                                content.background(
+                                    hovered == row.name ? Color.accentColor.opacity(0.07) : Color.clear)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(scopedOut)
+                            .onHover { inside in hovered = inside ? row.name : nil }
+                            .help(
+                                scopedOut
+                                    ? "当前连接仅订阅 \(scope) 的 Pod"
+                                    : ssh ? "打开 \(row.name) 的节点 SSH 终端" : "查看 \(row.name) 中的 Pod"
+                            )
+                            .contextMenu {
+                                if nodes && ssh {
+                                    Button("节点 SSH 终端") { terminal(row) }
+                                    Button("配置 SSH 目标…") { configure(row) }
                                 }
-                                .buttonStyle(.plain)
-                                .onHover { inside in hovered = inside ? row.name : nil }
-                                .help("查看 \(row.name) 中的 Pod")
+                                Button("查看 Pods") { pods(row.name) }.disabled(scopedOut)
+                                Button("复制名称") {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(row.name, forType: .string)
+                                }
                             }
                             Divider()
                         }
@@ -252,7 +295,7 @@ private struct DirectoryTable: View {
 
     private func columns(_ row: ResourceRow?, wide: Bool, scopedOut: Bool) -> some View {
         HStack(spacing: 8) {
-            Text(row?.name ?? "Name").truncationMode(.middle)
+            Text(row?.name ?? "Name").truncationMode(.middle).padding(.leading, nodes && !fallback ? 18 : 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !fallback {
                 if nodes {
@@ -289,5 +332,60 @@ private struct DirectoryTable: View {
         let short = text.replacingOccurrences(of: ", SchedulingDisabled", with: " · 暂停调度")
         let tint = ["Ready", "Active"].contains(text) ? Color.khGreen : Color.khOrange
         return Text(short).foregroundStyle(tint).help(text)
+    }
+}
+
+private struct NodeSSHSetup: Identifiable {
+    let id = UUID()
+    let node: ResourceRow
+    let origin: NodeTerminalOrigin
+    let target: NodeSSHTarget?
+}
+
+private struct NodeSSHSheet: View {
+    let setup: NodeSSHSetup
+    let save: (NodeSSHTarget?) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @LocalState private var target: NodeSSHTarget
+
+    init(setup: NodeSSHSetup, save: @escaping (NodeSSHTarget?) -> Void) {
+        self.setup = setup
+        self.save = save
+        _target = LocalState(initialValue: setup.target ?? NodeSSHTarget())
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("配置节点 SSH", systemImage: "terminal").font(.headline)
+            Text("\(setup.origin.profile.name) / \(setup.node.name)").foregroundStyle(.secondary)
+            TextField("已授权的 SSH Host 别名", text: $target.host)
+            HStack {
+                TextField("SSH 配置文件（可选）", text: $target.configPath)
+                Button("选择…") {
+                    let picker = NSOpenPanel()
+                    picker.canChooseDirectories = false
+                    picker.canChooseFiles = true
+                    picker.showsHiddenFiles = true
+                    if picker.runModal() == .OK, let url = picker.url { target.configPath = url.path }
+                }
+            }
+            Text("首次连接前，请核验目标主机指纹并写入 SSH 的 known_hosts。")
+                .font(.callout).foregroundStyle(.secondary)
+            HStack {
+                if setup.target != nil {
+                    Button("移除目标") {
+                        dismiss()
+                        save(nil)
+                    }
+                }
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("保存并连接") {
+                    dismiss()
+                    save(target)
+                }
+                .keyboardShortcut(.defaultAction).disabled(!target.valid)
+            }
+        }.padding(22).frame(width: 472)
     }
 }

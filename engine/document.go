@@ -83,8 +83,8 @@ func readStatus(resource string) func(int) *problem {
 	}
 }
 
-func (q readQuery) fetchObject(ctx context.Context, k *kube, path string) ([]byte, *problem) {
-	body, bad := k.getAs(ctx, path, "application/json", readStatus(q.Resource))
+func (k *kube) documentBytes(ctx context.Context, path, resource string) ([]byte, *problem) {
+	body, bad := k.getAs(ctx, path, "application/json", readStatus(resource))
 	if bad != nil {
 		return nil, bad
 	}
@@ -95,6 +95,14 @@ func (q readQuery) fetchObject(ctx context.Context, k *kube, path string) ([]byt
 	}
 	if len(data) > maxObjectBytes {
 		return nil, blocked("api", "对象超过 4 MiB，无法安全预览。")
+	}
+	return data, nil
+}
+
+func (q readQuery) fetchObject(ctx context.Context, k *kube, path string) ([]byte, *problem) {
+	data, bad := k.documentBytes(ctx, path, q.Resource)
+	if bad != nil {
+		return nil, bad
 	}
 	var obj struct {
 		Kind     string

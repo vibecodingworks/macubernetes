@@ -10,17 +10,21 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"time"
 )
 
 // Decode only fields used by the table and inspector. In particular the cache
-// must not retain environment variables, volumes, annotations or pod specs.
+// must not retain environment variables, volumes or arbitrary Pod metadata.
 type podJSON struct {
 	Metadata struct {
 		UID, Name, Namespace, ResourceVersion string
 		CreationTimestamp                     time.Time
 		DeletionTimestamp                     *time.Time
+		Annotations                           struct {
+			DefaultContainer string `json:"kubectl.kubernetes.io/default-container"`
+		}
 	}
 	Spec struct {
 		NodeName   string
@@ -29,9 +33,13 @@ type podJSON struct {
 	Status struct {
 		Phase, PodIP, Reason string
 		ContainerStatuses    []struct {
+			Name         string
 			Ready        bool
 			RestartCount int
-			State        struct{ Waiting *struct{ Reason string } }
+			State        struct {
+				Waiting *struct{ Reason string }
+				Running *struct{}
+			}
 		}
 		InitContainerStatuses []struct{ RestartCount int }
 	}
@@ -45,11 +53,13 @@ func (in podJSON) row() Pod {
 		p.Images = append(p.Images, c.Image)
 	}
 	ready := 0
+	running := make(map[string]bool, len(s.ContainerStatuses))
 	for _, c := range s.ContainerStatuses {
 		if c.Ready {
 			ready++
 		}
 		p.Restarts += c.RestartCount
+		running[c.Name] = c.State.Running != nil
 		if w := c.State.Waiting; w != nil && w.Reason != "" {
 			p.Phase = w.Reason
 		}
@@ -62,6 +72,16 @@ func (in podJSON) row() Pod {
 	}
 	if m.DeletionTimestamp != nil {
 		p.Phase = "Terminating"
+	} else if s.Phase == "Running" {
+		preferred := m.Annotations.DefaultContainer
+		if running[preferred] && slices.Contains(p.Containers, preferred) {
+			p.ShellContainers = append(p.ShellContainers, preferred)
+		}
+		for _, name := range p.Containers {
+			if running[name] && name != preferred {
+				p.ShellContainers = append(p.ShellContainers, name)
+			}
+		}
 	}
 	p.Ready = fmt.Sprintf("%d/%d", ready, len(p.Containers))
 	return p

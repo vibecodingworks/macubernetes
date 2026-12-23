@@ -103,24 +103,17 @@ func (l *mutationLab) serve(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/other", 307)
 		return
 	}
-	raw, _ = json.Marshal(l.obj)
-	next := decodeWorkload(raw)
+	next := l.obj
 	switch r.Header.Get("Content-Type") {
-	case "application/apply-patch+yaml":
-		if r.URL.Query().Get("fieldManager") != "macubernetes" || r.URL.Query().Get("fieldValidation") != "Strict" {
-			l.t.Error("apply options")
+	case "application/merge-patch+json":
+		if r.URL.Query().Has("fieldManager") || r.URL.Query().Get("fieldValidation") != "Strict" {
+			l.t.Error("merge patch options")
 		}
-		next["spec"] = patch["spec"]
+		// Clone mutable maps used by fault injection as well as running the patch.
+		raw, _ = json.Marshal(expectedFields(l.obj, patch))
+		next = decodeWorkload(raw)
 		if l.mode == "removed" {
 			delete(next.meta(), "annotations")
-		}
-	case "application/merge-patch+json":
-		if n := patch.spec()["replicas"]; n != nil {
-			next.spec()["replicas"] = n
-		} else if stamp := patch.restartTime(); stamp != "" {
-			fields(fields(next.spec()["template"])["metadata"])["annotations"] = map[string]any{restartAnnotation: stamp}
-		} else {
-			l.t.Error("unexpected patch")
 		}
 	case "application/json":
 		if r.Method != "DELETE" {
@@ -348,7 +341,7 @@ func TestMutationPolicy(t *testing.T) {
 		t.Fatal(r)
 	}
 	lab.set("masked")
-	if r := callMutation(t, s, "editDocument", q); r.Stage != "protected" {
+	if r := callMutation(t, s, "editDocument", q); r.State != "loaded" || strings.Contains(r.Before, "never-expose-canary") || !strings.Contains(r.Before, "web:v1") {
 		t.Fatal(r)
 	}
 	lab.set("protected")

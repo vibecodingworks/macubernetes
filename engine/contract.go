@@ -36,17 +36,18 @@ type ClusterInfo struct {
 	NeedsSelection bool   `json:"needsSelection,omitempty"`
 }
 type Pod struct {
-	UID        string   `json:"uid"`
-	Name       string   `json:"name"`
-	Namespace  string   `json:"namespace"`
-	Node       string   `json:"node"`
-	IP         string   `json:"ip"`
-	Ready      string   `json:"ready"` // e.g. 1/1
-	Phase      string   `json:"phase"`
-	Restarts   int      `json:"restarts"`
-	Created    int64    `json:"created"` // unix seconds
-	Containers []string `json:"containers"`
-	Images     []string `json:"images"`
+	UID             string   `json:"uid"`
+	Name            string   `json:"name"`
+	Namespace       string   `json:"namespace"`
+	Node            string   `json:"node"`
+	IP              string   `json:"ip"`
+	Ready           string   `json:"ready"` // e.g. 1/1
+	Phase           string   `json:"phase"`
+	Restarts        int      `json:"restarts"`
+	Created         int64    `json:"created"` // unix seconds
+	Containers      []string `json:"containers"`
+	Images          []string `json:"images"`
+	ShellContainers []string `json:"shellContainers,omitempty"`
 }
 type Event struct {
 	CredentialScope string `json:"credentialScope,omitempty"` // opaque cache boundary, never a credential

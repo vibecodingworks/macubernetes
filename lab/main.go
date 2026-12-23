@@ -94,6 +94,7 @@ func (l *lab) switchMode(mode string) {
 	switch mode {
 	case "normal", "ssh-down", "blackhole", "api-down", "target-down", "forbidden", "nodes-forbidden", "namespaces-forbidden", "unauthorized", "gone",
 		"catalog-forbidden", "document-unauthorized", "document-forbidden", "logs-forbidden", "logs-eof", "logs-deleted", "replaced-during-log", "large-log", "streams-forbidden",
+		"custom-list-forbidden", "custom-get-forbidden", "custom-crd-replaced",
 		"replaced-before-stream", "replaced-during-stream", "metrics-unavailable", "metrics-forbidden",
 		"secrets-forbidden", "reveal-forbidden", "reveal-replaced", "secrets-no-metadata",
 		"secret-immutable", "secret-owned", "secret-protected", "secret-nonopaque", "secret-helm",
@@ -217,15 +218,21 @@ func setup(root string, n int, logWriter io.Writer) (*lab, error) {
 		return nil, err
 	}
 	conf := &ssh.ServerConfig{PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
-		if c.User() == "lab" && string(clientSigner.PublicKey().Marshal()) == string(key.Marshal()) {
+		if (c.User() == "lab" || c.User() == "lab-node") && string(clientSigner.PublicKey().Marshal()) == string(key.Marshal()) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("test key required")
 	}}
 	conf.AddHostKey(hostSigner)
 	known := fmt.Sprintf("[127.0.0.1]:%d %s", l.files.SSHPort, ssh.MarshalAuthorizedKey(hostSigner.PublicKey()))
-	alias := fmt.Sprintf("Host kh-lab\n  HostName 127.0.0.1\n  Port %d\n  User lab\n  IdentityFile %q\n  IdentitiesOnly yes\n  IdentityAgent none\n  UserKnownHostsFile %q\n  StrictHostKeyChecking yes\n", l.files.SSHPort, l.files.Identity, l.files.KnownHosts)
-	for p, b := range map[string][]byte{l.files.Identity: clientPriv, l.files.SSHConfig: []byte(alias), l.files.KnownHosts: []byte(known), l.files.Mode: []byte("normal\n"), l.files.Kubeconfig: configBytes} {
+	wrong := path("known_hosts_wrong")
+	wrongKey := fmt.Sprintf("[127.0.0.1]:%d %s", l.files.SSHPort, ssh.MarshalAuthorizedKey(clientSigner.PublicKey()))
+	alias := func(host, user, knownHosts string) string {
+		return fmt.Sprintf("Host %s\n  HostName 127.0.0.1\n  Port %d\n  User %s\n  IdentityFile %q\n  IdentitiesOnly yes\n  IdentityAgent none\n  UserKnownHostsFile %q\n  GlobalKnownHostsFile /dev/null\n  StrictHostKeyChecking yes\n", host, l.files.SSHPort, user, l.files.Identity, knownHosts)
+	}
+	config := alias("kh-lab", "lab", l.files.KnownHosts) + alias("kh-node-lab", "lab-node", l.files.KnownHosts) +
+		alias("kh-node-lab-wrong", "lab-node", wrong)
+	for p, b := range map[string][]byte{l.files.Identity: clientPriv, l.files.SSHConfig: []byte(config), l.files.KnownHosts: []byte(known), wrong: []byte(wrongKey), l.files.Mode: []byte("normal\n"), l.files.Kubeconfig: configBytes} {
 		if e := os.WriteFile(p, b, 0600); e != nil {
 			return nil, e
 		}
@@ -282,6 +289,14 @@ func (l *lab) accept(ctx context.Context, c net.Conn, conf *ssh.ServerConfig) {
 	l.log.Print("SSH session ready")
 	go ssh.DiscardRequests(requests)
 	for ch := range channels {
+		if server.User() == "lab-node" {
+			if ch.ChannelType() != "session" {
+				ch.Reject(ssh.Prohibited, "only the node terminal fixture is available")
+				continue
+			}
+			go labNodeSession(ch)
+			continue
+		}
 		var req struct {
 			Host       string
 			Port       uint32
@@ -310,6 +325,34 @@ func (l *lab) accept(ctx context.Context, c net.Conn, conf *ssh.ServerConfig) {
 		go ssh.DiscardRequests(requests)
 		go func() { io.Copy(dst, stream); dst.Close() }()
 		go func() { io.Copy(stream, dst); stream.Close() }()
+	}
+}
+
+func labNodeSession(channel ssh.NewChannel) {
+	stream, requests, err := channel.Accept()
+	if err != nil {
+		return
+	}
+	defer stream.Close()
+	started := false
+	for r := range requests {
+		switch r.Type {
+		case "pty-req", "window-change":
+			r.Reply(true, nil)
+		case "shell":
+			r.Reply(!started, nil)
+			if !started {
+				started = true
+				go func() {
+					defer stream.Close()
+					io.WriteString(stream, "Macubernetes Lab node SSH\r\n")
+					simulatedShell(stream, stream)
+					stream.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
+				}()
+			}
+		default:
+			r.Reply(false, nil)
+		}
 	}
 }
 

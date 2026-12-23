@@ -87,7 +87,24 @@ private struct ExtraPage: View {
             if !current || rows.isEmpty {
                 empty(searching: !term.isEmpty)
             } else {
-                ExtraTable(rows: rows, helm: helm, selected: $selection)
+                let epoch = s.accessEpoch
+                let scope = namespace
+                ExtraTable(rows: rows, helm: helm, selected: $selection) { item, action in
+                    guard current, !loading, token == refresh, scope == namespace, listingEpoch == epoch,
+                        s.accessEpoch == epoch,
+                        listing.latest.contains(where: {
+                            $0.uid == item.uid && $0.name == item.name && $0.namespace == item.namespace
+                        })
+                    else { return }
+                    switch action {
+                    case .history: selection = item.uid
+                    case .copyName, .copyPath:
+                        let name = helm ? item.group : item.name
+                        let value = action == .copyPath ? item.namespace + "/" + name : name
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(value, forType: .string)
+                    }
+                }
                 if let item = selected {
                     if helm {
                         history(item)
@@ -377,10 +394,13 @@ private struct ExtraPage: View {
     }
 }
 
+private enum ExtraRowAction { case history, copyName, copyPath }
+
 private struct ExtraTable: View {
     let rows: [ExtraMetadata]
     let helm: Bool
     @Binding var selected: String?
+    let act: (ExtraMetadata, ExtraRowAction) -> Void
 
     var body: some View {
         Table(rows, selection: $selected) {
@@ -404,6 +424,16 @@ private struct ExtraTable: View {
             }.width(min: 125, ideal: 150)
         }.tableStyle(.inset(alternatesRowBackgrounds: false))
             .font(.system(size: 12)).lineLimit(1).environment(\.defaultMinListRowHeight, 24)
+            .contextMenu(forSelectionType: String.self) { ids in
+                if let id = ids.first, let item = rows.first(where: { $0.uid == id }) {
+                    if helm {
+                        Button("查看修订历史") { act(item, .history) }
+                        Divider()
+                    }
+                    Button("复制名称") { act(item, .copyName) }
+                    Button("复制命名空间和名称") { act(item, .copyPath) }
+                }
+            }
     }
 }
 

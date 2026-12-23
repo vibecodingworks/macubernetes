@@ -166,6 +166,21 @@ func (s *server) Call(ctx context.Context, q *pb.Request) (*pb.Response, error) 
 		return payload(s.mutate(ctx, q.Command, request), nil)
 	case "terminalInput", "terminalResize", "streamClose":
 		return s.streamControl(ctx, q)
+	case "nodeIdentity":
+		var query readQuery
+		if json.Unmarshal([]byte(q.Payload), &query) != nil {
+			return nil, status.Error(codes.InvalidArgument, "Invalid node identity")
+		}
+		return payload(s.nodeIdentity(ctx, query), nil)
+	case "customResourceList", "customResourceDocument":
+		var query customResourceQuery
+		if json.Unmarshal([]byte(q.Payload), &query) != nil {
+			return nil, status.Error(codes.InvalidArgument, "Invalid custom resource request")
+		}
+		if q.Command == "customResourceList" {
+			return payload(s.customResourceList(ctx, query), nil)
+		}
+		return payload(s.customResourceDocument(ctx, query), nil)
 	case "catalog", "document", "podLogs":
 		var query readQuery
 		if json.Unmarshal([]byte(q.Payload), &query) != nil {

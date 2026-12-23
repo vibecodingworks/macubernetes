@@ -16,6 +16,7 @@ enum CatalogScope {
 struct CatalogItem: Decodable, Identifiable, Equatable, Sendable {
     let uid, name, namespace, status, detail, ready: String
     let created: Int64
+    let cpuMillis, memoryMiB: Double?
     var id: String { uid.isEmpty ? namespace + "/" + name : uid }
 
     var age: String {

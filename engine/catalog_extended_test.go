@@ -104,11 +104,15 @@ func TestPlatformCatalog(t *testing.T) {
 func TestPlatformScope(t *testing.T) {
 	var calls atomic.Int32
 	s, p, _ := resourceFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); http.NotFound(w, r) })
-	for _, resource := range []string{"clusterroles", "clusterrolebindings", "persistentvolumes", "storageclasses", "customresourcedefinitions", "example.org/tasks", "secrets", "podmetrics/../../pods"} {
+	for _, resource := range []string{"clusterroles", "clusterrolebindings", "persistentvolumes", "storageclasses", "example.org/tasks", "secrets", "podmetrics/../../pods"} {
 		q := readQuery{Profile: p, Resource: resource, UID: "ok", Name: "ok"}
 		if s.catalog(t.Context(), q).Stage != "config" || s.readText(t.Context(), q, false).Stage != "config" {
 			t.Fatalf("invalid scope accepted for %s", resource)
 		}
+	}
+	definition := readQuery{Profile: p, Resource: "customresourcedefinitions", Namespace: "development", Name: "tasks.example.org", UID: "ok"}
+	if s.catalog(t.Context(), definition).Stage != "config" || s.readText(t.Context(), definition, false).Stage != "config" {
+		t.Fatal("explicit namespace cannot list CRD API metadata or display CRD YAML")
 	}
 	for _, name := range []string{".", "..", "../secret", "a?watch=true", "x%2Fstatus", "test#x", "../../", "test\\path"} {
 		q := readQuery{Profile: p, Resource: "roles", UID: "ok", Name: name}
@@ -139,6 +143,11 @@ func TestPodMetrics(t *testing.T) {
 	if len(out.Items) != 1 || out.Items[0].Status != "13.3m" || out.Items[0].Ready != "96 MiB" || out.Items[0].Created != 1735689600 || out.Items[0].UID != "development/a" {
 		t.Fatalf("metrics %+v", out)
 	}
+	row := out.Items[0]
+	if row.CPUMillis == nil || *row.CPUMillis <= 13.34567 || *row.CPUMillis >= 13.34569 ||
+		row.MemoryMiB == nil || *row.MemoryMiB != 96 {
+		t.Fatal("metrics omitted or rounded numeric usage for sorting")
+	}
 	if s.readText(t.Context(), q, false).Stage != "config" {
 		t.Fatal("allowed metrics document")
 	}
@@ -153,8 +162,8 @@ func TestPodMetrics(t *testing.T) {
 	if json.Unmarshal([]byte(`{"containers":[{"usage":{"cpu":"1","memory":"16Mi"}},{"usage":{"cpu":"garbage"}}]}`), &partial) != nil {
 		t.Fatal("decode")
 	}
-	row := partial.item("podmetrics")
-	if row.Ready != "" || row.Status != "" {
+	row = partial.item("podmetrics")
+	if row.Ready != "" || row.Status != "" || row.CPUMillis != nil || row.MemoryMiB != nil {
 		t.Fatal("reported incomplete usage")
 	}
 }

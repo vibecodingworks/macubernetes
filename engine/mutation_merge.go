@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
-	"maps"
+	"fmt"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -18,7 +20,7 @@ func (q mutationRequest) mergeEdit() bool {
 		return false
 	}
 	switch q.Resource {
-	case "pods", "services", "ingresses", "replicasets", "jobs", "cronjobs", "persistentvolumeclaims", "configmaps":
+	case "deployments", "statefulsets", "daemonsets", "pods", "services", "ingresses", "replicasets", "jobs", "cronjobs", "persistentvolumeclaims", "configmaps":
 		return true
 	}
 	return false
@@ -40,7 +42,9 @@ func (w workloadTarget) editHint() string {
 	case "pods":
 		return "仅可修改标签以及普通容器和初始化容器的 image。保留容器名称、顺序和数量。控制器重建 Pod 后可能恢复原配置。"
 	case "configmaps":
-		return "仅可修改标签，data 和 binaryData 不显示且保持原样。"
+		return "可编辑标签和普通文本 data。疑似凭据与 binaryData 会保留，键名见注释。不可变的 ConfigMap 只能修改标签。"
+	case "deployments", "statefulsets", "daemonsets":
+		return "可修改显示的 spec 字段和标签，包括镜像。含隐藏字段的容器组需保留名称、顺序及数量，隐藏内容保持原样。"
 	}
 	if w.mergeEdit() {
 		return "仅可修改显示的 spec 字段和标签，隐藏字段保持原样。不可变字段由 API 校验。"
@@ -65,18 +69,119 @@ func visibleEditFields(source map[string]any) map[string]any {
 	}
 	for key, value := range source {
 		checked, ok := scrubbed[key]
-		if ok && reflect.DeepEqual(checked, value) {
+		if ok && reflect.DeepEqual(checked, value) && !hasRedactionMarker(value) {
 			out[key] = value
 		}
 	}
 	return out
 }
 
+func hasRedactionMarker(value any) bool {
+	switch x := value.(type) {
+	case string:
+		return strings.Contains(x, redacted)
+	case map[string]any:
+		for key, item := range x {
+			if strings.Contains(key, redacted) || hasRedactionMarker(item) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range x {
+			if hasRedactionMarker(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var configMapCredentialKey = regexp.MustCompile(`(?i)(^|[_.-])(password|passwd|secret|token|credential(s)?|authorization|cookie|kubeconfig)([_.-]|$)|(^|[_.-])(client|private|access|signing|tls|ssl|ca)[_.-]?key([_.-]|$)|\.(pem|key|p12|pfx|jks)$`)
+var configMapURLCredentials = regexp.MustCompile(`(?i)://[^/\s@]+@`)
+
+// A data entry can contain a configuration file. Preserve the whole entry
+// when a recognizable credential assignment is embedded in ordinary text.
+var configMapIdentityDoc = regexp.MustCompile(`(?im)(^|[ \t[{,;])["']?(?:[a-z0-9_.-]*[_.-])?(?:(?:client|private|access|signing|tls|ssl|ca)[_.-]?key(?:[_.-]data)?|client[_.-]?certificate[_.-]?data|auth[_.-]?provider|auths)["']?[ \t]*[:=]`)
+
+func ordinaryConfigMapValue(key string, value any) bool {
+	text, ok := value.(string)
+	return ok && len(validation.IsConfigMapKey(key)) == 0 && !sensitiveKey.MatchString(key) &&
+		!configMapCredentialKey.MatchString(key) && !sensitiveLine.MatchString(text) &&
+		!configMapURLCredentials.MatchString(text) && !configMapIdentityDoc.MatchString(text) && !hasRedactionMarker(text)
+}
+
+func configMapEditData(obj workload) map[string]any {
+	ordinary := make(map[string]any)
+	if obj["immutable"] == true {
+		return ordinary
+	}
+	for key, value := range fields(obj["data"]) {
+		if ordinaryConfigMapValue(key, value) {
+			ordinary[key] = value
+		}
+	}
+	return ordinary
+}
+
+func configMapProtectedKeys(obj, projected workload) string {
+	var notes strings.Builder
+	for _, section := range []string{"data", "binaryData"} {
+		var hidden []string
+		for key := range fields(obj[section]) {
+			if _, visible := fields(projected[section])[key]; !visible && len(validation.IsConfigMapKey(key)) == 0 {
+				hidden = append(hidden, key)
+			}
+		}
+		if len(hidden) == 0 {
+			continue
+		}
+		slices.Sort(hidden)
+		fmt.Fprintf(&notes, "# %s 有 %d 项受保护，保持原样：\n", section, len(hidden))
+		for _, key := range hidden[:min(len(hidden), 40)] {
+			fmt.Fprintf(&notes, "#   %s\n", key)
+		}
+		if len(hidden) > 40 {
+			fmt.Fprintf(&notes, "#   另有 %d 项受保护\n", len(hidden)-40)
+		}
+	}
+	if obj["immutable"] == true {
+		notes.WriteString("# 此 ConfigMap 不可变，仅可修改标签。\n")
+	}
+	return notes.String()
+}
+
+func workloadTemplateEditFields(template map[string]any) map[string]any {
+	visible := visibleEditFields(template)
+	if meta := fields(template["metadata"]); meta != nil {
+		visible["metadata"] = visibleEditFields(meta)
+	}
+	if spec := fields(template["spec"]); spec != nil {
+		pod := visibleEditFields(spec)
+		for _, key := range []string{"containers", "initContainers"} {
+			if group, ok := spec[key].([]any); ok {
+				shown := make([]any, len(group))
+				for i, container := range group {
+					shown[i] = visibleEditFields(fields(container))
+				}
+				pod[key] = shown
+			}
+		}
+		visible["spec"] = pod
+	}
+	return visible
+}
+
 func (w workloadTarget) projectMerge(obj, projected workload) {
 	projected.meta()["labels"] = visibleEditFields(fields(obj.meta()["labels"]))
 	switch w.Resource {
 	case "configmaps":
-		// Do not expose, diff or merge the payload, even for immutable maps.
+		projected["data"] = configMapEditData(obj)
+	case "deployments", "statefulsets", "daemonsets":
+		spec := visibleEditFields(obj.spec())
+		if template := fields(obj.spec()["template"]); template != nil {
+			spec["template"] = workloadTemplateEditFields(template)
+		}
+		projected["spec"] = spec
 	case "pods":
 		spec := make(map[string]any)
 		for _, key := range []string{"containers", "initContainers"} {
@@ -95,15 +200,43 @@ func (w workloadTarget) projectMerge(obj, projected workload) {
 	}
 }
 
-func overridesHidden(full, visible, edited map[string]any) bool {
+// Every partially shown map must remain in the document. For a partially
+// shown array, each element remains bound to its original position and name.
+// This also rejects overriding a hidden field with a structurally safe value.
+func preservesHidden(full, visible, edited map[string]any) bool {
 	for key := range edited {
 		_, exists := full[key]
 		_, shown := visible[key]
 		if exists && !shown {
-			return true
+			return false
 		}
 	}
-	return false
+	for key, shown := range visible {
+		old, exists := full[key]
+		if !exists || reflect.DeepEqual(old, shown) {
+			continue
+		}
+		switch value := shown.(type) {
+		case map[string]any:
+			changed := fields(edited[key])
+			if changed == nil || !preservesHidden(fields(old), value, changed) {
+				return false
+			}
+		case []any:
+			original, ok := old.([]any)
+			changed, valid := edited[key].([]any)
+			if !ok || !valid || len(original) != len(value) || len(changed) != len(value) {
+				return false
+			}
+			for i, item := range value {
+				before, shown, after := fields(original[i]), fields(item), fields(changed[i])
+				if after == nil || before["name"] == nil || before["name"] != after["name"] || !preservesHidden(before, shown, after) {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // Compute only the reviewed changes, not a replacement of the projection.
@@ -147,14 +280,28 @@ func (w workloadTarget) mergeBody(original workload) ([]byte, *problem) {
 	if _, exists := edited.meta()["labels"]; !exists {
 		edited.meta()["labels"] = map[string]any{}
 	}
-	if !reflect.DeepEqual(w.projection(edited), edited) || !cleanManifest(edited) {
+	if w.Resource == "configmaps" {
+		if _, exists := edited["data"]; !exists {
+			edited["data"] = map[string]any{}
+		}
+		if original["immutable"] == true && len(fields(edited["data"])) > 0 {
+			return nil, blocked("protected", "此 ConfigMap 不可变，仅可修改标签。")
+		}
+		for key := range fields(edited["data"]) {
+			if _, binary := fields(original["binaryData"])[key]; binary {
+				return nil, blocked("protected", "data 中的键名不能与受保护的 binaryData 重复。")
+			}
+		}
+	}
+	if !reflect.DeepEqual(w.projection(edited), edited) || !w.cleanProjection(edited) {
 		return nil, blocked("validation", "清单含受保护字段、隐藏值或无效结构。"+w.editHint())
 	}
 	visible := w.projection(original)
 	labels := fields(edited.meta()["labels"])
-	if overridesHidden(fields(original.meta()["labels"]), fields(visible.meta()["labels"]), labels) ||
-		overridesHidden(original.spec(), visible.spec(), edited.spec()) {
-		return nil, blocked("protected", "不能通过添加同名字段覆盖已隐藏的内容。")
+	if !preservesHidden(fields(original.meta()["labels"]), fields(visible.meta()["labels"]), labels) ||
+		!preservesHidden(original.spec(), visible.spec(), edited.spec()) ||
+		!preservesHidden(fields(original["data"]), fields(visible["data"]), fields(edited["data"])) {
+		return nil, blocked("protected", "不能删除含隐藏内容的区块，也不能覆盖受保护字段。")
 	}
 	for key, value := range labels {
 		s, ok := value.(string)
@@ -206,30 +353,41 @@ func checkPodImages(original, edited workload) *problem {
 	return nil
 }
 
-// A merge patch replaces an array in full. Rebuild changed container groups
-// only at send time, from the exact UID/RV read in this phase. Neither the
-// projection nor the pending plan stores env, command or other hidden values.
+// A merge patch replaces an array in full. Rebuild partially shown container
+// groups from this phase's exact UID/RV. The pending plan has no hidden values.
 func (w workloadTarget) wirePatch(obj workload, safe []byte) ([]byte, *problem) {
-	if w.Resource != "pods" || !w.mergeEdit() {
+	if !w.mergeEdit() {
 		return safe, nil
 	}
+	spec, visible, arrays := obj.spec(), w.projection(obj).spec(), []string{"containers", "initContainers"}
 	patch := decodeWorkload(safe)
-	for key, value := range patch.spec() {
-		if key != "containers" && key != "initContainers" {
-			return nil, maskedWorkload()
+	changes := patch.spec()
+	if w.Resource != "pods" {
+		switch w.Resource {
+		case "deployments", "statefulsets", "daemonsets":
+			templateSpec := func(o map[string]any) map[string]any { return fields(fields(o["template"])["spec"]) }
+			spec, visible, changes = templateSpec(spec), templateSpec(visible), templateSpec(changes)
+		default:
+			return safe, nil
 		}
-		images, ok := value.([]any)
-		old, exists := obj.spec()[key].([]any)
-		if !ok || !exists || len(images) != len(old) {
+	}
+	for _, key := range arrays {
+		value, changed := changes[key]
+		if !changed || reflect.DeepEqual(spec[key], visible[key]) {
+			continue
+		}
+		after, ok := value.([]any)
+		before, exists := spec[key].([]any)
+		shown, projected := visible[key].([]any)
+		if !ok || !exists || !projected || len(after) != len(before) || len(after) != len(shown) {
 			return nil, staleMutation()
 		}
-		for i, image := range images {
-			container := maps.Clone(fields(old[i]))
-			if container == nil || fields(image)["name"] != container["name"] {
+		for i, item := range after {
+			old, edited := fields(before[i]), fields(item)
+			if old == nil || old["name"] != edited["name"] || !preservesHidden(old, fields(shown[i]), edited) {
 				return nil, staleMutation()
 			}
-			container["image"] = fields(image)["image"]
-			images[i] = container
+			after[i] = expectedFields(old, mergeChanges(fields(shown[i]), edited))
 		}
 	}
 	body, err := json.Marshal(patch)

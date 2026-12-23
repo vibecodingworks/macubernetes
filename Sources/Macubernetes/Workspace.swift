@@ -52,6 +52,8 @@ final class Workspace: ObservableObject {
     }
     var streams = [String: PodStream]()
     var terminals = [UUID: ClusterTerminal]()
+    let nodeSSH = NodeSSHSettings()
+    var nodeTerminals = [UUID: NodeTerminal]()
     @Published var sessions: [Session] = [] {
         didSet {
             for session in sessions where session.state == "blocked" && !session.active {
@@ -62,6 +64,7 @@ final class Workspace: ObservableObject {
                 for item in changes.values { item.validate(sessions) }
             }
             for terminal in terminals.values { terminal.verify(sessions) }
+            for terminal in nodeTerminals.values { terminal.verify(sessions) }
             if !streams.isEmpty {
                 for stream in streams.values { stream.verify(sessions) }
             }
@@ -235,6 +238,7 @@ final class Workspace: ObservableObject {
 
     private func endEngine() {
         for terminal in terminals.values { terminal.finish("本地引擎已断开。请重新打开实例终端。") }
+        for terminal in nodeTerminals.values { terminal.invalidate("本地引擎已断开。请重新打开节点终端。") }
         for stream in streams.values { stream.finish("引擎已断开") }
         for sub in subscriptions.values { sub.cancel() }
         subscriptions = [:]
@@ -453,6 +457,7 @@ final class Workspace: ObservableObject {
                 throw Failure("未更新连接，已保留原配置。")
             }
             if let pending { try connectionStore?.commit(pending) }
+            if previous != nil { nodeSSH.remove(instance: profile.id) }
             activate(next)
         } catch {
             try? await ConfigVault.shared.remove(newID)
@@ -497,6 +502,7 @@ final class Workspace: ObservableObject {
         subscriptions.removeValue(forKey: profile.id)?.cancel()
         sessions = next
         folders.move(profile.id, to: nil)
+        nodeSSH.remove(instance: profile.id)
         if let id = profile.managedID { purgeIfUnused(id) }
         if index == nil { selection = next.first?.id ?? "" }
     }

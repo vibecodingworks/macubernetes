@@ -16,9 +16,7 @@ struct WorkArea: View {
                 } else {
                     switch s.route {
                     case .pods:
-                        PodBrowser(s: $s, inspectorWidth: $store.layout.inspectorWidth) { pod, kind in
-                            store.openStream(s, pod, kind)
-                        }
+                        PodBrowser(store: store, s: $s, inspectorWidth: $store.layout.inspectorWidth)
                     case .connection: ConnectionDetails(store: store, s: $s)
                     case .nodes, .groups: DirectoryBrowser(store: store, s: $s)
                     case .helm, .secrets: ExtraBrowser(store: store, s: $s).id(s.id + s.route.rawValue)
@@ -92,31 +90,42 @@ struct WorkArea: View {
 }
 
 struct PodBrowser: View {
+    let store: Workspace
     @Binding var s: Session
     @FocusState private var focus: Bool
     @Binding var inspectorWidth: CGFloat
-    let stream: (Pod, StreamKind) -> Void
+    @LocalState private var usageRefresh = UUID()
+
+    private var usageRequest: PodUsageRequest? {
+        guard s.isOnline, s.updated != nil, let rpc = store.rpc else { return nil }
+        return PodUsageRequest(
+            instance: s.id, connection: s.connectionEpoch, access: s.accessEpoch,
+            engine: ObjectIdentifier(rpc), refresh: usageRefresh)
+    }
+
     var body: some View {
         let rows = s.filtered
         let chosen = s.selected.flatMap { id in rows.first(where: { $0.uid == id }) } ?? rows.first
-        let spaces = s.snapshot.namespaces
+        let menuOrigin = PodMenuOrigin(s)
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Text("Pods").font(.system(size: 13, weight: .medium))
                 Text("\(rows.count)").monospacedDigit().foregroundStyle(.secondary).font(.callout)
                 Image(systemName: "chevron.right").font(.system(size: 9)).foregroundStyle(.tertiary)
                 if !s.node.isEmpty { Button(s.node + "  ×") { s.node = "" }.controlSize(.small) }
-                Picker("Namespace", selection: $s.space) {
-                    Text(s.profile.namespace.isEmpty ? "All namespaces" : s.profile.namespace).tag("")
-                    if s.profile.namespace.isEmpty {
-                        ForEach(
-                            s.space.isEmpty || spaces.contains(s.space) ? spaces : spaces + [s.space],
-                            id: \.self
-                        ) { Text($0).tag($0) }
-                    }
-                }.labelsHidden().pickerStyle(.menu).buttonStyle(.borderless).frame(
-                    maxWidth: 185, alignment: .leading
-                ).controlSize(.small)
+                if s.profile.namespace.isEmpty {
+                    PodNamespacePicker(
+                        options: s.podNamespaceOptions,
+                        selection: Binding(
+                            get: { s.podNamespaces },
+                            set: { if menuOrigin == PodMenuOrigin(s) { s.setPodNamespaces($0) } }),
+                        loadOptions: { await loadNamespaces(menuOrigin) }
+                    ).id([s.accessEpoch, s.connectionEpoch])
+                } else {
+                    Text(s.profile.namespace).font(.callout).lineLimit(1).truncationMode(.middle)
+                        .frame(maxWidth: 185, alignment: .leading)
+                        .help("此连接仅访问命名空间 " + s.profile.namespace)
+                }
                 Spacer(minLength: 4)
                 HStack(spacing: 4) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -140,13 +149,25 @@ struct PodBrowser: View {
                 }
             }.padding(.horizontal, 15).frame(height: 36)
             Divider().opacity(0.36)
+            if s.isOnline, let notice = s.podUsage.state.notice, !rows.isEmpty {
+                Label(notice, systemImage: s.podUsage.state == .forbidden ? "lock" : "chart.bar.xaxis")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 15).padding(.vertical, 4)
+                    .accessibilityIdentifier("pods.usage.notice")
+                Divider().opacity(0.36)
+            }
             GeometryReader { area in
                 HStack(spacing: 0) {
                     GeometryReader { geo in
                         PodGrid(
                             rows: rows, connection: s.id, revision: s.updated,
-                            filters: [s.space, s.node, s.search],
-                            selected: chosen?.uid, width: geo.size.width, openLogs: { s.open($0, logs: true) }
+                            filters: [s.node, s.search] + s.podNamespaces.sorted(),
+                            usage: s.visiblePodUsage,
+                            selected: chosen?.uid, width: geo.size.width, openLogs: { s.open($0, logs: true) },
+                            canRunMenu: { pod, action in
+                                menuOrigin == PodMenuOrigin(s) && canRun(action, pod: pod, in: s)
+                            },
+                            runMenu: { pod, action in run(action, pod: pod, origin: menuOrigin) }
                         ) { id in
                             if s.selected != id { s.selected = id }
                         }
@@ -164,12 +185,125 @@ struct PodBrowser: View {
                             reversed: true
                         )
                         Inspector(
-                            p: pod, stale: s.stale, open: { s.open(pod, logs: $0) }, stream: { stream(pod, $0) }
+                            p: pod, stale: s.stale, open: { s.open(pod, logs: $0) },
+                            stream: { kind, container in _ = store.openStream(s, pod, kind, container: container) }
                         )
                         .frame(width: min(inspectorWidth, max(245, area.size.width - 445)))
                     }
                 }
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("MacubernetesDirectoryRefresh"))) {
+            _ in
+            guard s.id == store.selection, s.isOnline else { return }
+            s.podUsage = PodUsageCache()
+            usageRefresh = UUID()
+        }
+        .task(id: usageRequest) {
+            guard let request = usageRequest else { return }
+            await loadUsage(request)
+        }
+    }
+
+    @MainActor
+    private func loadNamespaces(_ origin: PodMenuOrigin) async {
+        guard s.isOnline, s.profile.namespace.isEmpty, let rpc = store.rpc else { return }
+        if let updated = s.directory[.groups]?.updated, Date().timeIntervalSince(updated) < 30 { return }
+        let profile = s.profile
+        let result = try? await DirectoryReply.fetch(rpc, profile: profile, route: .groups)
+        guard let result, !Task.isCancelled, store.selection == s.id, s.route == .pods,
+            s.currentDocument == nil, s.isOnline, origin == PodMenuOrigin(s), store.rpc === rpc
+        else { return }
+        if result.stage == "auth" {
+            s.clearSensitiveSnapshots()
+        } else if result.error.isEmpty || result.stage == "rbac" {
+            var listing = s.directory[.groups] ?? ResourceListing()
+            listing.items = result.items
+            listing.updated = result.error.isEmpty ? Date() : nil
+            listing.error = result.error
+            listing.stage = result.stage
+            s.directory[.groups] = listing
+        }
+    }
+
+    @MainActor
+    private func loadUsage(_ key: PodUsageRequest) async {
+        guard let rpc = store.rpc else { return }
+        let profile = s.profile
+        func current() -> Bool {
+            !Task.isCancelled && usageRequest == key && store.selection == key.instance
+                && s.route == .pods && s.currentDocument == nil && s.profile == profile && store.rpc === rpc
+        }
+        while current() {
+            do {
+                if let checked = s.podUsage.checked {
+                    let delay = ContinuousClock.now.duration(to: checked.advanced(by: .seconds(30)))
+                    if delay > .zero { try await Task.sleep(for: delay) }
+                }
+                // Rapidly switching instances should not spawn a new metrics list on every key press.
+                try await Task.sleep(for: .milliseconds(300))
+            } catch { return }
+            guard current() else { return }
+            let result =
+                (try? await PodUsageCache.fetch(rpc, profile: profile, pods: s.snapshot))
+                ?? PodUsageCache(checked: .now, state: .unavailable)
+            guard current() else { return }
+            if result.state == .unauthorized {
+                s.clearSensitiveSnapshots()
+                return
+            }
+            s.podUsage = result
+        }
+    }
+
+    private struct PodMenuOrigin: Equatable {
+        let id: String
+        let generation, accessEpoch, connectionEpoch: UUID
+        init(_ session: Session) {
+            id = session.id
+            generation = session.generation
+            accessEpoch = session.accessEpoch
+            connectionEpoch = session.connectionEpoch
+        }
+    }
+
+    private func canRun(_ action: PodRowAction, pod: Pod, in session: Session) -> Bool {
+        switch action {
+        case .copyName, .copyPath:
+            return true
+        case .terminal:
+            return session.isOnline && !pod.terminalContainers.isEmpty
+        case .forward:
+            return session.isOnline && pod.phase == "Running"
+        case .yaml, .logs:
+            return session.isOnline
+                || session.documents.contains {
+                    $0.resource == "pods" && $0.uid == pod.uid && $0.namespace == pod.namespace
+                        && $0.name == pod.name
+                        && $0.isLog == (action == .logs) && $0.loaded != nil && $0.error.isEmpty
+                }
+        }
+    }
+
+    private func run(_ action: PodRowAction, pod: Pod, origin: PodMenuOrigin) {
+        // A watch or instance switch can update the table while AppKit tracks the
+        // menu. Recheck the originating Pod and connection before using the action.
+        guard let i = store.index, let session = store.current, origin == PodMenuOrigin(session),
+            session.route == .pods, session.currentDocument == nil,
+            let row = session.snapshot.index[pod.uid], session.pods[row].namespace == pod.namespace,
+            session.pods[row].name == pod.name, canRun(action, pod: session.pods[row], in: session)
+        else { return }
+        switch action {
+        case .yaml, .logs:
+            store.sessions[i].selected = pod.uid
+            store.sessions[i].open(session.pods[row], logs: action == .logs)
+        case .terminal, .forward:
+            store.sessions[i].selected = pod.uid
+            store.openStream(session, session.pods[row], action == .terminal ? .terminal : .forward)
+        case .copyName, .copyPath:
+            let value = action == .copyName ? pod.name : [pod.namespace, pod.name].joined(separator: "/")
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(value, forType: .string)
         }
     }
 }
@@ -191,7 +325,7 @@ struct DetailRow: View {
 struct Inspector: View {
     let p: Pod, stale: Bool
     let open: (Bool) -> Void
-    let stream: (StreamKind) -> Void
+    let stream: (StreamKind, String?) -> Void
     @LocalState private var showIdentity = true
     @LocalState private var showRuntime = true
     @LocalState private var showContainers = true
@@ -247,12 +381,24 @@ struct Inspector: View {
                     }
                     Spacer(minLength: 0)
                     Button {
-                        stream(.terminal)
+                        stream(.terminal, nil)
                     } label: {
                         Image(systemName: "terminal")
-                    }.help("容器终端…").accessibilityLabel("容器终端").disabled(stale)
+                    }.help("打开容器终端").accessibilityLabel("容器终端")
+                        .disabled(stale || p.terminalContainers.isEmpty)
+                    if p.terminalContainers.count > 1 {
+                        Menu {
+                            ForEach(p.terminalContainers, id: \.self) { name in
+                                Button(name) { stream(.terminal, name) }
+                            }
+                        } label: {
+                            Image(systemName: "chevron.down")
+                        }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .accessibilityLabel("选择容器终端").disabled(stale)
+                    }
                     Button {
-                        stream(.forward)
+                        stream(.forward, nil)
                     } label: {
                         Image(systemName: "arrow.left.arrow.right")
                     }.help("端口转发…").accessibilityLabel("端口转发").disabled(stale)
@@ -370,7 +516,7 @@ struct PodReport: View {
                 ForEach(pods.namespaces, id: \.self) { key in
                     Button {
                         s.node = ""
-                        s.space = s.profile.namespace.isEmpty ? key : ""
+                        s.setPodNamespaces([key])
                         s.search = ""
                         s.route = .pods
                     } label: {

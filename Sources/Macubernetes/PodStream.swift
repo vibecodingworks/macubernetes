@@ -12,10 +12,11 @@ struct StreamEvent: Decodable, Sendable {
     let streamID, state, stage, error, text: String
     let localPort: Int
     let readDenied: Bool?
+    let shell: String?
 }
 
 extension Workspace {
-    @discardableResult func openStream(_ session: Session, _ pod: Pod, _ kind: StreamKind)
+    @discardableResult func openStream(_ session: Session, _ pod: Pod, _ kind: StreamKind, container: String? = nil)
         -> PodStream?
     {
         guard let rpc, session.isOnline,
@@ -31,9 +32,16 @@ extension Workspace {
             alertText = "请先关闭部分终端或端口转发窗口。"
             return nil
         }
-        let stream = PodStream(owner: self, session: live, pod: live.pods[index], rpc: rpc, kind: kind)
+        let current = live.pods[index]
+        let selected = container ?? current.terminalContainers.first ?? ""
+        if kind == .terminal && !current.terminalContainers.contains(selected) {
+            alertText = "所选容器未运行。"
+            return nil
+        }
+        let stream = PodStream(owner: self, session: live, pod: current, rpc: rpc, kind: kind, container: selected)
         streams[stream.id] = stream
         stream.present()
+        if kind == .terminal { stream.start() }
         return stream
     }
 }
@@ -48,8 +56,8 @@ extension Workspace {
     private(set) var window: NSWindow?
     @Published private(set) var phase: Phase = .initial
     @Published private(set) var message = ""
-    @Published var container: String
-    @Published var shell = "/bin/sh"
+    let container: String
+    @Published private(set) var shell = ""
     @Published var remote = "8080"
     @Published var local = ""
     private(set) var port = 0
@@ -67,7 +75,7 @@ extension Workspace {
         t.terminalDelegate = self
         return t
     }()
-    init(owner: Workspace, session: Session, pod: Pod, rpc: EngineRPC, kind: StreamKind) {
+    init(owner: Workspace, session: Session, pod: Pod, rpc: EngineRPC, kind: StreamKind, container: String) {
         self.workspace = owner
         self.profile = session.profile
         self.accessEpoch = session.accessEpoch
@@ -76,7 +84,7 @@ extension Workspace {
         self.pod = pod
         self.rpc = rpc
         self.kind = kind
-        self.container = pod.containers?.first ?? ""
+        self.container = container
         super.init()
     }
     func present() {
@@ -128,6 +136,10 @@ extension Workspace {
         s.profile == profile && s.generation == generation && s.accessEpoch == accessEpoch
             && s.connectionEpoch == connectionEpoch && s.isOnline
     }
+    func openContainer(_ container: String) {
+        guard let workspace, let live = workspace.sessions.first(where: matches) else { return }
+        workspace.openStream(live, pod, .terminal, container: container)
+    }
     var valid: Bool {
         if kind == .terminal { return !container.isEmpty }
         return (1...65535).contains(Int(remote) ?? -1)
@@ -140,11 +152,11 @@ extension Workspace {
         phase = .starting
         message = "正在连接"
         reader = Task {
-            [weak self, kind, rpc, profile, id, pod, container, shell, columns, rows, local, remote] in
+            [weak self, kind, rpc, profile, id, pod, container, columns, rows, local, remote] in
             do {
                 let payload = try await profile.scopedPayload([
                     "streamID": id, "namespace": pod.namespace, "name": pod.name, "uid": pod.uid,
-                    "container": container, "shell": shell, "columns": columns, "rows": rows,
+                    "container": container, "columns": columns, "rows": rows,
                     "localPort": Int(local) ?? 0, "remotePort": Int(remote) ?? 0,
                 ])
                 try Task.checkCancellation()
@@ -167,6 +179,7 @@ extension Workspace {
         switch e.state {
         case "ready":
             port = e.localPort
+            shell = e.shell ?? ""
             phase = .running
             message = "已连接"
             if kind == .terminal {

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -89,7 +91,43 @@ func streamInterrupted() *problem {
 
 const terminalChunk = 16 << 10
 
-func (p *podStream) shell(conn httpstream.Connection, ready func(int) bool, send func(streamEvent) bool) *problem {
+type shellExit struct {
+	Status, Reason, Message string
+}
+
+func (e shellExit) missing(candidate string) bool {
+	if e.Status != "Failure" || e.Reason != "InternalError" || !strings.Contains(e.Message, "exec: ") {
+		return false
+	}
+	// Match a runtime's launch error for this exact executable. A command
+	// exit (including code 127), an arbitrary diagnostic and EOF are ambiguous.
+	return strings.Contains(e.Message, "exec: "+strconv.Quote(candidate)+": stat "+candidate+": no such file or directory") ||
+		strings.Contains(e.Message, "exec: "+strconv.Quote(candidate)+": executable file not found") ||
+		strings.Contains(e.Message, "exec: "+strconv.Quote(candidate)+": not found")
+}
+
+// A user's shell startup files can print before the marker. Keep a bounded
+// preamble and deliver it after ready. Only an empty EOF can signal absence.
+func shellStartup(output io.Reader) (io.Reader, bool) {
+	reader := bufio.NewReader(output)
+	var preamble []byte
+	marker := []byte(shellReadyMarker)
+	for len(preamble) < terminalChunk {
+		line, err := reader.ReadSlice('\n')
+		preamble = append(preamble, line...)
+		if err == nil {
+			trimmed := bytes.TrimSuffix(bytes.TrimSuffix(preamble, []byte("\n")), []byte("\r"))
+			if before, found := bytes.CutSuffix(trimmed, marker); found {
+				return io.MultiReader(bytes.NewReader(before), reader), false
+			}
+		} else if err != bufio.ErrBufferFull {
+			return nil, err == io.EOF && len(preamble) == 0
+		}
+	}
+	return nil, false
+}
+
+func (p *podStream) shell(conn httpstream.Connection, candidate string, auto bool, ready func() bool, send func(streamEvent) bool) (bool, *problem) {
 	// Kubernetes remotecommand v4 uses four streams for an interactive TTY;
 	// stderr is multiplexed into stdout and "error" carries only exit status.
 	streams := map[string]httpstream.Stream{}
@@ -98,36 +136,54 @@ func (p *podStream) shell(conn httpstream.Connection, ready func(int) bool, send
 		h.Set("streamType", kind)
 		stream, err := conn.CreateStream(h)
 		if err != nil {
-			return streamInterrupted()
+			return false, streamInterrupted()
 		}
 		streams[kind] = stream
 	}
-	if !ready(0) {
-		return nil
-	}
-	go p.writeTerminal(streams["stdin"], streams["resize"])
-	exit := make(chan *problem, 1)
+	exit := make(chan shellExit, 1)
 	go func() {
 		body, err := io.ReadAll(io.LimitReader(streams["error"], (32<<10)+1))
-		var result struct{ Status string }
+		var result shellExit
 		if err != nil || len(body) > 32<<10 || json.Unmarshal(body, &result) != nil {
-			exit <- streamInterrupted()
-		} else if result.Status != "Success" {
-			exit <- blocked("terminal", "终端退出异常，请检查容器是否运行并提供所选 Shell。")
-		} else {
-			exit <- nil
+			result = shellExit{}
 		}
+		exit <- result
 	}()
-	if !p.terminalOutput(streams["stdout"], send) {
-		return nil
+	waitExit := func() shellExit {
+		select {
+		case <-p.ctx.Done():
+			return shellExit{}
+		case result := <-exit:
+			return result
+		case <-time.After(5 * time.Second):
+			return shellExit{}
+		}
 	}
-	select {
-	case <-p.ctx.Done():
-		return nil
-	case bad := <-exit:
-		return bad
-	case <-time.After(5 * time.Second):
-		return streamInterrupted()
+	var output io.Reader = streams["stdout"]
+	if auto {
+		var empty bool
+		output, empty = shellStartup(output)
+		if empty && waitExit().missing(candidate) {
+			return true, nil
+		}
+		if output == nil {
+			return false, blocked("terminal", "无法确认容器 Shell 已启动。请检查容器状态后重新打开。")
+		}
+	}
+	if !ready() {
+		return false, nil
+	}
+	go p.writeTerminal(streams["stdin"], streams["resize"])
+	if !p.terminalOutput(output, send) {
+		return false, nil
+	}
+	switch waitExit().Status {
+	case "Success":
+		return false, nil
+	case "Failure":
+		return false, blocked("terminal", "终端退出异常，请检查容器是否运行并提供所选 Shell。")
+	default:
+		return false, streamInterrupted()
 	}
 }
 

@@ -61,6 +61,10 @@ func (l *lab) platformResource(id string, r catalogKind, i int) obj {
 		if i == 0 {
 			containers = append(containers, obj{"name": "proxy", "usage": obj{"cpu": "25000000n", "memory": "32768Ki"}})
 		}
+		if i == 1 {
+			// A second digit boundary distinguishes numeric sorting from display-text sorting.
+			containers[0]["usage"] = obj{"cpu": "125m", "memory": "1Gi"}
+		}
 		item["metadata"] = obj{"name": podName(id, i), "namespace": ns}
 		item["timestamp"] = time.Now().UTC().Truncate(15 * time.Second).Format(time.RFC3339)
 		item["window"] = "15s"
@@ -69,7 +73,7 @@ func (l *lab) platformResource(id string, r catalogKind, i int) obj {
 	case "ConfigMap":
 		name = app + "-settings"
 		meta["annotations"] = obj{"lab.example.invalid/marker": annotationCanary}
-		item["data"] = obj{"region": "local", "environment": id, "test-marker": configCanary}
+		item["data"] = obj{"region": "local", "environment": id, "lab-token": configCanary}
 		item["binaryData"] = obj{"sample.bin": binaryCanary}
 	case "PersistentVolumeClaim", "PersistentVolume":
 		claim, volume := app+"-data", "lab-volume-"+app

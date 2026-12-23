@@ -116,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         {
             workspace.sessions[i].documents[j].request()
         } else if let s = workspace.current, s.isOnline,
-            s.route.isCatalog || [Route.nodes, .groups, .secrets, .helm].contains(s.route)
+            s.route.isCatalog || [Route.pods, .nodes, .groups, .secrets, .helm].contains(s.route)
         {
             NotificationCenter.default.post(
                 name: Notification.Name("MacubernetesDirectoryRefresh"), object: nil)

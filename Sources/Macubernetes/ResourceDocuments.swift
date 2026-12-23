@@ -7,6 +7,7 @@ struct ResourceDocument: Identifiable, Sendable {
     let id = UUID()
     let resource, namespace, name, uid: String
     let isLog: Bool
+    var customResource: CustomResourceDocumentTarget?
     var containers: [String] = []
     var container = ""
     var previous = false, automatic = false
@@ -68,6 +69,15 @@ struct ResourceDocument: Identifiable, Sendable {
         return rpc.subscribe(try await payload(profile), command: "followLogs")
     }
     func read(_ profile: Profile, via rpc: EngineRPC) async throws -> DocumentReply {
+        if let customResource {
+            let body = try await profile.scopedPayload([
+                "crd": customResource.definition.name, "crdUID": customResource.definition.uid,
+                "apiVersion": customResource.apiVersion, "namespace": namespace, "name": name, "uid": uid,
+            ])
+            let raw = try await rpc.call("customResourceDocument", body, timeout: 12)
+            try Task.checkCancellation()
+            return try JSONDecoder().decode(DocumentReply.self, from: Data(raw.utf8))
+        }
         let raw = try await rpc.call(
             isLog ? "podLogs" : "document", payload(profile), timeout: 12)
         try Task.checkCancellation()
@@ -101,11 +111,12 @@ extension Session {
                 resource: route.rawValue.lowercased(), namespace: item.namespace,
                 name: item.name, uid: item.uid, isLog: false))
     }
-    private mutating func openDocument(_ next: ResourceDocument) {
+    mutating func openDocument(_ next: ResourceDocument) {
         guard !next.uid.isEmpty else { return }
         if let existing = documents.first(where: {
             $0.uid == next.uid && $0.isLog == next.isLog && $0.resource == next.resource
                 && $0.namespace == next.namespace && $0.name == next.name
+                && $0.customResource == next.customResource
         }) {
             selectedTab = existing.id
             return
@@ -162,7 +173,7 @@ extension Session {
             log("AUTH", result.error, true)
             return
         }
-        if result.stage == "stale" && doc.isLog {
+        if result.stage == "stale" && (doc.isLog || doc.customResource != nil) {
             documents[i].request(clear: true)
             documents[i].requestPending = false
             documents[i].automatic = false
@@ -306,12 +317,26 @@ struct DocumentPage: View {
         VStack(spacing: 0) {
             HStack(spacing: 9) {
                 Image(systemName: "doc.text").foregroundStyle(.secondary)
-                Text(doc.label).fontWeight(.medium)
+                Text(doc.customResource == nil ? doc.label : "只读 YAML").fontWeight(.medium)
                 Text(doc.namespace.isEmpty ? doc.name : doc.namespace + " / " + doc.name).foregroundStyle(
                     .secondary
                 )
                 .lineLimit(1).truncationMode(.middle).help(doc.description + "\n" + doc.uid)
                 Spacer(minLength: 2)
+                if doc.resource == Route.customresourcedefinitions.rawValue.lowercased() {
+                    Button {
+                        guard store.selection == s.id, s.currentDocument?.id == doc.id, !doc.fromEarlierConnection,
+                            let definition = s.currentCustomDefinition(name: doc.name, uid: doc.uid)
+                        else { return }
+                        s.openCustomResources(definition)
+                    } label: {
+                        Label("浏览实例", systemImage: "list.bullet.rectangle")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("custom.definition.document.instances")
+                    .disabled(
+                        doc.fromEarlierConnection || s.currentCustomDefinition(name: doc.name, uid: doc.uid) == nil)
+                }
                 if doc.supportsYAMLEdit {
                     Button {
                         store.changeWindow(s, doc, .apply)

@@ -71,12 +71,12 @@ final class PodSnapshot: Sendable {
         self.changes = updates.reversed()
     }
 
-    func filter(namespace: String, node: String, query: String) -> [Pod] {
-        guard !namespace.isEmpty || !node.isEmpty || !query.isEmpty else { return rows }
+    func filter(namespaces: Set<String>, node: String, query: String) -> [Pod] {
+        guard !namespaces.isEmpty || !node.isEmpty || !query.isEmpty else { return rows }
         let term = query.lowercased()
         var result = [Pod]()
         for (i, p) in rows.enumerated() {
-            if !namespace.isEmpty && p.namespace != namespace { continue }
+            if !namespaces.isEmpty && !namespaces.contains(p.namespace) { continue }
             if !node.isEmpty && p.node != node { continue }
             if term.isEmpty || terms[i].contains(term) { result.append(p) }
         }

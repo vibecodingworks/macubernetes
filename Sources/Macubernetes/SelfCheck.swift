@@ -103,6 +103,7 @@ extension AppDelegate {
             prefs.close()
             print("PASS native Settings menu, command-comma, one window and three toolbar pages")
             try await checkGrid()
+            try await checkPodMenu()
             let ids = w.sessions.map(\.id)
             guard ids.count == 2, w.folders.folders.isEmpty else { throw Failure("flat default") }
             let group = try w.folders.create("Test")
@@ -132,12 +133,16 @@ extension AppDelegate {
             try await until("independent nodes") { w.current?.directory[.nodes]?.items.count == 5 }
             try await Task.sleep(for: .milliseconds(200))
             try snapshot("nodes")
+            try await checkNodeTerminal()
             w.sessions[0].route = .groups
             try await until("independent namespaces") {
                 w.current?.directory[.groups]?.items.contains(where: { $0.name == "sandbox" }) == true
             }
             w.sessions[0].route = .pods
+            try await checkPodNamespaceSelection()
+            try await checkPodUsage()
             try await checkReading()
+            try await checkCustomResources()
             try await checkPodEditing()
             try await checkChanges()
             try await checkSecretReveal()

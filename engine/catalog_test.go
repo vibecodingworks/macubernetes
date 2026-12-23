@@ -15,7 +15,7 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-func readRPC(t *testing.T, s *server, cmd string, q readQuery, out any) {
+func readRPC(t *testing.T, s *server, cmd string, q any, out any) {
 	t.Helper()
 	raw, _ := json.Marshal(q)
 	rsp, err := s.Call(t.Context(), &pb.Request{Token: "test", Command: cmd, Payload: string(raw)})
@@ -27,6 +27,8 @@ func readRPC(t *testing.T, s *server, cmd string, q readQuery, out any) {
 	keys := []string{"text", "stage", "error", "truncated"}
 	if cmd == "catalog" {
 		keys = []string{"items", "stage", "error"}
+	} else if cmd == "customResourceList" {
+		keys = []string{"items", "stage", "error", "apiVersion", "kind", "scope", "resource"}
 	}
 	for _, key := range keys {
 		if fields[key] == nil || string(fields[key]) == "null" {

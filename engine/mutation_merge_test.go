@@ -30,9 +30,8 @@ func mergeFixture(t *testing.T, resource string) (*server, mutationRequest, *mut
 	obj := decodeWorkload([]byte(`{"metadata":{"name":"web","namespace":"development","uid":"u1","resourceVersion":"42","labels":{"env":"dev","macubernetes.io/protect":"true","internal-token":"label-canary"},"ownerReferences":[{"name":"owner-canary","uid":"owner-uid","kind":"ReplicaSet","controller":true}],"annotations":{"sensitive":"annotation-canary"}}}`))
 	obj["apiVersion"], obj["kind"] = sample.version, sample.kind
 	if resource == "configmaps" {
-		obj["data"] = map[string]any{"item": "data-canary"}
+		obj["data"] = map[string]any{"item": "value-before", "remove": "unused", "api-token": "data-canary"}
 		obj["binaryData"] = map[string]any{"payload": "c2FtcGxl"}
-		obj["immutable"] = true
 	} else {
 		obj["spec"] = map[string]any(decodeWorkload([]byte(sample.spec)))
 	}
@@ -86,8 +85,8 @@ func mergeFixture(t *testing.T, resource string) (*server, mutationRequest, *mut
 			resource != "pods" && strings.Contains(string(raw), "canary") {
 			t.Error("unrelated fields in patch")
 		}
-		if resource == "configmaps" && len(patch) != 1 {
-			t.Error("attempt to write payload")
+		if resource == "configmaps" && (patch["binaryData"] != nil || patch["immutable"] != nil || fields(patch["data"])["api-token"] != nil) {
+			t.Error("attempt to write protected payload")
 		}
 		switch lab.mode {
 		case "conflict":
@@ -146,13 +145,18 @@ func mergeInput(t *testing.T, s *server, q mutationRequest) mutationRequest {
 		t.Fatal(err)
 	}
 	obj := decodeWorkload(raw)
-	if q.Resource == "configmaps" && (len(obj) != 3 || obj["data"] != nil || obj["binaryData"] != nil) {
-		t.Fatal("exposed hidden payload")
+	if q.Resource == "configmaps" && (!strings.Contains(reply.Before, "#   api-token") || !strings.Contains(reply.Before, "#   payload") ||
+		strings.Contains(reply.Before, "data-canary") || strings.Contains(reply.Before, "c2FtcGxl") || obj["binaryData"] != nil || fields(obj["data"])["item"] != "value-before") {
+		t.Fatal("missing text data or protected payload was exposed")
 	}
 	labels := fields(obj.meta()["labels"])
 	delete(labels, "env")
 	labels["team"] = "ops"
 	switch q.Resource {
+	case "configmaps":
+		data := fields(obj["data"])
+		data["item"], data["added"] = "value-after", "test string"
+		delete(data, "remove")
 	case "pods":
 		for _, key := range []string{"containers", "initContainers"} {
 			for _, item := range obj.spec()[key].([]any) {
@@ -222,7 +226,79 @@ func TestMutationMergeResources(t *testing.T) {
 			if labels["team"] != "ops" || labels["env"] != nil || labels["internal-token"] != "label-canary" || labels["macubernetes.io/protect"] != "true" {
 				t.Fatal("label edit affected hidden/protected fields")
 			}
+			if resource == "configmaps" {
+				data := fields(lab.obj["data"])
+				if data["item"] != "value-after" || data["added"] != "test string" || data["api-token"] != "data-canary" || data["remove"] != nil || fields(lab.obj["binaryData"])["payload"] != "c2FtcGxl" {
+					t.Fatal("ConfigMap text edits were not isolated from protected entries")
+				}
+			}
 		})
+	}
+}
+
+func TestMutationMergeConfigMapEmbeddedCredentials(t *testing.T) {
+	s, q, lab := mergeFixture(t, "configmaps")
+	protected := map[string]string{
+		"settings.yaml": "transport:\n  privateKey: audit-canary\n",
+		"settings.json": `{"tls":{"clientKey":"audit-canary"}}`,
+		"settings.ini":  "tls.signing_key=audit-canary\n",
+		"settings.flow": "peers: [{ca-key: audit-canary}]\n",
+	}
+	data := fields(lab.obj["data"])
+	for key, value := range protected {
+		data[key] = value
+	}
+	data["logging.yaml"] = "output:\n  level: INFO\n  publicKey: visible\n"
+	reply := callMutation(t, s, "editDocument", q)
+	if reply.State != "loaded" || strings.Contains(reply.Before, "audit-canary") || !strings.Contains(reply.Before, "publicKey: visible") {
+		t.Fatal("embedded credentials were exposed or ordinary settings were hidden")
+	}
+	for key := range protected {
+		if !strings.Contains(reply.Before, "#   "+key+"\n") {
+			t.Fatalf("missing protected key note for %s", key)
+		}
+	}
+	q = mergeInput(t, s, q)
+	raw, err := yaml.YAMLToJSONStrict([]byte(q.YAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj := decodeWorkload(raw)
+	for _, injection := range []struct{ key, content string }{
+		{"new.yaml", "transport:\n  privateKey: foreign\n"},
+		{"settings.yaml", "replacement"},
+	} {
+		fields(obj["data"])[injection.key] = injection.content
+		edited, err := json.Marshal(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		attempt := q
+		attempt.YAML = string(edited)
+		if got := callMutation(t, s, "previewMutation", attempt); got.State != "error" || got.Token != "" {
+			t.Fatalf("protected edit was accepted for %s", injection.key)
+		}
+		delete(fields(obj["data"]), injection.key)
+	}
+	lab.expect(t, 0, 0)
+	q = previewFixture(t, s, q)
+	if got := callMutation(t, s, "commitMutation", q); got.State != "committed" {
+		t.Fatal(got.State, got.Stage)
+	}
+	if got := callMutation(t, s, "checkMutation", q); got.State != "verified" {
+		t.Fatal(got.State, got.Stage)
+	}
+	lab.expect(t, 1, 1)
+	lab.mu.Lock()
+	defer lab.mu.Unlock()
+	got := fields(lab.obj["data"])
+	if got["item"] != "value-after" || got["logging.yaml"] != data["logging.yaml"] {
+		t.Fatal("ordinary settings were changed unexpectedly")
+	}
+	for key, value := range protected {
+		if got[key] != value {
+			t.Fatalf("protected content changed for %s", key)
+		}
 	}
 }
 
@@ -250,7 +326,16 @@ func TestMutationMergeTamper(t *testing.T) {
 				func(o workload) { o.spec()["nodeName"] = "different" },
 			)
 		case "configmaps":
-			cases = append(cases, func(o workload) { o["data"] = map[string]any{} }, func(o workload) { o["binaryData"] = nil }, func(o workload) { o["immutable"] = false })
+			cases = append(cases,
+				func(o workload) { o["data"] = nil },
+				func(o workload) { o["binaryData"] = nil },
+				func(o workload) { o["immutable"] = false },
+				func(o workload) { fields(o["data"])["api-token"] = "replacement" },
+				func(o workload) { fields(o["data"])["payload"] = "overlap" },
+				func(o workload) { fields(o["data"])["item"] = 1 },
+				func(o workload) { fields(o["data"])["item"] = "redis://example-only@local.invalid" },
+				func(o workload) { fields(o["data"])["item"] = redacted },
+			)
 		case "replicasets":
 			cases = append(cases, func(o workload) { o.spec()["replicas"] = 10001 }, func(o workload) { o.spec()["template"] = map[string]any{} })
 		}

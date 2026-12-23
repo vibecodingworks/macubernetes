@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -253,6 +254,16 @@ func TestPodStreams(t *testing.T) {
 					mode(t, "normal")
 				}
 			}
+			q.Shell = ""
+			auto := openStream(testCtx, "terminal", "auto-shell")
+			if e := nextStream(t, auto, "ready"); e.Shell != "/bin/ash" {
+				t.Fatal("proxy did not fall back from Bash and sh to ash", e)
+			}
+			untilText(t, auto, "Macubernetes Lab")
+			call("terminalInput", streamControl{StreamID: "auto-shell", Text: "exit\r"}, "ok")
+			untilText(t, auto, "logout")
+			nextStream(t, auto, "closed")
+			q.Shell = "/bin/sh"
 			terminal := openStream(testCtx, "terminal", "term")
 			nextStream(t, terminal, "ready")
 			untilText(t, terminal, "Macubernetes Lab")
@@ -339,6 +350,67 @@ func TestPodStreams(t *testing.T) {
 			call("terminalInput", streamControl{StreamID: "session-2", Text: "hello"}, "error")
 			t.Log("subscription cancel and generation/SSH loss released listeners and invalidated input")
 		})
+	}
+}
+
+func TestShellStartupAndFallback(t *testing.T) {
+	stream, empty := shellStartup(strings.NewReader("startup\r\n" + shellReadyMarker + "\r\n$ "))
+	if empty || stream == nil {
+		t.Fatal("terminal startup marker not recognized")
+	}
+	output, err := io.ReadAll(stream)
+	if err != nil || string(output) != "startup\r\n$ " {
+		t.Fatalf("unexpected startup output %q, %v", output, err)
+	}
+	for _, sample := range []struct {
+		input string
+		empty bool
+	}{{"", true}, {"output before an exit", false}, {strings.Repeat("x", terminalChunk+1), false}} {
+		stream, empty := shellStartup(strings.NewReader(sample.input))
+		if stream != nil || empty != sample.empty {
+			t.Fatal("unexpected startup state", empty)
+		}
+	}
+	notFound := `exec: "/bin/bash": stat /bin/bash: no such file or directory`
+	for _, sample := range []struct {
+		reason, message, candidate string
+		fallback                   bool
+	}{
+		{"InternalError", notFound, "/bin/bash", true},
+		{"InternalError", notFound, "/bin/sh", false},
+		{"InternalError", `exec: "/bin/bash": permission denied`, "/bin/bash", false},
+		{"NonZeroExitCode", "command terminated with exit code 127", "/bin/bash", false},
+		{"Forbidden", notFound, "/bin/bash", false},
+	} {
+		exit := shellExit{Status: "Failure", Reason: sample.reason, Message: sample.message}
+		if exit.missing(sample.candidate) != sample.fallback {
+			t.Fatal("incorrect fallback", sample)
+		}
+	}
+}
+
+func TestAutoBashWithNoninteractiveStartup(t *testing.T) {
+	const bash = "/bin/bash"
+	if _, err := os.Stat(bash); os.IsNotExist(err) {
+		t.Skip("local Bash unavailable")
+	}
+	home := t.TempDir()
+	startup := filepath.Join(home, "bash-env")
+	if err := os.WriteFile(startup, []byte("exit 0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".bashrc"), []byte("printf '%s\\n' 'interactive startup ran'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	args := podShellArgs(bash, true)
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd.Env = []string{"HOME=" + home, "BASH_ENV=" + startup, "PATH=/usr/bin:/bin", "TERM=dumb"}
+	cmd.Stdin = strings.NewReader("exit\n")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), shellReadyMarker) || !strings.Contains(string(out), "interactive startup ran") {
+		t.Fatalf("Bash did not reach the probe and normal interactive startup: %v, %q", err, out)
 	}
 }
 

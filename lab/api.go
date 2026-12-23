@@ -181,6 +181,9 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 		send(d)
 		return
 	}
+	if l.customResources(id, path, watch, send, status) {
+		return
+	}
 	if l.catalog(id, path, watch, send, status) {
 		return
 	}

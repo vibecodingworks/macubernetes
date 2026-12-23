@@ -25,7 +25,9 @@ struct Pod: Codable, Identifiable, Equatable, Sendable {
     var uid: String, name: String, namespace: String, node: String, ip: String, ready: String,
         phase: String
     var restarts: Int, created: Int64, containers: [String]?, images: [String]?
+    var shellContainers: [String]?
     var id: String { uid }
+    var terminalContainers: [String] { shellContainers ?? [] }
     var running: Bool { ["Running", "Succeeded", "Completed"].contains(phase) }
     var age: String {
         let t = max(0, Int(Date().timeIntervalSince1970) - Int(created))
@@ -142,6 +144,8 @@ struct Session: Identifiable {
             if oldValue == "online", state != "online" {
                 // A Go retry can replace the API client without replacing the subscription.
                 connectionEpoch = UUID()
+                podUsage = PodUsageCache()
+                clearCustomResourceViews()
                 for i in documents.indices where documents[i].loaded != nil {
                     documents[i].fromEarlierConnection = true
                 }
@@ -157,13 +161,24 @@ struct Session: Identifiable {
     private var deniedDocuments: [String: [String: UUID]] = [:]
     var snapshot: PodSnapshot = .empty
     var pods: [Pod] { snapshot.rows }
+    var podUsage = PodUsageCache()
+    var visiblePodUsage: [String: PodUsage] {
+        guard isOnline, let checked = podUsage.checked, checked.duration(to: .now) <= .seconds(45)
+        else { return [:] }
+        return podUsage.values
+    }
     var selected: String?
-    var space = "" { didSet { if space != oldValue { refilter() } } }
+    private(set) var podNamespaces: Set<String> = []
+    var podNamespaceOptions: [String] {
+        Set(snapshot.namespaces).union(directory[.groups]?.items.map(\.name) ?? [])
+            .union(podNamespaces).sorted()
+    }
     var node = "" { didSet { if node != oldValue { refilter() } } }
     var search = "" { didSet { if search != oldValue { refilter() } } }
     private(set) var filtered: [Pod] = []
     var route: Route = .pods { didSet { selectedTab = nil } }
     var catalog: [Route: CatalogListing] = [:]
+    var customResources: CustomResourceListing?
     var tooManyTabs = false
     var documents: [ResourceDocument] = []
     var selectedTab: UUID?
@@ -197,7 +212,14 @@ struct Session: Identifiable {
         }
     }
     mutating func refilter() {
-        filtered = snapshot.filter(namespace: space, node: node, query: search)
+        let namespaces = profile.namespace.isEmpty ? podNamespaces : [profile.namespace]
+        filtered = snapshot.filter(namespaces: namespaces, node: node, query: search)
+    }
+    mutating func setPodNamespaces(_ namespaces: Set<String>) {
+        let next = profile.namespace.isEmpty ? namespaces.subtracting([""]) : []
+        guard next != podNamespaces else { return }
+        podNamespaces = next
+        refilter()
     }
     func documentAccessEpoch(resource: String, namespace: String) -> UUID? {
         deniedDocuments[resource]?[namespace]
@@ -233,15 +255,17 @@ struct Session: Identifiable {
         accessEpoch = UUID()
         deniedDocuments = [:]
         snapshot = .empty
+        podUsage = PodUsageCache()
         filtered = []
         updated = nil
         selected = nil
-        space = ""
+        podNamespaces = []
         node = ""
         search = ""
         changes = []
         directory = [:]
         catalog = [:]
+        customResources = nil
         podLogDock = nil
         documents = []
         selectedTab = nil

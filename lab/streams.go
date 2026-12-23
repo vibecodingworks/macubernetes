@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,14 +54,22 @@ func (l *lab) syntheticStreams(id string, w http.ResponseWriter, r *http.Request
 	isExec := parts[6] == "exec"
 	protocol := "portforward.k8s.io"
 	terminal := false
+	auto, missing := false, false
 	if isExec {
 		q := r.URL.Query()
 		cmd := q.Get("command")
-		terminal = cmd == "/bin/sh" || cmd == "/bin/bash"
-		if len(q["command"]) != 1 || (!terminal && cmd != "kh-smoke") || terminal && (q.Get("tty") != "true" || q.Get("stdin") != "true" || q.Get("stdout") != "true") {
+		args := q["command"]
+		terminal = cmd == "/bin/sh" || cmd == "/bin/bash" || cmd == "/bin/ash"
+		wrapper := []string{cmd}
+		if cmd == "/bin/bash" {
+			wrapper = append(wrapper, "-p")
+		}
+		auto = terminal && slices.Equal(args, append(wrapper, "-c", `printf '%s\n' MACUBERNETES_SHELL_READY; exec "$0" -i`, cmd))
+		if (!auto && len(args) != 1) || (!terminal && cmd != "kh-smoke") || terminal && (q.Get("tty") != "true" || q.Get("stdin") != "true" || q.Get("stdout") != "true") {
 			status(http.StatusBadRequest, "UnsupportedLabCommand")
 			return
 		}
+		missing = auto && q.Get("container") == "proxy" && cmd != "/bin/ash"
 		protocol = "v4.channel.k8s.io"
 	}
 	streams := make(chan incoming, 16)
@@ -91,7 +100,7 @@ func (l *lab) syntheticStreams(id string, w http.ResponseWriter, r *http.Request
 	defer conn.Close()
 	conn.SetIdleTimeout(2 * time.Minute)
 	if isExec {
-		runLabExec(conn, streams, terminal)
+		runLabExec(conn, streams, terminal, auto, missing, r.URL.Query().Get("command"))
 	} else {
 		runLabForward(conn, streams)
 	}
@@ -112,7 +121,7 @@ func receiveStream(conn httpstream.Connection, streams <-chan incoming) httpstre
 	}
 }
 
-func runLabExec(conn httpstream.Connection, streams <-chan incoming, terminal bool) {
+func runLabExec(conn httpstream.Connection, streams <-chan incoming, terminal, auto, missing bool, executable string) {
 	count := 2
 	if terminal {
 		count = 4
@@ -133,18 +142,29 @@ func runLabExec(conn httpstream.Connection, streams <-chan incoming, terminal bo
 	if out == nil || errs == nil {
 		return
 	}
-	if terminal {
+	if terminal && !missing {
 		in, resize := received["stdin"], received["resize"]
 		if in == nil || resize == nil {
 			return
 		}
 		go io.Copy(io.Discard, resize)
+		if auto {
+			if executable == "/bin/bash" {
+				io.WriteString(out, "Lab shell startup\r\n")
+			}
+			io.WriteString(out, "MACUBERNETES_SHELL_READY\r\n")
+		}
 		simulatedShell(in, out)
-	} else {
+	} else if !terminal {
 		io.WriteString(out, "fixture stdout\n")
 	}
 	out.Close()
-	io.WriteString(errs, successStatus)
+	if missing {
+		fmt.Fprintf(errs, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"InternalError","message":%q,"code":500}`,
+			fmt.Sprintf("exec: %q: stat %s: no such file or directory", executable, executable))
+	} else {
+		io.WriteString(errs, successStatus)
+	}
 	errs.Close()
 	select {
 	case <-conn.CloseChan():

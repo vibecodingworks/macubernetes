@@ -198,7 +198,9 @@ func (c isolatedAPI) run(assets, engine, id string) {
 	c.launch(filepath.Join(assets, "kube-apiserver"), "--bind-address=127.0.0.1", "--advertise-address=127.0.0.1", "--secure-port="+strings.TrimPrefix(address, "127.0.0.1:"), "--etcd-servers="+clientURL, "--token-auth-file="+auth, "--authorization-mode=RBAC", "--anonymous-auth=false", "--service-cluster-ip-range=10.241.0.0/24", "--tls-cert-file="+certFile, "--tls-private-key-file="+keyFile, "--service-account-key-file="+keyFile, "--service-account-signing-key-file="+keyFile, "--service-account-issuer=https://isolated.invalid", "--disable-admission-plugins=ServiceAccount", "--profiling=false")
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(ca)
-	httpClient := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}, Timeout: 2 * time.Second}
+	// The API server delays initial creates on newly established CRDs by up to
+	// two seconds while other API servers have a chance to observe the definition.
+	httpClient := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}, Timeout: 5 * time.Second}
 	defer httpClient.CloseIdleConnections()
 	request := func(method, path, body string) (int, string) {
 		req, _ := http.NewRequestWithContext(t.Context(), method, "https://"+address+path, strings.NewReader(body))
@@ -325,6 +327,7 @@ users:
 	checkResources()
 	checkRealCatalog(t, rpc, profile, id, request)
 	checkRealPlatform(t, rpc, profile, id, request)
+	checkRealCustomResources(t, rpc, profile, id, request)
 	checkRealSecrets(t, rpc, profile, id, request)
 	checkRealOpaque(t, rpc, profile, request)
 	checkApplyRace(t, request)
@@ -367,4 +370,7 @@ users:
 		t.Log("verified SSH loss, disconnected mutation, fresh LIST, resumed WATCH")
 	}
 	checkRealYAML(t, rpc, profile, request)
+	t.Run("edit-masked-deployment", func(t *testing.T) {
+		checkRealMaskedDeployment(t, rpc, profile, request)
+	})
 }

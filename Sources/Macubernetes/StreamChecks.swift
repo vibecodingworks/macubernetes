@@ -20,12 +20,12 @@ extension AppDelegate {
             throw Failure("stream permissions " + label)
         }
         func denied(_ mode: String, _ kind: StreamKind) async throws {
-            guard let stream = w.openStream(alpha, pod, kind) else { throw Failure("stream permission window") }
-            defer { stream.window?.close() }
             w.selection = "direct"
             try w.simulateForCheck(mode)
             try await Task.sleep(for: .milliseconds(180))
-            stream.start()
+            guard let stream = w.openStream(alpha, pod, kind) else { throw Failure("stream permission window") }
+            defer { stream.window?.close() }
+            if kind == .forward { stream.start() }
             try await wait(mode) { stream.phase == .ended }
             guard stream.port == 0, stream.testTail.isEmpty, w.selection == "direct",
                 w.sessions[1].connectionEpoch == beta, w.sessions[1].isOnline
@@ -76,33 +76,41 @@ extension AppDelegate {
 
     func checkStreams() async throws -> (PodStream, PodStream, PodStream) {
         let w = workspace
-        func open(_ i: Int, kind: StreamKind) throws -> PodStream {
+        func open(_ i: Int, kind: StreamKind, container: String? = nil) throws -> PodStream {
             let session = w.sessions[i]
             guard qaMode, session.profile.demo,
                 let pod = session.pods.first(where: { $0.name.hasPrefix("api-gateway-") }),
-                let stream = w.openStream(session, pod, kind)
+                let stream = w.openStream(session, pod, kind, container: container)
             else { throw Failure("stream sample") }
             return stream
         }
         let tty = try open(0, kind: .terminal)
+        let proxy = try open(0, kind: .terminal, container: "proxy")
+        defer { proxy.window?.close() }
         let alpha = try open(0, kind: .forward)
         let beta = try open(1, kind: .forward)
-        if tty.pod.containers?.contains("proxy") == true { tty.container = "proxy" }
         alpha.remote = "65536"
         guard !alpha.valid else { throw Failure("port range") }
         alpha.remote = "8080"
-        tty.start()
         alpha.start()
         beta.start()
         for _ in 0..<180 {
-            if tty.testTail.contains("Macubernetes Lab") && alpha.phase == .running && beta.phase == .running {
+            if tty.testTail.contains("Macubernetes Lab") && proxy.testTail.contains("Macubernetes Lab")
+                && alpha.phase == .running && beta.phase == .running
+            {
                 break
             }
             if [tty, alpha, beta].contains(where: { $0.phase == .ended }) { break }
             try await Task.sleep(for: .milliseconds(70))
         }
-        guard tty.phase == .running, alpha.phase == .running, beta.phase == .running, alpha.port != beta.port else {
-            throw Failure("stream failed \(tty.message) / \(alpha.message) / \(beta.message)")
+        guard tty.phase == .running, tty.container == "api-gateway", tty.shell == "/bin/bash",
+            tty.testTail.contains("Lab shell startup"),
+            proxy.phase == .running, proxy.shell == "/bin/ash",
+            !tty.testTail.contains("MACUBERNETES_SHELL_READY"),
+            !proxy.testTail.contains("MACUBERNETES_SHELL_READY"),
+            alpha.phase == .running, beta.phase == .running, alpha.port != beta.port
+        else {
+            throw Failure("stream failed \(tty.message) / \(proxy.message) / \(alpha.message) / \(beta.message)")
         }
         tty.send(source: tty.terminal, data: Array("hello\r".utf8)[...])
         try await checkForward(alpha)
@@ -116,7 +124,10 @@ extension AppDelegate {
         }
         try await Task.sleep(for: .milliseconds(240))
         try snapshot("terminal", tty.window?.contentView, terminalBackground: tty.terminal.nativeBackgroundColor)
+        try snapshot(
+            "pod-shell-ash", proxy.window?.contentView, terminalBackground: proxy.terminal.nativeBackgroundColor)
         try snapshot("forward", alpha.window?.contentView)
+        print("PASS one-click default Bash and selected proxy with Bash/sh to ash fallback")
         print("PASS SSH interactive terminal, dual independent loopback forwards and HTTP GET")
         return (tty, alpha, beta)
     }

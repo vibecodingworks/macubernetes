@@ -71,8 +71,6 @@ func checkWorkloadWrites(t *testing.T, c engineClient, p obj) {
 			case "scale":
 				marker = "replicas: 6"
 				change["replicas"] = 6
-			case "restart":
-				marker = "kubectl.kubernetes.io/restartedAt"
 			}
 			confirm := c.preview(t, change)
 			still := c.change(t, "editDocument", base, "loaded", "")
@@ -90,6 +88,9 @@ func checkWorkloadWrites(t *testing.T, c engineClient, p obj) {
 				after := c.change(t, "editDocument", base, "loaded", "")
 				if after.ResourceVersion == still.ResourceVersion || !strings.Contains(after.Before, marker) {
 					t.Fatal("change missing after commit", resource, action)
+				}
+				if action == "restart" {
+					c.change(t, "checkMutation", confirm, "verified", "")
 				}
 			}
 		}

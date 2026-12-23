@@ -13,37 +13,26 @@ struct StreamPanel: View {
         if stream.kind == .terminal {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    if stream.phase == .initial {
-                        Picker("容器", selection: $stream.container) {
-                            ForEach(stream.pod.containers ?? [], id: \.self) { Text($0).tag($0) }
-                        }.frame(maxWidth: 260)
-                        Picker("Shell", selection: $stream.shell) {
-                            Text("/bin/sh").tag("/bin/sh")
-                            Text("/bin/bash").tag("/bin/bash")
-                        }.frame(width: 170)
-                        Spacer()
-                    } else {
-                        Text(stream.container).fontWeight(.medium).lineLimit(1)
+                    Text(stream.container).fontWeight(.medium).lineLimit(1)
+                    if !stream.shell.isEmpty {
                         Text(stream.shell).foregroundStyle(.secondary)
-                        Spacer()
-                        status
                     }
+                    Spacer()
+                    if stream.pod.terminalContainers.count > 1 {
+                        Menu("其他容器") {
+                            ForEach(stream.pod.terminalContainers.filter { $0 != stream.container }, id: \.self) {
+                                name in
+                                Button(name) { stream.openContainer(name) }
+                            }
+                        }.fixedSize()
+                    }
+                    status
                     action
                 }.frame(height: 48).padding(.horizontal, 14)
                 Divider()
-                if stream.phase == .initial {
-                    VStack(spacing: 12) {
-                        Image(systemName: "terminal").font(.system(size: 32)).foregroundStyle(.secondary)
-                        Text(stream.pod.name).font(.headline).textSelection(.enabled)
-                        Text(stream.profile.name + "  /  " + stream.pod.namespace).foregroundStyle(.secondary)
-                        Text(stream.profile.demo ? "实验终端仅模拟少量命令。输入 help 查看。" : "输入会在此容器中执行。窗口关闭或连接中断时终端会停止。")
-                            .foregroundStyle(.secondary)
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.surface)
-                } else {
-                    ShellSurface(stream: stream).disabled(stream.phase != .running)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(10).background(Color(red: 0.095, green: 0.105, blue: 0.12))
-                }
+                ShellSurface(stream: stream).disabled(stream.phase != .running)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(10).background(Color(red: 0.095, green: 0.105, blue: 0.12))
             }
         } else {
             VStack(alignment: .leading, spacing: 14) {
@@ -91,8 +80,10 @@ struct StreamPanel: View {
     @ViewBuilder private var action: some View {
         switch stream.phase {
         case .initial:
-            Button(stream.kind == .terminal ? "连接" : "开始转发") { stream.start() }
-                .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(!stream.valid)
+            if stream.kind == .forward {
+                Button("开始转发") { stream.start() }
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(!stream.valid)
+            }
         case .starting, .running:
             Button("停止") { stream.finish("已停止") }
         case .ended:

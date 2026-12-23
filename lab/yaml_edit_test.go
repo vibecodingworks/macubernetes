@@ -218,12 +218,18 @@ func TestEngineYAMLApply(t *testing.T) {
 			}
 			edited := c.yamlSave(t, query, source, tc.from, tc.to)
 			if tc.resource == "configmaps" {
+				payload := c.yamlPreview(t, yamlRequest(t, query, edited, "region: local", "region: staging"))
+				c.yamlCall(t, "commitMutation", payload, "committed", "")
+				c.yamlCall(t, "checkMutation", payload, "verified", "")
 				now := l.currentSample(id, r, r.apps[0])
-				if !reflect.DeepEqual(now["data"], item["data"]) || !reflect.DeepEqual(now["binaryData"], item["binaryData"]) ||
+				wantData := maps.Clone(item["data"].(obj))
+				wantData["region"] = "staging"
+				if !reflect.DeepEqual(now["data"], wantData) || !reflect.DeepEqual(now["binaryData"], item["binaryData"]) ||
 					!reflect.DeepEqual(now["metadata"].(obj)["annotations"], meta["annotations"]) {
 					t.Fatal("ConfigMap lost protected fields")
 				}
-				remove := c.yamlPreview(t, yamlRequest(t, query, edited, tc.to, tc.from))
+				latest := c.yamlCall(t, "editDocument", query, "loaded", "")
+				remove := c.yamlPreview(t, yamlRequest(t, query, latest, tc.to, tc.from))
 				c.yamlCall(t, "commitMutation", remove, "committed", "")
 				if len(l.currentSample(id, r, r.apps[0])["metadata"].(obj)["labels"].(obj)) != 0 {
 					t.Fatal("merge patch did not remove label")

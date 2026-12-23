@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/streaming/pkg/httpstream"
 )
 
 type streamRequest struct {
@@ -37,6 +38,7 @@ type streamEvent struct {
 	Stage      string `json:"stage"`
 	Error      string `json:"error"`
 	Text       string `json:"text"`
+	Shell      string `json:"shell,omitempty"`
 	LocalPort  int    `json:"localPort"`
 }
 
@@ -234,13 +236,10 @@ func (s *server) runPodStream(parent context.Context, q streamRequest, terminal 
 	}
 	query.Namespace = namespace
 	if terminal {
-		if q.Shell == "" {
-			q.Shell = "/bin/sh"
-		}
 		if q.Columns == 0 && q.Rows == 0 {
 			q.Columns, q.Rows = 80, 24
 		}
-		if (q.Shell != "/bin/sh" && q.Shell != "/bin/bash") || !validSize(q.Columns, q.Rows) || len(validation.IsDNS1123Label(q.Container)) != 0 {
+		if (q.Shell != "" && !slices.Contains(podShells, q.Shell)) || !validSize(q.Columns, q.Rows) || len(validation.IsDNS1123Label(q.Container)) != 0 {
 			return blocked("config", "请选择有效的容器、Shell 和终端尺寸。")
 		}
 	} else if q.RemotePort < 1 || q.RemotePort > 65535 || q.LocalPort < 0 || q.LocalPort > 65535 {
@@ -291,44 +290,86 @@ func (p *podStream) checkPod(path, container string) *problem {
 	if json.Unmarshal(data, &pod) != nil || pod.Metadata.DeletionTimestamp != nil || pod.Status.Phase != "Running" {
 		return blocked("stale", "Pod 未运行或正在终止。")
 	}
-	if p.terminal && !slices.Contains(pod.row().Containers, container) {
-		return blocked("config", "此 Pod 没有所选容器。")
+	if p.terminal && !slices.Contains(pod.row().ShellContainers, container) {
+		return blocked("stale", "所选容器未运行，请选择正在运行的容器。")
 	}
 	return nil
 }
 
 func (p *podStream) run(q streamRequest, path string, timer *time.Timer, send func(streamEvent) bool) *problem {
-	// Kubernetes exposes no UID precondition on these name-based subresources.
-	// Verify both sides of the upgrade before opening channels or a listener.
-	if bad := p.checkPod(path, q.Container); bad != nil {
-		return bad
-	}
-	subresource, protocol := "portforward", "portforward.k8s.io"
-	endpoint := path + "/portforward"
-	if p.terminal {
-		subresource, protocol = "exec", "v4.channel.k8s.io"
-		values := url.Values{"command": {q.Shell}, "container": {q.Container}, "stdin": {"true"}, "stdout": {"true"}, "tty": {"true"}}
-		endpoint = path + "/exec?" + values.Encode()
-	}
-	conn, bad := p.upgrade(endpoint, subresource, protocol)
-	if bad != nil {
-		return bad
-	}
-	defer conn.Close()
-	if bad = p.checkPod(path, q.Container); bad != nil {
-		return bad
-	}
-	ready := func(port int) bool {
+	ready := func(port int, shell string) bool {
 		if !timer.Stop() || p.ctx.Err() != nil || p.live.lifetime.Err() != nil {
 			return false
 		}
 		p.ready.Store(true)
-		return send(streamEvent{State: "ready", LocalPort: port})
+		return send(streamEvent{State: "ready", LocalPort: port, Shell: shell})
 	}
 	if p.terminal {
-		return p.shell(conn, ready, send)
+		return p.runShell(q, path, func(shell string) bool { return ready(0, shell) }, send)
 	}
-	return p.forward(conn, q.LocalPort, q.RemotePort, ready)
+	conn, bad := p.checkedUpgrade(path, q.Container, path+"/portforward", "portforward", "portforward.k8s.io")
+	if bad != nil {
+		return bad
+	}
+	defer conn.Close()
+	return p.forward(conn, q.LocalPort, q.RemotePort, func(port int) bool { return ready(port, "") })
+}
+
+func (p *podStream) checkedUpgrade(path, container, endpoint, subresource, protocol string) (httpstream.Connection, *problem) {
+	// Kubernetes exposes no UID precondition on these name-based subresources.
+	// Verify both sides of the upgrade before opening channels or a listener.
+	if bad := p.checkPod(path, container); bad != nil {
+		return nil, bad
+	}
+	conn, bad := p.upgrade(endpoint, subresource, protocol)
+	if bad != nil {
+		return nil, bad
+	}
+	if bad = p.checkPod(path, container); bad != nil {
+		conn.Close()
+		return nil, bad
+	}
+	return conn, nil
+}
+
+var podShells = []string{"/bin/bash", "/bin/sh", "/bin/ash", "/bin/dash", "/usr/bin/bash", "/usr/bin/sh", "/busybox/sh"}
+
+const shellReadyMarker = "MACUBERNETES_SHELL_READY"
+
+func podShellArgs(candidate string, auto bool) []string {
+	args := []string{candidate}
+	if !auto {
+		return args
+	}
+	if candidate == "/bin/bash" || candidate == "/usr/bin/bash" {
+		// Bash loads BASH_ENV before a noninteractive -c, even when the real
+		// interactive shell would not load it. Keep the probe independent of
+		// those scripts. The exec below starts the interactive shell normally.
+		args = append(args, "-p")
+	}
+	// Confirm that the fixed executable started before accepting input.
+	return append(args, "-c", `printf '%s\n' `+shellReadyMarker+`; exec "$0" -i`, candidate)
+}
+
+func (p *podStream) runShell(q streamRequest, path string, ready func(string) bool, send func(streamEvent) bool) *problem {
+	auto := q.Shell == ""
+	candidates := []string{q.Shell}
+	if auto {
+		candidates = podShells
+	}
+	for _, candidate := range candidates {
+		values := url.Values{"command": podShellArgs(candidate, auto), "container": {q.Container}, "stdin": {"true"}, "stdout": {"true"}, "tty": {"true"}}
+		conn, bad := p.checkedUpgrade(path, q.Container, path+"/exec?"+values.Encode(), "exec", "v4.channel.k8s.io")
+		if bad != nil {
+			return bad
+		}
+		missing, bad := p.shell(conn, candidate, auto, func() bool { return ready(candidate) }, send)
+		conn.Close()
+		if !missing {
+			return bad
+		}
+	}
+	return blocked("terminal", "此容器没有可用的 Bash、sh、ash 或 dash。可在其他容器中打开终端。")
 }
 
 // Select the HTTP/1.1 transport before the TLS handshake. Normal LIST/WATCH

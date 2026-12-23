@@ -117,7 +117,7 @@ func patchedContainers(prior []obj, raw any) ([]obj, bool) {
 // is intentionally not a replacement for Kubernetes admission or controllers.
 func editSample(r catalogKind, current, patch obj) (obj, bool) {
 	meta, _ := patch["metadata"].(obj)
-	if !keysWithin(patch, "metadata", "spec") || !keysWithin(meta, "uid", "resourceVersion", "labels") {
+	if !keysWithin(meta, "uid", "resourceVersion", "labels") {
 		return nil, false
 	}
 	if raw, found := meta["labels"]; found && raw != nil {
@@ -137,12 +137,36 @@ func editSample(r catalogKind, current, patch obj) (obj, bool) {
 			}
 		}
 	}
+	if r.kind == "ConfigMap" {
+		if !keysWithin(patch, "metadata", "data") {
+			return nil, false
+		}
+		if raw, found := patch["data"]; found {
+			change, ok := raw.(obj)
+			if !ok || current["immutable"] == true {
+				return nil, false
+			}
+			binary, _ := current["binaryData"].(obj)
+			for key, value := range change {
+				if len(validation.IsConfigMapKey(key)) != 0 || key == "lab-token" || hasField(binary, key) {
+					return nil, false
+				}
+				if _, ok := value.(string); value != nil && !ok {
+					return nil, false
+				}
+			}
+		}
+		return mergeFields(current, patch), true
+	}
+	if !keysWithin(patch, "metadata", "spec") {
+		return nil, false
+	}
 	next := mergeFields(current, patch)
 	if !hasField(patch, "spec") {
 		return next, true
 	}
 	changes, ok := patch["spec"].(obj)
-	if !ok || r.kind == "ConfigMap" {
+	if !ok {
 		return nil, false
 	}
 	old := current["spec"].(obj)

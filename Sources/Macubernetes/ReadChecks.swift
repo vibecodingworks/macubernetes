@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 
 extension AppDelegate {
     private func checkPodReadRevocation() async throws {
@@ -105,6 +106,147 @@ extension AppDelegate {
         }
         return nil
     }
+
+    func checkPodNamespaceSelection() async throws {
+        let w = workspace
+        guard qaMode, w.selection == "tunnel", let initial = w.current,
+            w.sessions.count == 2, w.sessions.allSatisfy({ $0.profile.demo && $0.isOnline }),
+            initial.podNamespaceOptions.count >= 3, initial.podNamespaces.isEmpty,
+            let view = window.contentView
+        else { throw Failure("missing Lab namespace fixtures") }
+
+        let alpha = Set(initial.podNamespaceOptions.prefix(2))
+        let beta = Set(w.sessions[1].snapshot.namespaces.suffix(1))
+        guard !beta.isEmpty else { throw Failure("missing Beta namespace fixture") }
+        defer {
+            w.sessions[0].setPodNamespaces([])
+            w.sessions[0].node = ""
+            w.sessions[0].search = ""
+            w.sessions[1].setPodNamespaces([])
+            w.selection = "tunnel"
+        }
+
+        func verify(_ namespaces: Set<String>) async throws {
+            for _ in 0..<40 {
+                view.layoutSubtreeIfNeeded()
+                if let current = w.current, let table = findPodTable(view),
+                    current.podNamespaces == namespaces,
+                    current.filtered
+                        == current.pods.filter({ namespaces.isEmpty || namespaces.contains($0.namespace) }),
+                    table.numberOfRows == current.filtered.count,
+                    !current.filtered.isEmpty,
+                    let cell = table.view(atColumn: 1, row: 0, makeIfNecessary: true) as? NSTableCellView,
+                    cell.textField?.stringValue == current.filtered.first?.namespace
+                {
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw Failure("Pod namespace filter or native table did not update")
+        }
+
+        let ax = AXIsProcessTrusted()
+        let ownApp = AXUIElementCreateApplication(getpid())
+        func attribute(_ name: String, of element: AXUIElement) -> CFTypeRef? {
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+        }
+        func find(_ id: String, from element: AXUIElement, depth: Int = 0) -> AXUIElement? {
+            guard depth < 24, attribute(kAXRoleAttribute, of: element) as? String != kAXTableRole
+            else { return nil }
+            if attribute(kAXIdentifierAttribute, of: element) as? String == id { return element }
+            let children = attribute(kAXChildrenAttribute, of: element) as? [AXUIElement] ?? []
+            return children.lazy.compactMap { find(id, from: $0, depth: depth + 1) }.first
+        }
+        func press(_ id: String) async throws {
+            for _ in 0..<40 {
+                view.layoutSubtreeIfNeeded()
+                if let element = find(id, from: ownApp),
+                    AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
+                {
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw Failure("Pod namespace control did not respond: " + id)
+        }
+
+        let windows = Set(NSApp.windows.map(\.windowNumber))
+        if ax {
+            try await press("pods.namespaces")
+            for namespace in alpha.sorted() { try await press("pods.namespaces." + namespace) }
+        } else {
+            w.sessions[0].setPodNamespaces(alpha)
+        }
+        try await verify(alpha)
+        if ax {
+            if let popup = NSApp.windows.first(where: { $0.isVisible && !windows.contains($0.windowNumber) })?
+                .contentView
+            {
+                try snapshot(
+                    "pod-namespace-picker", popup,
+                    terminalBackground: NSColor(srgbRed: 0.97, green: 0.97, blue: 0.97, alpha: 1))
+            }
+            try await press("pods.namespaces.done")
+        }
+        try snapshot("pod-namespace-selection")
+        w.selection = "direct"
+        try await verify([])
+        if ax {
+            try await press("pods.namespaces")
+            try await press("pods.namespaces.sandbox")
+            guard w.current?.podNamespaces == ["sandbox"], w.current?.filtered.isEmpty == true
+            else { throw Failure("empty namespace was missing from the Pod picker") }
+            try await press("pods.namespaces.sandbox")
+            for namespace in beta.sorted() { try await press("pods.namespaces." + namespace) }
+            try await press("pods.namespaces.done")
+        } else {
+            w.sessions[1].setPodNamespaces(beta)
+        }
+        try await verify(beta)
+        w.selection = "tunnel"
+        try await verify(alpha)
+        guard w.sessions[1].podNamespaces == beta,
+            w.sessions[0].connectionEpoch == initial.connectionEpoch,
+            let matching = w.sessions[0].filtered.first
+        else { throw Failure("the Pod filter affected another profile or the connection") }
+        w.sessions[0].node = matching.node
+        w.sessions[0].search = matching.name.uppercased()
+        guard w.sessions[0].filtered.contains(where: { $0.uid == matching.uid }),
+            w.sessions[0].filtered.allSatisfy({
+                alpha.contains($0.namespace) && $0.node == matching.node
+            })
+        else { throw Failure("namespace filter failed to compose with node and search") }
+        w.sessions[0].node = ""
+        w.sessions[0].search = ""
+
+        var offline = w.sessions[0]
+        offline.state = "retrying"
+        guard offline.stale, offline.podNamespaces == alpha,
+            offline.filtered == w.sessions[0].filtered
+        else { throw Failure("offline namespace selection lost its snapshot") }
+        offline.clearSensitiveSnapshots()
+        guard offline.podNamespaces.isEmpty, offline.podNamespaceOptions.isEmpty, offline.filtered.isEmpty
+        else { throw Failure("namespace selection retained protected connection data") }
+
+        var fixed = w.sessions[0]
+        fixed.profile.namespace = matching.namespace
+        fixed.setPodNamespaces(["not-authorized"])
+        guard fixed.podNamespaces.isEmpty,
+            !fixed.filtered.isEmpty, fixed.filtered.allSatisfy({ $0.namespace == matching.namespace })
+        else { throw Failure("a fixed namespace profile accepted a different filter scope") }
+        if ax {
+            try await press("pods.namespaces")
+            try await press("pods.namespaces.all")
+            try await press("pods.namespaces.done")
+            print("PASS Pod namespace picker via native accessibility actions")
+        } else {
+            w.sessions[0].setPodNamespaces([])
+        }
+        try await verify([])
+        print("PASS Pod namespace union, native rows, separate instance choices, fixed scope, and clear to all")
+    }
+
     func checkGrid() async throws {
         let w = workspace
         guard let table = findPodTable(window.contentView!), let initial = w.current?.selected else {
@@ -168,7 +310,8 @@ extension AppDelegate {
         sample.uid += "-replacement"
         let after = PodSnapshot([sample], previous: before)
         guard after.changes.count == 2, after.index[initial] == nil,
-            after.filter(namespace: sample.namespace, node: sample.node, query: sample.name.uppercased()).count == 1
+            after.filter(namespaces: [sample.namespace], node: sample.node, query: sample.name.uppercased()).count
+                == 1
         else { throw Failure("replacement or search") }
         print("PASS Pod table selection, sort order, switch and same-name replacement")
     }
