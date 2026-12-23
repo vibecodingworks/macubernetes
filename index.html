@@ -19,13 +19,13 @@
   <meta property="og:description" content="Macubernetes 是一款用 SwiftUI 和 AppKit 打造的原生 macOS Kubernetes 图形客户端。界面精美，响应迅速，操作丝滑。用快捷键切换集群，同屏查看 Pod YAML 和实时日志，支持 SSH 跳板机与离线快照。">
   <meta property="og:locale" content="zh_CN">
   <meta property="og:locale:alternate" content="en_US">
-  <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/share-zh.png?v=native1">
-  <meta property="og:image:alt" content="Macubernetes 深浅两种外观下的 Pod YAML 和容器日志">
+  <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-15/share-zh.png">
+  <meta property="og:image:alt" content="Macubernetes 0.4.1 的原生 Mac 界面，展示 Pod 列表与 YAML 和日志工作区">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/share-zh.png?v=native1">
-  <meta name="twitter:image:alt" content="Macubernetes 深浅两种外观下的 Pod YAML 和容器日志">
+  <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-15/share-zh.png">
+  <meta name="twitter:image:alt" content="Macubernetes 0.4.1 的原生 Mac 界面，展示 Pod 列表与 YAML 和日志工作区">
   <link rel="icon" type="image/png" href="assets/Macubernetes-Apple-Helm.png">
   <link rel="apple-touch-icon" href="assets/Macubernetes-Apple-Helm.png">
   <link rel="stylesheet" href="style.css?v=native1">
@@ -43,10 +43,11 @@
       "description": "Macubernetes 是一款用 SwiftUI 和 AppKit 打造的原生 macOS Kubernetes 图形客户端。界面精美，响应迅速，操作丝滑。用快捷键切换集群，同屏查看 Pod YAML 和实时日志，支持 SSH 跳板机与离线快照。",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS 15+",
+      "softwareVersion": "0.4.1",
       "downloadUrl": "https://github.com/vibecodingworks/macubernetes/releases/latest",
       "releaseNotes": "https://github.com/vibecodingworks/macubernetes/releases/latest",
       "image": "https://vibecodingworks.github.io/macubernetes/assets/Macubernetes-Apple-Helm.png",
-      "screenshot": "https://vibecodingworks.github.io/macubernetes/assets/pod-workspace.png"
+      "screenshot": "https://vibecodingworks.github.io/macubernetes/assets/build-15/pod-workspace.png"
     },
     {
       "@type": "FAQPage",
@@ -190,7 +191,7 @@
         <a href="#features">核心功能</a>
         <a href="#lab">断线演练</a>
         <a href="#faq">常见问题</a>
-        <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.zh-CN.md" hreflang="zh-CN" target="_blank" rel="noopener noreferrer">使用文档</a>
+        <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/README.zh-CN.md#安装与试用" hreflang="zh-CN" target="_blank" rel="noopener noreferrer">使用文档</a>
       </nav>
       <div class="nav-tools">
         <a id="language" href="en/" lang="en" hreflang="en" aria-label="Switch to English" title="English"><svg class="icon" aria-hidden="true"><use href="#globe"></use></svg><span>EN</span></a>
@@ -215,27 +216,27 @@
         <div class="sky" aria-hidden="true"></div>
         <div class="screens">
           <button type="button" class="app-window enlarge" data-view="workspace">
-            <img src="assets/pod-workspace.png?v=rc5" width="1310" height="764" alt="Lab Alpha 的 api-gateway Pod，上方查看 YAML，下方跟随容器实时日志" fetchpriority="high">
+            <img src="assets/build-15/pod-workspace.png" width="1310" height="764" alt="Lab Alpha 的 api-gateway Pod，上方查看 YAML，下方跟随容器实时日志" fetchpriority="high">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="online" hidden="hidden">
-            <img src="assets/online.png?v=rc5" width="1310" height="764" alt="Lab Alpha 的 Pod 列表，右侧显示 api-gateway 的状态和容器镜像" loading="lazy">
+            <img src="assets/build-15/online.png" width="1310" height="764" alt="Lab Alpha 的 Pod 列表，右侧显示 api-gateway 的状态和容器镜像" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="nodes" hidden="hidden">
-            <img src="assets/nodes.png?v=rc5" width="1310" height="764" alt="节点列表包含节点角色、版本、状态和 Pod 数量" loading="lazy">
+            <img src="assets/build-15/nodes.png" width="1310" height="764" alt="节点列表包含节点角色、版本、状态和 Pod 数量" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="folder" hidden="hidden">
-            <img src="assets/folder.png?v=rc5" width="1310" height="764" alt="Development 文件夹中的 Lab Alpha 和 Lab Beta" loading="lazy">
+            <img src="assets/build-15/folder.png" width="1310" height="764" alt="Development 文件夹中的 Lab Alpha 和 Lab Beta" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="console" hidden="hidden">
-            <img src="assets/console.png?v=rc5" width="1310" height="764" alt="Pod 列表下方的连接诊断面板，显示 SSH、TLS、API 和 WATCH 状态" loading="lazy">
+            <img src="assets/build-15/console.png" width="1310" height="764" alt="Pod 列表下方的连接诊断面板，显示 SSH、TLS、API 和 WATCH 状态" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="dark" hidden="hidden">
-            <img src="assets/pod-workspace-dark.png?v=rc5" width="1310" height="764" alt="深色外观下的 Pod YAML 和实时日志" loading="lazy">
+            <img src="assets/build-15/pod-workspace-dark.png" width="1310" height="764" alt="深色外观下的 Pod YAML 和实时日志" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
         </div>
@@ -281,11 +282,11 @@
           </div>
         </div>
         <aside id="performance">
-          <div class="timing"><strong>48 <span>ms</span></strong><span>P95 · 切换与布局</span></div>
+          <div class="timing"><strong>47 <span>ms</span></strong><span>P95 · 切换与布局</span></div>
           <div>
-            <p>RC5 测试用了两个模拟集群，每个有 10,000 个 Pod。切到已缓存的直连集群，30 次切换与布局的耗时 P95 为 48 毫秒。该测试未测量 API 拉取或按键到屏幕首帧的延迟。</p>
-            <a href="https://vibecodingworks.github.io/macubernetes/notes/native-pod-workspace/" hreflang="zh-CN">开发手记 · 切回一万个 Pod 的列表，要多久？ →</a><span aria-hidden="true">　</span>
-            <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md#断线与恢复" hreflang="zh-CN">查看 RC5 实测记录 →</a>
+            <p>Macubernetes 0.4.1 正式版在 Apple Silicon 上运行两个模拟集群，每个有 10,000 个 Pod。切回已缓存的直连集群，30 次切换与布局耗时 P95 为 47 毫秒。首次拉取数据、按键到首帧的延迟均不在计时范围内。</p>
+            <a href="https://vibecodingworks.github.io/macubernetes/notes/native-pod-workspace/" hreflang="zh-CN">0.4.1 实测 · 切回一万个 Pod 的列表，要多久？ →</a><span aria-hidden="true">　</span>
+            <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/docs/ACCEPTANCE-M3.md#发行安装包" hreflang="zh-CN">查看 0.4.1 实测记录 →</a>
           </div>
         </aside>
       </section>
@@ -302,11 +303,11 @@
           </div>
           <div class="network-window">
             <button type="button" class="app-window enlarge" data-network-view="offline">
-              <img src="assets/offline.png?v=rc5" width="1310" height="764" alt="Lab Alpha 的离线快照与自动重试提示，Lab Beta 仍在线" loading="lazy">
+              <img src="assets/build-15/offline.png" width="1310" height="764" alt="Lab Alpha 的离线快照与自动重试提示，Lab Beta 仍在线" loading="lazy">
               <i class="lights" aria-hidden="true"></i>
             </button>
             <button type="button" class="app-window enlarge" data-network-view="online" hidden="hidden">
-              <img src="assets/online.png?v=rc5" width="1310" height="764" alt="Lab Alpha 和 Lab Beta 均已连接" loading="lazy">
+              <img src="assets/build-15/online.png" width="1310" height="764" alt="Lab Alpha 和 Lab Beta 均已连接" loading="lazy">
               <i class="lights" aria-hidden="true"></i>
             </button>
           </div>
@@ -318,7 +319,7 @@
             <p>每个集群都可以直连，或通过系统 OpenSSH 经跳板机接入。走隧道时，TLS 仍会校验原始 API 服务器的身份。</p>
           </div>
           <button type="button" class="enlarge setting-shot">
-            <img loading="lazy" src="assets/settings.png?v=rc5" width="608" height="756" alt="SSH 隧道设置，包含跳板机、SSH 用户、端口与远端目标">
+            <img loading="lazy" src="assets/build-15/settings.png" width="608" height="756" alt="SSH 隧道设置，包含跳板机、SSH 用户、端口与远端目标">
           </button>
         </article>
         <article class="feature config" id="kubeconfig">
@@ -332,27 +333,27 @@
             </div>
           </div>
           <button type="button" class="enlarge setting-shot" data-import-view="paste" hidden="hidden">
-            <img loading="lazy" src="assets/add.png?v=rc5" width="608" height="618" alt="添加集群时可以粘贴 kubeconfig 或从本机导入">
+            <img loading="lazy" src="assets/build-15/add.png" width="608" height="618" alt="添加集群时可以粘贴 kubeconfig 或从本机导入">
           </button>
           <button type="button" class="enlarge setting-shot" data-import-view="loaded">
-            <img loading="lazy" src="assets/add-imported.png?v=rc5" width="608" height="635" alt="从导入的两个 Context 中选择 tunnel-lab，检查 API 地址、身份和命名空间">
+            <img loading="lazy" src="assets/build-15/add-imported.png" width="608" height="635" alt="从导入的两个 Context 中选择 tunnel-lab，检查 API 地址、身份和命名空间">
           </button>
         </article>
         <article class="feature edit" id="yaml">
           <div class="feature-copy">
             <svg class="icon" aria-hidden="true"><use href="#cube"></use></svg>
             <h2>保存前先看 YAML 差异</h2>
-            <p>按 ⇧⌘E 编辑支持的字段。按 ⌘S 请求服务端预演，核对差异并输入完整的「命名空间/名称」后，再确认保存。</p>
+            <p>按 ⇧⌘E 在当前标签页编辑支持的字段。按 ⌘S 请求服务端预演，核对差异并输入完整的「命名空间/名称」后，再确认保存。</p>
             <div class="switcher edit-controls" role="group" aria-label="编辑与保存" hidden="hidden">
               <button type="button" data-edit="editor" aria-pressed="false">编辑 YAML</button>
               <button type="button" data-edit="diff" aria-pressed="true">预览差异</button>
             </div>
           </div>
           <button type="button" class="enlarge detail-shot" data-edit-view="editor" hidden="hidden">
-            <img loading="lazy" src="assets/pod-edit.png?v=rc5" width="840" height="620" alt="在编辑器中修改 api-gateway Pod 的标签">
+            <img loading="lazy" src="assets/build-15/pod-edit.png" width="1310" height="764" alt="在编辑器中修改 api-gateway Pod 的标签">
           </button>
           <button type="button" class="enlarge detail-shot" data-edit-view="diff">
-            <img loading="lazy" src="assets/pod-save.png?v=rc5" width="840" height="620" alt="确认变更前查看 team 标签从 platform 变为 console">
+            <img loading="lazy" src="assets/build-15/pod-save.png" width="1310" height="764" alt="确认变更前查看 team 标签从 platform 变为 console">
           </button>
         </article>
         <article class="feature shell" id="cluster-terminal">
@@ -362,7 +363,7 @@
             <p>按 ⌘T 打开本机 zsh。临时 kubeconfig 复用当前实例的直连或 SSH 隧道。需自行安装 kubectl。</p>
           </div>
           <button type="button" class="enlarge detail-shot">
-            <img loading="lazy" src="assets/context-terminal.png?v=rc5-terminal" width="865" height="522" alt="Lab Alpha 本机终端通过 SSH 隧道查询 tunnel-lab 和 default 下的 Pod">
+            <img loading="lazy" src="assets/build-15/context-terminal.png" width="865" height="522" alt="Lab Alpha 本机终端通过 SSH 隧道查询 tunnel-lab 和 default 下的 Pod">
           </button>
           <p class="shell-note">命令使用本机用户和当前集群身份的权限。终端里的写操作不会经过图形界面确认。</p>
         </article>
@@ -377,9 +378,9 @@
             </div>
           </div>
           <div class="preferences-window">
-            <button type="button" class="enlarge" data-pref-view="general" hidden="hidden"><img src="assets/settings-general.png?v=rc5" width="536" height="269" loading="lazy" alt="通用设置中的外观与本机实验集群开关"></button>
-            <button type="button" class="enlarge" data-pref-view="editor"><img src="assets/settings-editor.png?v=rc5" width="536" height="364" loading="lazy" alt="YAML 编辑器的字号、缩进和自动换行设置"></button>
-            <button type="button" class="enlarge" data-pref-view="console" hidden="hidden"><img src="assets/settings-console.png?v=rc5" width="536" height="376" loading="lazy" alt="日志控制台的外观、字号、颜色、时间和自动换行"></button>
+            <button type="button" class="enlarge" data-pref-view="general" hidden="hidden"><img src="assets/build-15/settings-general.png" width="536" height="269" loading="lazy" alt="通用设置中的外观与本机实验集群开关"></button>
+            <button type="button" class="enlarge" data-pref-view="editor"><img src="assets/build-15/settings-editor.png" width="536" height="364" loading="lazy" alt="YAML 编辑器的字号、缩进和自动换行设置"></button>
+            <button type="button" class="enlarge" data-pref-view="console" hidden="hidden"><img src="assets/build-15/settings-console.png" width="536" height="376" loading="lazy" alt="日志控制台的外观、字号、颜色、时间和自动换行"></button>
           </div>
         </article>
       </div>
@@ -402,8 +403,8 @@
         </li>
       </ol>
       <aside>
-        <p>在 RC5 的模拟测试中，两个集群各有 10,000 个 Pod。Lab Alpha 的 API 停止响应 60 秒期间，Lab Beta 的订阅、终端和端口转发仍然可用。</p>
-        <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md#断线与恢复" hreflang="zh-CN">查看 RC5 测试条件与结果 →</a>
+        <p>0.4.1 正式版的 Apple Silicon 安装包验收时，两个模拟集群各有 10,000 个 Pod。Alpha 的 API 停止响应后，应用在 7.204 秒后标记快照过期。Beta 的订阅、终端和端口转发仍然可用。</p>
+        <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/docs/ACCEPTANCE-M3.md#发行安装包" hreflang="zh-CN">查看 0.4.1 测试条件与结果 →</a>
       </aside>
     </section>
     <section id="faq" class="questions">
@@ -456,7 +457,7 @@
         <a class="button secondary" data-download-arch="x86_64" href="https://github.com/vibecodingworks/macubernetes/releases/latest"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Intel · DMG</a>
       </div>
       <p class="note"><span id="download-prerelease" hidden="hidden">预发行版 · </span><span>0.4.1（构建 15） · 需要 macOS 15 或更高版本。</span></p>
-      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/latest">发行说明</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.1/SHA256SUMS">0.4.1 SHA-256 校验值</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0/docs/ACCEPTANCE-M3.md" hreflang="zh-CN">0.4.0 验收记录</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.zh-CN.md#从源码构建" hreflang="zh-CN">从源码构建</a></p>
+      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/latest">发行说明</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.1/SHA256SUMS">0.4.1 SHA-256 校验值</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/docs/ACCEPTANCE-M3.md" hreflang="zh-CN">0.4.1 验收记录</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/README.zh-CN.md#从源码构建" hreflang="zh-CN">从源码构建</a></p>
     </section>
   </main>
   <footer>

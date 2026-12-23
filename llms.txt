@@ -8,15 +8,15 @@ The GUI can modify resources subject to Kubernetes permissions. Read subscriptio
 
 - [English website](https://vibecodingworks.github.io/macubernetes/en/): Screenshots, supported Macs and downloads.
 - [中文官网](https://vibecodingworks.github.io/macubernetes/): 原生 macOS 界面、深浅色截图、多集群快捷切换和断线演练。
-- [GitHub releases](https://github.com/vibecodingworks/macubernetes/releases): Check the pre-release label, signing status, architecture and version before installing.
-- [English guide](https://raw.githubusercontent.com/vibecodingworks/macubernetes/main/README.md): Requirements, importing kubeconfigs, editing limits and source builds.
-- [中文指南](https://raw.githubusercontent.com/vibecodingworks/macubernetes/main/README.zh-CN.md): 安装试用、配置保存、资源编辑范围与源码构建。
+- [GitHub releases](https://github.com/vibecodingworks/macubernetes/releases): Check the release notes, signing status and architecture before installing.
+- [English guide](https://raw.githubusercontent.com/vibecodingworks/macubernetes/v0.4.1/README.md): Requirements, importing kubeconfigs, editing limits and source builds.
+- [中文指南](https://raw.githubusercontent.com/vibecodingworks/macubernetes/v0.4.1/README.zh-CN.md): 安装试用、配置保存、资源编辑范围与源码构建。
 
 ## Native Mac experience
 
-- [切回一万个 Pod 的列表，要多久？](https://vibecodingworks.github.io/macubernetes/notes/native-pod-workspace/): SwiftUI 和 AppKit 原生客户端的 Pod 表格复用、日志选区测试和 RC5 计时方法。
+- [切回一万个 Pod 的列表，要多久？](https://vibecodingworks.github.io/macubernetes/notes/native-pod-workspace/): Macubernetes 0.4.1（Build 15）正式版的 Apple Silicon 安装包实测、Swift 计时代码和原生界面截图。
 - [SwiftUI and AppKit workspace](https://vibecodingworks.github.io/macubernetes/en/#native): Keyboard shortcuts, Pod list navigation and stable text selection in live logs.
-- [RC5 切换与布局实测](https://vibecodingworks.github.io/macubernetes/#performance): 两个各有 10,000 个 Pod 的模拟集群，30 次缓存切换与布局耗时 P95 为 48 毫秒。该指标不代表屏幕帧率或 API 延迟。
+- [0.4.1 切换与布局实测](https://vibecodingworks.github.io/macubernetes/#performance): Apple Silicon 上两个模拟集群各有 10,000 个 Pod。30 次切回已缓存的直连集群并布局，耗时 P95 为 47 毫秒。未测首次拉取或按键到首帧的延迟。
 
 ## Common tasks
 
@@ -28,5 +28,6 @@ The GUI can modify resources subject to Kubernetes permissions. Read subscriptio
 
 ## Release evidence
 
-- [RC5 acceptance report and SHA-256 checksums (Chinese)](https://raw.githubusercontent.com/vibecodingworks/macubernetes/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md): Separate results for read-only access to a real cluster, isolated control-plane writes and simulated outages.
-- [RC5 操作指南](https://raw.githubusercontent.com/vibecodingworks/macubernetes/v0.4.0-rc.5/docs/M3.md): 集群连接、日志、终端、变更确认与实验步骤。
+- [0.4.1 acceptance report and SHA-256 checksums (Chinese)](https://raw.githubusercontent.com/vibecodingworks/macubernetes/v0.4.1/docs/ACCEPTANCE-M3.md): Build 15 documents the Apple Silicon DMG test with simulated clusters, separate read-only checks on a real cluster and package checks for Intel.
+- [0.4.1 操作指南](https://raw.githubusercontent.com/vibecodingworks/macubernetes/v0.4.1/docs/M3.md): 集群连接、日志、终端、变更确认与实验步骤。
+- [Macubernetes 0.4.1](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.1): Apple Silicon and Intel disk images for macOS 15+ and SHA-256 checksums.

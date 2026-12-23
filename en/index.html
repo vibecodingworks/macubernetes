@@ -19,13 +19,13 @@
   <meta property="og:description" content="A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Switch clusters by keyboard, inspect Pod YAML alongside live logs and connect through SSH.">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="zh_CN">
-  <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/share-en.png?v=native1">
-  <meta property="og:image:alt" content="Macubernetes showing Pod YAML and container logs in light and dark modes">
+  <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-15/share-en.png">
+  <meta property="og:image:alt" content="Macubernetes 0.4.1 showing its native Pod list, YAML editor and log console on Mac">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/share-en.png?v=native1">
-  <meta name="twitter:image:alt" content="Macubernetes showing Pod YAML and container logs in light and dark modes">
+  <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-15/share-en.png">
+  <meta name="twitter:image:alt" content="Macubernetes 0.4.1 showing its native Pod list, YAML editor and log console on Mac">
   <link rel="icon" type="image/png" href="../assets/Macubernetes-Apple-Helm.png">
   <link rel="apple-touch-icon" href="../assets/Macubernetes-Apple-Helm.png">
   <link rel="stylesheet" href="../style.css?v=native1">
@@ -43,10 +43,11 @@
       "description": "A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Switch clusters by keyboard, inspect Pod YAML alongside live logs and connect through SSH.",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS 15+",
+      "softwareVersion": "0.4.1",
       "downloadUrl": "https://github.com/vibecodingworks/macubernetes/releases/latest",
       "releaseNotes": "https://github.com/vibecodingworks/macubernetes/releases/latest",
       "image": "https://vibecodingworks.github.io/macubernetes/assets/Macubernetes-Apple-Helm.png",
-      "screenshot": "https://vibecodingworks.github.io/macubernetes/assets/pod-workspace.png"
+      "screenshot": "https://vibecodingworks.github.io/macubernetes/assets/build-15/pod-workspace.png"
     },
     {
       "@type": "FAQPage",
@@ -190,7 +191,7 @@
         <a href="#features">Features</a>
         <a href="#lab">Lab</a>
         <a href="#faq">FAQ</a>
-        <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.md" hreflang="en" target="_blank" rel="noopener noreferrer">Guide</a>
+        <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/README.md#install-and-try-the-app" hreflang="en" target="_blank" rel="noopener noreferrer">Guide</a>
       </nav>
       <div class="nav-tools">
         <a id="language" href="../" lang="zh-CN" hreflang="zh-CN" aria-label="切换到中文" title="切换到中文"><svg class="icon" aria-hidden="true"><use href="#globe"></use></svg><span>中文</span></a>
@@ -215,27 +216,27 @@
         <div class="sky" aria-hidden="true"></div>
         <div class="screens">
           <button type="button" class="app-window enlarge" data-view="workspace">
-            <img src="../assets/pod-workspace.png?v=rc5" width="1310" height="764" alt="Lab Alpha’s api-gateway Pod with YAML above its live container logs" fetchpriority="high">
+            <img src="../assets/build-15/pod-workspace.png" width="1310" height="764" alt="Lab Alpha’s api-gateway Pod with YAML above its live container logs" fetchpriority="high">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="online" hidden="hidden">
-            <img src="../assets/online.png?v=rc5" width="1310" height="764" alt="Lab Alpha Pod list with the status and image of api-gateway in the inspector" loading="lazy">
+            <img src="../assets/build-15/online.png" width="1310" height="764" alt="Lab Alpha Pod list with the status and image of api-gateway in the inspector" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="nodes" hidden="hidden">
-            <img src="../assets/nodes.png?v=rc5" width="1310" height="764" alt="Node list showing roles, versions, status and Pod counts" loading="lazy">
+            <img src="../assets/build-15/nodes.png" width="1310" height="764" alt="Node list showing roles, versions, status and Pod counts" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="folder" hidden="hidden">
-            <img src="../assets/folder.png?v=rc5" width="1310" height="764" alt="Lab Alpha and Lab Beta grouped under Development" loading="lazy">
+            <img src="../assets/build-15/folder.png" width="1310" height="764" alt="Lab Alpha and Lab Beta grouped under Development" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="console" hidden="hidden">
-            <img src="../assets/console.png?v=rc5" width="1310" height="764" alt="Connection diagnostics below the Pod list showing SSH, TLS, API and WATCH" loading="lazy">
+            <img src="../assets/build-15/console.png" width="1310" height="764" alt="Connection diagnostics below the Pod list showing SSH, TLS, API and WATCH" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="dark" hidden="hidden">
-            <img src="../assets/pod-workspace-dark.png?v=rc5" width="1310" height="764" alt="Pod YAML and live logs in dark mode" loading="lazy">
+            <img src="../assets/build-15/pod-workspace-dark.png" width="1310" height="764" alt="Pod YAML and live logs in dark mode" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
         </div>
@@ -281,11 +282,11 @@
           </div>
         </div>
         <aside id="performance">
-          <div class="timing"><strong>48 <span>ms</span></strong><span>P95 · Switch and layout</span></div>
+          <div class="timing"><strong>47 <span>ms</span></strong><span>P95 · Switch and layout</span></div>
           <div>
-            <p>In the RC5 lab, each of two simulated clusters held 10,000 Pods. Across 30 switches to the cached direct cluster, the 95th percentile for switching and layout was 48 ms. The test did not measure API latency or time from keypress to first frame.</p>
+            <p>Macubernetes 0.4.1 on Apple Silicon ran two simulated clusters with 10,000 Pods each. Across 30 switches back to the cached direct cluster, the 95th percentile for switching and layout was 47 ms. This excludes the initial API fetch and time from keypress to first frame.</p>
             <a href="https://vibecodingworks.github.io/macubernetes/notes/native-pod-workspace/" hreflang="zh-CN">How fast is switching back to 10,000 Pods? (Chinese) →</a><span aria-hidden="true">　</span>
-            <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md#断线与恢复" hreflang="zh-CN">See the RC5 measurements (Chinese) →</a>
+            <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/docs/ACCEPTANCE-M3.md#发行安装包" hreflang="zh-CN">See the 0.4.1 measurements (Chinese) →</a>
           </div>
         </aside>
       </section>
@@ -302,11 +303,11 @@
           </div>
           <div class="network-window">
             <button type="button" class="app-window enlarge" data-network-view="offline">
-              <img src="../assets/offline.png?v=rc5" width="1310" height="764" alt="Lab Alpha’s snapshot and retry message while Lab Beta stays online" loading="lazy">
+              <img src="../assets/build-15/offline.png" width="1310" height="764" alt="Lab Alpha’s snapshot and retry message while Lab Beta stays online" loading="lazy">
               <i class="lights" aria-hidden="true"></i>
             </button>
             <button type="button" class="app-window enlarge" data-network-view="online" hidden="hidden">
-              <img src="../assets/online.png?v=rc5" width="1310" height="764" alt="Lab Alpha and Lab Beta both connected" loading="lazy">
+              <img src="../assets/build-15/online.png" width="1310" height="764" alt="Lab Alpha and Lab Beta both connected" loading="lazy">
               <i class="lights" aria-hidden="true"></i>
             </button>
           </div>
@@ -318,7 +319,7 @@
             <p>Connect directly or use a jump host via OpenSSH. TLS still verifies the original API server’s identity.</p>
           </div>
           <button type="button" class="enlarge setting-shot">
-            <img loading="lazy" src="../assets/settings.png?v=rc5" width="608" height="756" alt="SSH tunnel settings for the jump host, user, port and remote destination">
+            <img loading="lazy" src="../assets/build-15/settings.png" width="608" height="756" alt="SSH tunnel settings for the jump host, user, port and remote destination">
           </button>
         </article>
         <article class="feature config" id="kubeconfig">
@@ -332,27 +333,27 @@
             </div>
           </div>
           <button type="button" class="enlarge setting-shot" data-import-view="paste" hidden="hidden">
-            <img loading="lazy" src="../assets/add.png?v=rc5" width="608" height="618" alt="Paste a kubeconfig or import a local file in Add Cluster">
+            <img loading="lazy" src="../assets/build-15/add.png" width="608" height="618" alt="Paste a kubeconfig or import a local file in Add Cluster">
           </button>
           <button type="button" class="enlarge setting-shot" data-import-view="loaded">
-            <img loading="lazy" src="../assets/add-imported.png?v=rc5" width="608" height="635" alt="Select tunnel-lab from two imported contexts and review the server, user and namespace">
+            <img loading="lazy" src="../assets/build-15/add-imported.png" width="608" height="635" alt="Select tunnel-lab from two imported contexts and review the server, user and namespace">
           </button>
         </article>
         <article class="feature edit" id="yaml">
           <div class="feature-copy">
             <svg class="icon" aria-hidden="true"><use href="#cube"></use></svg>
             <h2>Review each YAML change</h2>
-            <p>Press ⇧⌘E to edit supported fields. ⌘S requests a server-side dry run. Review the diff, enter namespace/name, then confirm to save.</p>
+            <p>Press ⇧⌘E to edit supported fields in the current tab. ⌘S requests a server-side dry run. Review the diff, enter namespace/name, then confirm to save.</p>
             <div class="switcher edit-controls" role="group" aria-label="Edit and save" hidden="hidden">
               <button type="button" data-edit="editor" aria-pressed="false">Edit YAML</button>
               <button type="button" data-edit="diff" aria-pressed="true">Review diff</button>
             </div>
           </div>
           <button type="button" class="enlarge detail-shot" data-edit-view="editor" hidden="hidden">
-            <img loading="lazy" src="../assets/pod-edit.png?v=rc5" width="840" height="620" alt="Editing labels on the api-gateway Pod">
+            <img loading="lazy" src="../assets/build-15/pod-edit.png" width="1310" height="764" alt="Editing labels on the api-gateway Pod">
           </button>
           <button type="button" class="enlarge detail-shot" data-edit-view="diff">
-            <img loading="lazy" src="../assets/pod-save.png?v=rc5" width="840" height="620" alt="Reviewing the team label change from platform to console before saving">
+            <img loading="lazy" src="../assets/build-15/pod-save.png" width="1310" height="764" alt="Reviewing the team label change from platform to console before saving">
           </button>
         </article>
         <article class="feature shell" id="cluster-terminal">
@@ -362,7 +363,7 @@
             <p>Press ⌘T to open a local zsh session with a temporary kubeconfig. It reuses this cluster’s direct connection or SSH tunnel. Install kubectl separately.</p>
           </div>
           <button type="button" class="enlarge detail-shot">
-            <img loading="lazy" src="../assets/context-terminal.png?v=rc5-terminal" width="865" height="522" alt="Lab Alpha’s local terminal checks tunnel-lab and lists Pods in default over SSH">
+            <img loading="lazy" src="../assets/build-15/context-terminal.png" width="865" height="522" alt="Lab Alpha’s local terminal checks tunnel-lab and lists Pods in default over SSH">
           </button>
           <p class="shell-note">Commands use your local account and the current cluster identity. Writes bypass the app’s confirmation step.</p>
         </article>
@@ -377,9 +378,9 @@
             </div>
           </div>
           <div class="preferences-window">
-            <button type="button" class="enlarge" data-pref-view="general" hidden="hidden"><img src="../assets/settings-general.png?v=rc5" width="536" height="269" loading="lazy" alt="General settings for appearance and the local lab"></button>
-            <button type="button" class="enlarge" data-pref-view="editor"><img src="../assets/settings-editor.png?v=rc5" width="536" height="364" loading="lazy" alt="YAML font size, indentation and line wrapping"></button>
-            <button type="button" class="enlarge" data-pref-view="console" hidden="hidden"><img src="../assets/settings-console.png?v=rc5" width="536" height="376" loading="lazy" alt="Log appearance, font size, colors, timestamps and wrapping"></button>
+            <button type="button" class="enlarge" data-pref-view="general" hidden="hidden"><img src="../assets/build-15/settings-general.png" width="536" height="269" loading="lazy" alt="General settings for appearance and the local lab"></button>
+            <button type="button" class="enlarge" data-pref-view="editor"><img src="../assets/build-15/settings-editor.png" width="536" height="364" loading="lazy" alt="YAML font size, indentation and line wrapping"></button>
+            <button type="button" class="enlarge" data-pref-view="console" hidden="hidden"><img src="../assets/build-15/settings-console.png" width="536" height="376" loading="lazy" alt="Log appearance, font size, colors, timestamps and wrapping"></button>
           </div>
         </article>
       </div>
@@ -402,8 +403,8 @@
         </li>
       </ol>
       <aside>
-        <p>In the RC5 lab test, each simulated cluster had 10,000 Pods. Lab Alpha’s API stopped responding for 60 seconds. Lab Beta kept streaming updates, serving terminal sessions and forwarding ports.</p>
-        <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md#断线与恢复" hreflang="zh-CN">RC5 test conditions and results (Chinese) →</a>
+        <p>During the 0.4.1 Apple Silicon release test, each simulated cluster held 10,000 Pods. When Alpha’s API stopped responding, Macubernetes marked the snapshot stale after 7.204 seconds. Beta’s subscriptions, terminal and port forwarding stayed available.</p>
+        <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/docs/ACCEPTANCE-M3.md#发行安装包" hreflang="zh-CN">0.4.1 test conditions and results (Chinese) →</a>
       </aside>
     </section>
     <section id="faq" class="questions">
@@ -456,7 +457,7 @@
         <a class="button secondary" data-download-arch="x86_64" href="https://github.com/vibecodingworks/macubernetes/releases/latest"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Intel · DMG</a>
       </div>
       <p class="note"><span id="download-prerelease" hidden="hidden">Pre-release · </span><span>0.4.1 (build 15) · Requires macOS 15 or later.</span></p>
-      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/latest">Release notes</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.1/SHA256SUMS">0.4.1 SHA-256 checksums</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0/docs/ACCEPTANCE-M3.md" hreflang="zh-CN">0.4.0 test results (Chinese)</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.md#build-from-source" hreflang="en">Build from source</a></p>
+      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/latest">Release notes</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.1/SHA256SUMS">0.4.1 SHA-256 checksums</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/docs/ACCEPTANCE-M3.md" hreflang="zh-CN">0.4.1 test results (Chinese)</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/README.md#build-from-source" hreflang="en">Build from source</a></p>
     </section>
   </main>
   <footer>

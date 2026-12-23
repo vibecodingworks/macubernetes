@@ -36,16 +36,17 @@ details a { display: inline-block; margin-bottom: 1rem; }
 .chooser { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; }
 .chooser::after { content: ""; flex-basis: 100%; height: 24px; }
 .chooser input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.chooser label { padding: .64rem 1.5rem; border-radius: 28px; cursor: pointer; color: #314664; background: #eff3fb; margin-inline: 4px; }
+.chooser label { padding: .64rem clamp(.8rem, 3.4vw, 1.5rem); border-radius: 28px; cursor: pointer; color: #314664; background: #eff3fb; margin-inline: 4px; }
 .chooser input:checked + label { background: #152541; color: #fff; }
 .chooser input:focus-visible + label { outline: 3px solid var(--blue); outline-offset: 3px; }
 .chooser a { display: none; order: 1; }
-#light:checked ~ .light, #dark:checked ~ .dark { display: block; }
+#light:checked ~ .light, #dark:checked ~ .dark, #shell:checked ~ .shell { display: block; }
 .links { display: flex; gap: 1rem 1.6rem; flex-wrap: wrap; align-items: center; margin-top: 1.6rem; font-size: 1.03rem; }
 .links .button { line-height: 1.4; }
 .fine { color: var(--secondary); font-size: .95rem; }
 footer { margin-top: 4rem; border-top: 1px solid #dce5f1; }
 @media (max-width: 700px) {
+  .byline { font-size: .86rem; text-wrap: balance; }
   header { width: var(--column); text-align: left; }
   h1 { font-size: clamp(1.5rem, 7.6vw, 2.6rem); text-wrap: pretty; }
   figcaption { text-align: left; }
