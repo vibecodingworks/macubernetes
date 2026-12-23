@@ -1,4 +1,4 @@
-# Macubernetes
+# <img src="docs/macubernetes.png" width="56" height="56" align="absmiddle" alt=""> Macubernetes
 
 A native macOS Kubernetes client with per-cluster SSH tunnels, isolated kubeconfigs and offline snapshots.
 
@@ -13,7 +13,9 @@ Macubernetes 是一个原生 macOS Kubernetes 客户端。选择实例后，可�
 
 ## 不用集群也能试
 
-解压后打开包内的 Macubernetes 应用。此包面向 macOS 15 及以上的 Apple Silicon Mac，使用临时签名，未做 Developer ID 签名和 Apple 公证。macOS 可能会阻止下载的应用启动，也可以按下文从源码构建。
+在  菜单的「关于本机」中查看芯片。Apple Silicon 选择 `arm64.dmg`，Intel 选择 `x86_64.dmg`。打开磁盘映像，把 Macubernetes 拖到「应用程序」，然后推出磁盘映像。最低系统版本为 macOS 15。
+
+历史预览版 0.1.0 仅提供 Apple Silicon ZIP，解压后即可打开。当前本地构建使用临时签名，未做 Developer ID 签名和 Apple 公证。macOS 可能会阻止下载的应用启动，也可以按下文从源码构建。
 
 1. 首次打开会启动 **Lab Alpha** 和 **Lab Beta** 两个隔离的本机实例。前者通过系统 OpenSSH 连接本机测试跳板，后者直连独立服务。两者使用临时证书和模拟资源。
 2. 选择 **Lab Alpha**，打开右上方的烧杯，选 **API 无响应** 或 **SSH 断开**。等离线提示出现，尝试筛选、查看详情，再切换到 **Lab Beta**。正常时 `api-gateway` 的重启次数约每 5 秒变化一次。
@@ -91,3 +93,9 @@ KH_QA_PODS=10000 "$PWD/../Macubernetes-local.app/Contents/MacOS/Macubernetes" --
 ```
 
 自检使用临时 HOME、临时配置和内存密钥。更多测试步骤见[本机实验说明](lab/README.md)。发行包包含[第三方许可声明](THIRD_PARTY_NOTICES.txt)。
+
+## 构建安装包
+
+运行 `./packaging/release.py` 可在 `dist/` 生成 Apple Silicon 和 Intel 各一份 DMG，以及一份本机架构的应用。需要 Python 3.9 或更高版本。两份映像都会只读挂载，检查应用签名、三个可执行文件的架构和「应用程序」快捷方式。默认运行本机架构自检，在已安装 Rosetta 的 Apple Silicon Mac 上加 `--test-both` 即可同时验证 Intel 包。
+
+用 `--output` 指定专用交付目录。两份映像均通过验证后，脚本替换该目录中的旧版 Macubernetes 应用和安装包。若应用仍在运行，请正常退出后再打包。脚本只生成本地文件，不创建 GitHub Release。

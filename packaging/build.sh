@@ -4,8 +4,15 @@ cd "$(dirname "$0")/.."
 app="$(cd .. && pwd)/Macubernetes.app"
 if (( $# > 0 )); then app="$1"; shift; fi
 [[ "$app" = /*.app ]] || { echo "An absolute output .app path is required"; exit 1; }
-if [[ -e "$app" && ! -f "$app/Contents/Helpers/kube-engine" ]]; then echo "Refusing to replace an unrelated app"; exit 1; fi
-if [[ -e "$app" ]] && pgrep -f -x "$app/Contents/MacOS/Macubernetes" >/dev/null; then echo "Close the running app or specify another output path"; exit 1; fi
+check_output() {
+    if [[ -L "$app" || ( -e "$app" && ! -f "$app/Contents/Helpers/kube-engine" ) ]]; then
+        echo "Refusing to replace an unrelated app" >&2; exit 1
+    fi
+    if [[ -d "$app" ]] && /usr/sbin/lsof -t "$app/Contents/MacOS/Macubernetes" >/dev/null; then
+        echo "Close the running app or specify another output path" >&2; exit 1
+    fi
+}
+check_output
 stage=$(mktemp -d "$(dirname "$app")/.kh-build-XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 dest="$stage/Macubernetes.app"
@@ -31,8 +38,20 @@ mkdir -p "$scratch"
 scratch=$(cd "$scratch" && pwd -P)
 # With Command Line Tools, SwiftBuild can record the deployment target as
 # both versions. Pass the actual SDK to ld while keeping macOS 15 support.
-build_args=("$@" --sdk "$sdk" -c release
+arch=${MACUBERNETES_ARCH:-$(uname -m)}
+case "$arch" in
+    arm64) goarch=arm64 ;;
+    x86_64) goarch=amd64 ;;
+    *) echo "Unsupported macOS architecture: $arch" >&2; exit 1 ;;
+esac
+build_args=("$@" --arch "$arch" --sdk "$sdk" -c release
     -Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "$sdk_version")
+if [[ "$arch" == x86_64 ]]; then
+    # SwiftPM dependencies targeting pre-15 macOS may request Swift 5.6
+    # back-deployment libraries. CLT 27 ships those only for ARM, and the
+    # app's minimum OS already includes the corresponding runtime.
+    build_args+=(-Xswiftc -disable-autolinking-runtime-compatibility)
+fi
 for map in "$scratch=SwiftPM" "$(pwd -P)=Macubernetes"; do
     build_args+=(-Xcc "-ffile-prefix-map=$map" -Xcxx "-ffile-prefix-map=$map"
         -Xswiftc -file-prefix-map -Xswiftc "$map")
@@ -45,15 +64,22 @@ for res in "$bin/"*.bundle; do
     if [[ -d "$res" ]]; then cp -R "$res" "$dest/Contents/Resources/"; fi
 done
 export MACOSX_DEPLOYMENT_TARGET=15.0
-(cd engine && go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$dest/Contents/Helpers/kube-engine" .)
-(cd lab && go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$dest/Contents/Helpers/kube-lab" .)
+for module in engine lab; do
+    (cd "$module" && GOOS=darwin GOARCH="$goarch" CGO_ENABLED=1 CC="xcrun clang -arch $arch" \
+        go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$dest/Contents/Helpers/kube-$module" .)
+done
 cp THIRD_PARTY_NOTICES.txt "$dest/Contents/Resources/"
 swift packaging/icon.swift "$dest/Contents/Resources/Macubernetes.icns"
 for file in "$dest/Contents/Helpers/"*; do codesign --force --timestamp=none -s - "$file"; done
 codesign --force --timestamp=none -s - "$dest"
 codesign --verify --deep --strict --verbose=2 "$dest"
 # Validate the staged bundle before replacing an installed copy.
-if ! otool -l "$dest/Contents/MacOS/Macubernetes" | awk '
+for file in "$dest/Contents/MacOS/Macubernetes" "$dest/Contents/Helpers/"*; do
+    if [[ "$(lipo -archs "$file")" != "$arch" ]]; then
+        echo "Expected only $arch in $file" >&2; exit 1
+    fi
+done
+if ! otool -arch all -l "$dest/Contents/MacOS/Macubernetes" | awk '
     $1 == "minos" && $2 != 15 { invalid = 1 }
     $1 == "sdk" { seen = 1; if ($2 + 0 < 26) invalid = 1 }
     END { exit !seen || invalid }
