@@ -88,7 +88,7 @@ Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Node
 
 在 [YAML 快照](docs/screenshots/yaml.png)中按 ⇧⌘E，在原标签页直接编辑。编辑器重新读取完整对象，并在本机检查语法。服务端管理字段和受保护字段需保留原值。**⌘S 会请求服务端预演**。核对差异和目标，输入完整的 `命名空间/名称`，点「确认保存」才会提交。遇到版本冲突时请重新读取、核对并预览。若提交结果未知，先只读核对，避免重复操作。
 
-![Pod 保存前的差异预览，示例只更改 team 标签](docs/screenshots/pod-save.png)
+![在主窗口预览 Deployment 的变更并确认保存目标](docs/screenshots/m3-build-15/deployment-save.png)
 
 | 已有资源 | 可编辑内容 |
 | --- | --- |

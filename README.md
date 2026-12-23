@@ -86,7 +86,7 @@ Each cluster supports up to 12 document tabs. Tabs track resource UIDs, so reope
 
 Press ⇧⌘E in a [YAML snapshot](docs/screenshots/yaml.png) to edit it in the same tab. The editor reloads the full resource and checks syntax locally. Kubernetes-managed and protected fields must keep their original values. **⌘S requests a server-side dry run.** Review the diff and destination, type the full `namespace/name` and confirm the save. On a version conflict, reload, review and preview again. If the outcome is unclear, check the live resource before submitting another change.
 
-![Pod change preview showing only the team label changing from platform to console](docs/screenshots/pod-save.png)
+![Deployment change preview for a guarded edit in the main window](docs/screenshots/m3-build-15/deployment-save.png)
 
 | Existing resource | Editable fields |
 | --- | --- |

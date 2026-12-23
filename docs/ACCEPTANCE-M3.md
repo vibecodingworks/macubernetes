@@ -1,4 +1,34 @@
-# Macubernetes 0.4.0 · M3 本地验收记录
+# Macubernetes · M3 验收记录
+
+## 0.4.1 · 构建 15
+
+本轮构建源码 `d7ab213`。截图来自 Apple Silicon 应用运行本机 Lab 的实际界面。
+
+| 项目 | 验收结果 |
+| --- | --- |
+| 命名空间多选 | 用原生选择器在 [Deployment 列表](screenshots/m3-build-15/deployment-namespace-selection.png)选中两个命名空间，核对 14 类命名空间级资源表、Pods、命名空间级 CRD、固定范围、实例间隔离和部分权限拒绝。 |
+| 原位 YAML | [Deployment 原位编辑](screenshots/m3-build-15/deployment-edit.png)显示原始字段。比较结果仅显示允许的改动。通过 [服务端预演和保存确认](screenshots/m3-build-15/deployment-save.png)、UID 与版本校验、草稿关闭保护、失联回执和跨实例隔离。 |
+| 配置和 Secret | [ConfigMap 数据](screenshots/m3-build-15/configmap-data-edit.png)验证普通文本逐键增删改、多行读回以及 YAML 对照。验证 Secret 单键按需显示、15 秒清空、符合条件的 Opaque 键写入以及拒绝权限后的清理。 |
+| 主窗口 Shell | [Pod Shell](screenshots/m3-build-15/pod-shell-ash.png)从右键或终端按钮一次打开。验证 Bash、sh 与 ash 回退、交互和断线隔离。[节点 Shell](screenshots/m3-build-15/node-shell.png)验证活动标签、目标 UID、交互、关闭及准入拒绝，另验证节点 SSH 的主机密钥校验和关闭回收。 |
+| CRD | 从定义打开 [CRD 实例](screenshots/m3-build-15/crd-widget-instances.png)，验证命名空间级与集群级列表、完整只读 YAML、按连接固定和取消、固定范围及同名对象 UID。 |
+
+Go 引擎的竞态检查、Lab 协议回归，以及 Kubernetes 1.23.5 与 1.36.2 的本机隔离控制面回归通过。控制面同时验证直连和 SSH。节点 Shell 的引擎另在隔离 K3s 1.33.9 上验证宿主机命令交互、PTY、Restricted Pod Security 拒绝及调试 Pod 回收。
+
+在明确授权的真实集群，经 SSH 只读验证 Pod 订阅、YAML、最近 10 行日志、日志跟随、编辑器完整 YAML、Deployment 列表和 API 版本。核对了本机及远端配置保持原样。真实集群未做预演、写入、Pod 或节点 Shell、故障注入。
+
+### 发行安装包
+
+Apple Silicon 应用从只读挂载的 DMG 内完成完整原生自检，Lab Alpha 经 SSH、Lab Beta 直连，各有 10,000 个 Pod。API 无响应后，Alpha 在 7.204 秒标记快照过期，Beta 的订阅、终端和端口转发保持可用。缓存切换与布局测得 P95 为 47 毫秒，不含按键到首帧。未运行长耐久或定时测试。
+
+双架构 DMG 均完成磁盘映像校验、只读挂载、Applications 链接、签名和包内三个可执行文件架构检查。两个包均采用临时签名，未经过 Apple 公证。Intel 版未在 Intel 或 Rosetta 下运行。
+
+| 安装包 | SHA-256 |
+| --- | --- |
+| Macubernetes-0.4.1-macOS-arm64.dmg | `5bce30c606c92d3c196589ddd62d4f5267ed2afa4d162b93d4e5f84ffb8ca9ea` |
+| Macubernetes-0.4.1-macOS-x86_64.dmg | `1517d8ab8ca6ff3db3c9fe5364bd2cc1b0b2f86d0521de89f9a8d1ec6a7f6f30` |
+
+
+[发行说明与下载](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.1) · [SHA-256 校验值](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.1/SHA256SUMS)
 
 ## 构建 14 · 用户反馈验收
 
