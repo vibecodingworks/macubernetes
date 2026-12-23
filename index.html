@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN" id="top">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Macubernetes · 原生 macOS Kubernetes 客户端</title>
+  <meta name="description" content="在 Mac 上只读浏览 Kubernetes 集群，筛选 Pod、检查容器和镜像。支持独立 SSH 隧道、断线自动重连、离线快照与加密保存的 kubeconfig 副本。">
+  <meta name="theme-color" content="#f5faff">
+  <link rel="icon" type="image/png" href="assets/Macubernetes-Apple-Helm.png">
+  <link rel="apple-touch-icon" href="assets/Macubernetes-Apple-Helm.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="apple" viewBox="0 0 24 24">
+      <path fill="currentColor" stroke="none" d="M17.33 1.05c.13 1.23-.44 2.62-1.26 3.56-.86.99-2.24 1.74-3.53 1.64-.15-1.29.48-2.61 1.2-3.44.8-.95 2.29-1.68 3.59-1.76ZM21 16.96c-.36 1.08-.8 2.01-1.52 3.08-.97 1.44-1.98 2.92-3.59 2.95-1.53.03-2.02-.94-3.79-.94-1.76 0-2.31.91-3.76.97-1.54.06-2.72-1.57-3.69-3.01-2.02-2.98-3.56-8.45-1.48-11.68A5.69 5.69 0 0 1 7.99 5.6c1.51-.04 2.95 1.04 3.87 1.04.91 0 2.62-1.28 4.42-1.09 1.71.06 3.28.78 4.32 2.27-3.92 2.35-3.25 7.51.4 9.14Z"/>
+    </symbol>
+    <symbol id="github" viewBox="0 0 24 24">
+      <path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 .8a11.5 11.5 0 0 0-3.64 22.4c.58.1.79-.25.79-.56l-.02-2.14c-3.2.69-3.87-1.35-3.87-1.35-.52-1.32-1.28-1.68-1.28-1.68-1.05-.71.08-.7.08-.7 1.16.09 1.77 1.19 1.77 1.19 1.02 1.76 2.69 1.25 3.35.96.11-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.51-1.46.12-3.05 0 0 .97-.31 3.17 1.18a10.9 10.9 0 0 1 5.77 0c2.2-1.49 3.16-1.18 3.16-1.18.64 1.59.24 2.76.12 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.42.36.79 1.06.79 2.14l-.02 3.13c0 .31.22.67.8.56A11.5 11.5 0 0 0 12 .8Z"/>
+    </symbol>
+    <symbol id="globe" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19"/>
+    </symbol>
+    <symbol id="cube" viewBox="0 0 24 24">
+      <path d="m12 2 9 5v10l-9 5-9-5V7l9-5Zm0 20V12L3 7m9 5 9-5M7.5 4.5l9 5"/>
+    </symbol>
+    <symbol id="servers" viewBox="0 0 24 24">
+      <rect x="2" y="3.5" width="20" height="7" rx="2"/><rect x="2" y="13.5" width="20" height="7" rx="2"/><path d="M6 7h.2M6 17h.2M16 7h2m-2 10h2"/>
+    </symbol>
+    <symbol id="folder" viewBox="0 0 24 24">
+      <path d="M2 7V5a1.5 1.5 0 0 1 1.5-1.5h5L11 6h9A2 2 0 0 1 22 8v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7Zm0 2h20"/>
+    </symbol>
+    <symbol id="pulse" viewBox="0 0 24 24">
+      <path d="M1 12h5l3.6-9L14 21l3.3-12 1.8 3H23"/>
+    </symbol>
+    <symbol id="moon" viewBox="0 0 24 24">
+      <path d="M20.9 14.6A9.2 9.2 0 0 1 9.4 3.1a9.1 9.1 0 1 0 11.5 11.5Z"/>
+    </symbol>
+    <symbol id="zoom-icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6m-11-14v6m-3-3h6"/></symbol>
+    <symbol id="offline" viewBox="0 0 24 24">
+      <path d="M2 5a17 17 0 0 1 20 0M5 9a12 12 0 0 1 14 0M8.1 13a6.8 6.8 0 0 1 7.8 0M12 17.5h.01" stroke-width="1.8"/><path d="m2 2 19 19" stroke="var(--icon-gap, white)" stroke-width="4.4"/><path d="m2 2 19 19" stroke-width="1.8"/>
+    </symbol>
+    <symbol id="terminal" viewBox="0 0 24 24">
+      <rect x="2" y="3.5" width="20" height="17" rx="3.5"/><path d="m6.5 8 3.5 3.5L6.5 15m5.5 0h5"/>
+    </symbol>
+    <symbol id="lock" viewBox="0 0 24 24">
+      <path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/><rect x="4" y="10" width="16" height="12" rx="3"/>
+    </symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+    <symbol id="fit" viewBox="0 0 24 24"><path d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5"/><rect x="7" y="8" width="10" height="8" rx="1.5"/></symbol>
+  </svg>
+  <a class="skip" href="#main" data-en="Skip to content">跳至正文</a>
+  <header class="topbar">
+    <div class="nav-inner">
+      <a class="brand" href="#top"><img src="assets/Macubernetes-Apple-Helm.png" width="40" height="40" alt="">Macubernetes</a>
+      <nav id="links" aria-label="主导航" data-label="Main navigation">
+        <a href="#preview" data-en="Preview">界面预览</a>
+        <a href="#features" data-en="Features">核心功能</a>
+        <a href="#faq" data-en="FAQ">常见问题</a>
+        <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.1.0/README.md" target="_blank" rel="noopener noreferrer" data-en="Guide">使用文档</a>
+      </nav>
+      <div class="nav-tools">
+        <button type="button" id="language" aria-label="Switch to English" title="English" hidden><svg class="icon" aria-hidden="true"><use href="#globe"/></svg><span>EN</span></button>
+        <button type="button" id="menu" aria-controls="links" aria-expanded="false" aria-label="导航菜单" data-label="Navigation menu" hidden><span></span><span></span></button>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="intro" aria-labelledby="title">
+      <div class="hero">
+        <img class="app-icon" src="assets/Macubernetes-Apple-Helm.png" width="128" height="128" alt="" fetchpriority="high">
+        <h1 id="title">Macubernetes</h1>
+        <p class="tagline" data-en="A native, read-only Kubernetes client for macOS">专为 macOS 打造的 Kubernetes 只读客户端</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#apple"/></svg><span data-en="Download for Mac">下载 Mac 版</span></a>
+          <a class="button secondary" href="https://github.com/vibecodingworks/macubernetes" rel="noopener noreferrer" target="_blank"><svg class="icon" aria-hidden="true"><use href="#github"/></svg>GitHub</a>
+        </div>
+        <p class="compatibility"><span data-en="v0.1.0 Preview">v0.1.0 预览版</span><span>Apple Silicon</span><span>macOS 15+</span></p>
+      </div>
+      <figure class="gallery" id="preview" aria-label="应用界面预览" data-label="App screenshots">
+        <div class="sky" aria-hidden="true"></div>
+        <div class="screens">
+          <button type="button" class="app-window enlarge" data-view="online">
+            <img src="assets/online.png" width="1310" height="764" alt="Lab Alpha 的 Pod 列表，右侧显示 api-gateway 的状态和容器镜像" data-alt="Lab Alpha Pod list with the status and image of api-gateway in the inspector" fetchpriority="high">
+            <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"/></svg></span>
+          </button>
+          <button type="button" class="app-window enlarge" data-view="nodes" hidden>
+            <img src="assets/nodes.png" width="1310" height="764" alt="节点列表包含节点角色、版本、状态和 Pod 数量" data-alt="Node list showing roles, versions, status and Pod counts" loading="lazy">
+            <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"/></svg></span>
+          </button>
+          <button type="button" class="app-window enlarge" data-view="folder" hidden>
+            <img src="assets/folder.png" width="1310" height="764" alt="Development 文件夹中的 Lab Alpha 和 Lab Beta" data-alt="Lab Alpha and Lab Beta grouped under Development" loading="lazy">
+            <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"/></svg></span>
+          </button>
+          <button type="button" class="app-window enlarge" data-view="console" hidden>
+            <img src="assets/console.png" width="1310" height="764" alt="Pod 列表下方的连接诊断面板，显示 SSH、TLS、API 和 WATCH 状态" data-alt="Connection diagnostics below the Pod list showing SSH, TLS, API and WATCH" loading="lazy">
+            <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"/></svg></span>
+          </button>
+          <button type="button" class="app-window enlarge" data-view="dark" hidden>
+            <img src="assets/dark.png" width="1310" height="764" alt="深色外观的 Pod 列表与检查器" data-alt="Pod list and inspector in dark mode" loading="lazy">
+            <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"/></svg></span>
+          </button>
+        </div>
+        <figcaption>
+          <div class="segmented" role="group" aria-label="选择界面" data-label="Choose a screenshot" hidden>
+            <button type="button" data-shot="online" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#cube"/></svg><span data-en="Pods">Pod 详情</span></button>
+            <button type="button" data-shot="nodes" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#servers"/></svg><span data-en="Nodes">节点</span></button>
+            <button type="button" data-shot="folder" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#folder"/></svg><span data-en="Folders">实例分组</span></button>
+            <button type="button" data-shot="console" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#pulse"/></svg><span data-en="Diagnostics">连接诊断</span></button>
+            <button type="button" data-shot="dark" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#moon"/></svg><span data-en="Dark">深色外观</span></button>
+          </div>
+          <div class="captions" aria-live="polite" aria-atomic="true">
+            <p data-caption="online" data-en="Filter Pods and select a row to inspect its node, containers and images.">选中 Pod，在右侧检查器里查看节点、容器和镜像。</p>
+            <p data-caption="nodes" data-en="Check each node’s readiness, role and Pod count. Filter the list by name." hidden>查看节点的就绪状态、角色和 Pod 数量，按名称筛选目标节点。</p>
+            <p data-caption="folder" data-en="Group clusters by environment. Removing a folder returns its instances to the top level." hidden>按环境整理集群。移除文件夹后，里面的实例会回到根列表。</p>
+            <p data-caption="console" data-en="Press ⌘J to trace SSH, TLS and API connection stages in the diagnostics panel." hidden>按 ⌘J 展开诊断面板，逐步查看 SSH、TLS 和 API 的连接状态。</p>
+            <p data-caption="dark" data-en="The navigator, Pod table and inspector keep the same layout in dark mode." hidden>深色外观下，Pod 表格、导航器和检查器保持相同的布局。</p>
+          </div>
+        </figcaption>
+      </figure>
+    </section>
+    <section class="features" id="features" aria-label="核心功能" data-label="Features">
+      <div class="feature-grid">
+        <article class="feature connection">
+          <div class="feature-copy">
+            <svg class="icon" aria-hidden="true"><use href="#offline"/></svg>
+            <h2 data-en="Offline? Keep inspecting Pods.">断线后，仍能查看 Pod</h2>
+            <p data-en="Browse the last timestamped snapshot while Macubernetes retries in the background. Other clusters keep updating.">网络中断时，继续在带有时间标记的快照里筛选 Pod、查看详情。应用会在后台自动重连，其他集群照常更新。</p>
+            <div class="switcher" role="group" aria-label="对比连接状态截图" data-label="Compare connection screenshots" hidden>
+              <button type="button" data-network="online" aria-pressed="false" data-en="Connected">已连接</button>
+              <button type="button" data-network="offline" aria-pressed="true" data-en="Offline snapshot">离线快照</button>
+            </div>
+          </div>
+          <div class="network-window">
+            <button type="button" class="app-window enlarge" data-network-view="offline">
+              <img src="assets/offline.png" width="1310" height="764" alt="Lab Alpha 的离线快照与自动重试提示，Lab Beta 仍在线" data-alt="Lab Alpha’s snapshot and retry message while Lab Beta stays online" loading="lazy">
+              <i class="lights" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="app-window enlarge" data-network-view="online" hidden>
+              <img src="assets/online.png" width="1310" height="764" alt="Lab Alpha 和 Lab Beta 均已连接" data-alt="Lab Alpha and Lab Beta both connected" loading="lazy">
+              <i class="lights" aria-hidden="true"></i>
+            </button>
+          </div>
+        </article>
+        <article class="feature tunnel">
+          <div class="feature-copy">
+            <svg class="icon" aria-hidden="true"><use href="#terminal"/></svg>
+            <h2 data-en="SSH tunnels per cluster">独立的 SSH 隧道</h2>
+            <p data-en="Connect directly or use a jump host via OpenSSH. TLS still verifies the original API server’s identity.">每个集群都可以直连，或通过系统 OpenSSH 经跳板机接入。走隧道时，TLS 仍会校验原始 API 服务器的身份。</p>
+          </div>
+          <button type="button" class="enlarge setting-shot" >
+            <img loading="lazy" src="assets/settings.png" width="608" height="756" alt="SSH 隧道设置，包含跳板机、SSH 用户、端口与远端目标" data-alt="SSH tunnel settings for the jump host, user, port and remote destination">
+          </button>
+        </article>
+        <article class="feature config">
+          <div class="feature-copy">
+            <svg class="icon" aria-hidden="true"><use href="#lock"/></svg>
+            <h2 data-en="Your kubeconfig stays intact">保留原有的 kubeconfig</h2>
+            <p data-en="Discover local files in ~/.kube in read-only mode, or import an encrypted copy. The default kubectl context stays the same.">自动发现 ~/.kube 下的配置，只读引用文件，或加密保存独立副本。在应用内切换 Context 不会改变 kubectl 的默认配置。</p>
+          </div>
+          <button type="button" class="enlarge setting-shot">
+            <img loading="lazy" src="assets/add.png" width="608" height="529" alt="添加集群时可选只读本机文件或加密的独立配置" data-alt="Add a cluster with a read-only local file or a separate encrypted copy">
+          </button>
+        </article>
+      </div>
+    </section>
+    <section id="faq" class="questions">
+      <h2 data-en="Frequently asked questions">常见问题</h2>
+      <div>
+        <details>
+          <summary data-en="What can the preview do?">预览版能对集群做哪些操作？</summary>
+          <p data-en="v0.1.0 is read-only. Filter Pods, inspect containers and images, and browse by node or namespace. Cluster writes, container logs, YAML editing, terminal access and port forwarding are unavailable.">v0.1.0 只读访问集群。可以筛选 Pod、检查容器与镜像，按节点或命名空间查看资源。目前不支持集群写入、容器日志、YAML 编辑、终端和端口转发。</p>
+        </details>
+        <details>
+          <summary data-en="Can I try it without a cluster?">没有集群，怎么试用？</summary>
+          <p data-en="The app starts two local lab instances on first launch. In Lab Alpha, open the flask menu and disconnect SSH. Once the offline banner appears, switch to Lab Beta to see updates. Return to Lab Alpha and restore the network to watch it reconnect.">首次启动时，应用会在本机运行两个模拟实例。打开 Lab Alpha 右上角的烧杯菜单，选择「SSH 断开」。等离线提示出现后，切到 Lab Beta 查看更新，再回到 Lab Alpha 选择「网络正常」，观察自动重连。</p>
+        </details>
+        <details>
+          <summary data-en="Do snapshots survive a restart?">关闭应用后还能看到离线快照吗？</summary>
+          <p data-en="Snapshots live in memory and disappear when the app quits. A rejected authentication or authorization request on the main subscription also clears the affected snapshot. Saved connections to real clusters need to be started manually after relaunch.">快照只保留在内存中，退出应用后就会消失。如果主订阅的认证或授权被拒，相应快照也会清空。重新打开应用后，需要手动启动已保存的真实集群连接。</p>
+        </details>
+        <details>
+          <summary data-en="Which settings are encrypted?">哪些配置会加密保存？</summary>
+          <p data-en="Independent kubeconfig copies use AES-GCM encryption with keys managed by macOS Keychain. Connection names, paths, contexts, SSH hosts and other connection parameters are stored in plain text. Keep secrets out of these fields and use only trusted configurations.">应用使用 AES-GCM 加密独立的 kubeconfig 副本，密钥由 macOS 钥匙串管理。连接名称、路径、Context 和 SSH 主机等连接参数以明文保存，请勿在这些字段中填写密钥或密码。只导入可信配置。</p>
+        </details>
+        <details>
+          <summary data-en="What do I need for an SSH jump host?">使用 SSH 跳板机需要准备什么？</summary>
+          <p data-en="Verify the host fingerprint, configure known_hosts and set up an SSH agent or another non-interactive authentication method. The SSH tunnel cannot be combined with a kubeconfig proxy-url.">请先核对主机指纹并配置 known_hosts，再设置 SSH Agent 或其他非交互认证。当前版本不支持同时使用 SSH 隧道和 kubeconfig 的 proxy-url。</p>
+        </details>
+        <details>
+          <summary data-en="Which Macs are supported, and why might macOS block the app?">哪些 Mac 可以运行？为什么系统可能阻止打开？</summary>
+          <p data-en="The preview requires an Apple Silicon Mac running macOS 15 or later. It is ad hoc signed, without Developer ID signing or Apple notarization. Check the SHA-256 on the release page or follow the build instructions in the repository.">预览版适用于运行 macOS 15 或更高版本的 Apple Silicon Mac。下载包使用临时签名，尚未使用 Developer ID 签名或经过 Apple 公证。你可以在发行页核对 SHA-256，或参考文档从源码构建。</p>
+        </details>
+      </div>
+    </section>
+    <section class="download" id="download" aria-labelledby="download-title">
+      <img src="assets/Macubernetes-Apple-Helm.png" width="94" height="94" alt="" loading="lazy">
+      <h2 id="download-title" data-en="Try it on your Mac">在 Mac 上试试 Macubernetes</h2>
+      <p data-en="Explore two built-in lab clusters without connecting to your own.">内置两个本机实验集群，无需准备自己的 Kubernetes 环境。</p>
+      <div class="actions">
+        <a class="button primary" href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#apple"/></svg><span data-en="Download for Mac">下载 Mac 版</span></a>
+        <a class="button secondary" href="https://github.com/vibecodingworks/macubernetes/blob/v0.1.0/README.md#从源码构建" target="_blank" rel="noopener noreferrer" data-en="Build from source">从源码构建</a>
+      </div>
+      <p class="note" data-en="v0.1.0 Preview · Apple Silicon · macOS 15+. Ad hoc signed without Apple notarization. macOS may block opening the app.">v0.1.0 预览版适用于 Apple Silicon 和 macOS 15 及以上版本。应用采用临时签名，未经 Apple 公证，系统可能会阻止启动。</p>
+    </section>
+  </main>
+  <footer>
+    <div>
+      <a class="brand" href="#top"><img src="assets/Macubernetes-Apple-Helm.png" width="40" height="40" alt="">Macubernetes</a>
+      <a href="https://github.com/vibecodingworks/macubernetes" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://github.com/vibecodingworks/macubernetes/releases" target="_blank" rel="noopener noreferrer" data-en="Releases">发行记录</a>
+      <a href="https://github.com/vibecodingworks/macubernetes/issues" target="_blank" rel="noopener noreferrer" data-en="Feedback">反馈问题</a>
+    </div>
+  </footer>
+  <dialog id="viewer" aria-label="截图预览" data-label="Screenshot viewer">
+    <div class="viewer-bar">
+      <span id="viewer-title"></span>
+      <button type="button" id="zoom" aria-label="放大截图" data-label="Zoom in"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"/></svg><svg class="icon" aria-hidden="true"><use href="#fit"/></svg></button>
+      <button type="button" id="dismiss" aria-label="关闭预览" data-label="Close preview" autofocus><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+    </div>
+    <div class="canvas"><img id="large" alt=""></div>
+  </dialog>
+</body>
+</html>
