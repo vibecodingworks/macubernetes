@@ -12,6 +12,7 @@ import (
 )
 
 type mutationResult struct {
+	ReadDenied                                                 bool
 	State, Stage, Error, ResourceVersion, Token, Before, After string
 	Expires                                                    int64
 }
@@ -161,8 +162,16 @@ func TestEngineWriteFailures(t *testing.T) {
 	base := objectRequest(p, "deployments", row.Namespace, row.Name, row.UID)
 	q := maps.Clone(base)
 	q["action"], q["replicas"] = "scale", 7
+	l.setMode(t, "document-unauthorized")
+	c.change(t, "previewMutation", q, "error", "auth")
+	l.setMode(t, "document-forbidden")
+	if !c.change(t, "previewMutation", q, "error", "rbac").ReadDenied {
+		t.Fatal("editor did not learn that target read access was revoked")
+	}
 	l.setMode(t, "write-forbidden")
-	c.change(t, "previewMutation", q, "error", "rbac")
+	if c.change(t, "previewMutation", q, "error", "rbac").ReadDenied {
+		t.Fatal("patch denial incorrectly invalidated readable YAML")
+	}
 	l.setMode(t, "normal")
 	for _, tc := range []struct{ mode, stage string }{
 		{"write-forbidden", "rbac"}, {"write-conflict", "stale"}, {"write-missing", "stale"}, {"write-stale", "stale"},
@@ -201,6 +210,12 @@ func TestEngineWriteFailures(t *testing.T) {
 		confirm := c.preview(t, change)
 		l.setMode(t, "write-unknown")
 		c.change(t, "commitMutation", confirm, "ambiguous", "ambiguous")
+		if action != "delete" {
+			l.setMode(t, "document-forbidden")
+			if !c.change(t, "checkMutation", confirm, "unverified", "rbac").ReadDenied {
+				t.Fatal("readback denial lost")
+			}
+		}
 		l.setMode(t, "normal")
 		c.change(t, "checkMutation", confirm, "verified", "")
 		c.change(t, "commitMutation", confirm, "error", "stale")

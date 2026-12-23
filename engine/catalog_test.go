@@ -184,7 +184,7 @@ func TestDocumentIdentityAndRedaction(t *testing.T) {
 }
 
 func TestLogIdentityAndCaps(t *testing.T) {
-	for _, mode := range []string{"tail", "forbidden", "replacement", "wrong-id", "multiple", "byte-cap", "invalid-container", "post-check-denied"} {
+	for _, mode := range []string{"tail", "forbidden", "replacement", "wrong-id", "multiple", "byte-cap", "invalid-container", "pre-check-denied", "post-check-denied"} {
 		t.Run(mode, func(t *testing.T) {
 			var checks, logs atomic.Int32
 			s, p, _ := resourceFixture(t, func(w http.ResponseWriter, r *http.Request) {
@@ -199,7 +199,7 @@ func TestLogIdentityAndCaps(t *testing.T) {
 					if mode == "replacement" && n > 1 {
 						id = "replacement"
 					}
-					if mode == "post-check-denied" && n > 1 {
+					if mode == "pre-check-denied" || mode == "post-check-denied" && n > 1 {
 						http.Error(w, "do-not-disclose", 403)
 						return
 					}
@@ -257,9 +257,12 @@ func TestLogIdentityAndCaps(t *testing.T) {
 				if out.Stage != "config" || logs.Load() != 0 {
 					t.Fatal("invalid container requested", out)
 				}
-			case "forbidden", "post-check-denied":
-				if out.Stage != "rbac" || out.Text != "" {
+			case "forbidden", "pre-check-denied", "post-check-denied":
+				if out.Stage != "rbac" || out.Text != "" || out.ReadDenied != (mode != "forbidden") {
 					t.Fatal("permission denial failed", out)
+				}
+				if mode == "pre-check-denied" && logs.Load() != 0 {
+					t.Fatal("requested logs without Pod access")
 				}
 			}
 		})

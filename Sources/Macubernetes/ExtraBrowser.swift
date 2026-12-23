@@ -28,7 +28,7 @@ struct ExtraBrowser: View {
 
     var body: some View {
         let identity = ExtraPageKey(
-            session: s.id, generation: s.generation, route: s.route,
+            session: s.id, generation: s.connectionEpoch, route: s.route,
             online: s.isOnline, engine: store.rpc.map(ObjectIdentifier.init))
         ExtraPage(store: store, s: $s, identity: identity, editor: $editor, reloadID: reloadID)
             .id(identity)
@@ -63,7 +63,7 @@ private struct ExtraPage: View {
     private var helm: Bool { identity.route == .helm }
     private var current: Bool {
         s.isOnline && s.id == identity.session && store.selection == identity.session
-            && identity.generation == s.generation && s.route == identity.route
+            && identity.generation == s.connectionEpoch && s.route == identity.route
             && s.currentDocument == nil
             && store.rpc.map(ObjectIdentifier.init) == identity.engine
     }

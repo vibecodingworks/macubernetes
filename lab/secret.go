@@ -41,6 +41,13 @@ func (l *lab) secret(id, path string, r *http.Request, w http.ResponseWriter, se
 			return false
 		}
 		parts := strings.Split(path[len("/api/v1/namespaces/"):], "/")
+		if len(parts) == 1 && r.Method == http.MethodGet && l.modeFor(id) == "secret-postflight-unauthorized" {
+			denied := l.opaque.denyNamespace.Load()
+			if denied != nil && *denied == parts[0] && l.opaque.denyNamespace.CompareAndSwap(denied, nil) {
+				status(http.StatusUnauthorized, "Unauthorized")
+				return true
+			}
+		}
 		if (len(parts) != 2 && len(parts) != 3) || parts[0] == "" || parts[1] != "secrets" {
 			return false
 		}

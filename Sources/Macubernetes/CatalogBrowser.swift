@@ -30,7 +30,7 @@ struct CatalogBrowser: View {
     private var restricted: Bool { s.route.clusterList && !s.profile.namespace.isEmpty }
     private var request: CatalogRequest {
         CatalogRequest(
-            id: s.id, generation: s.generation, route: s.route, namespace: page.namespace,
+            id: s.id, generation: s.connectionEpoch, route: s.route, namespace: page.namespace,
             online: s.isOnline, engine: store.rpc.map(ObjectIdentifier.init), refresh: refresh,
             revision: page.revision)
     }
@@ -274,7 +274,10 @@ struct CatalogBrowser: View {
         guard !Task.isCancelled, loading == token, request == key, store.selection == key.id,
             s.currentDocument == nil, s.profile == profile, store.rpc === rpc
         else { return }
-        if response.stage == "auth" { s.clearSensitiveSnapshots() }
+        if response.stage == "auth" {
+            s.clearSensitiveSnapshots()
+            return
+        }
         var next = page
         next.selectNamespace(key.namespace)
         next.accept(response)

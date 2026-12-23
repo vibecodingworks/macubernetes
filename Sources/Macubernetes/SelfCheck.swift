@@ -14,11 +14,13 @@ extension AppDelegate {
             // SwiftTerm paints its background on a CALayer, which cacheDisplay omits.
             // Capture the glyphs at 2x and draw the terminal's own color behind them.
             let size = view.bounds.size
-            guard let pixels = NSBitmapImageRep(
-                bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
-                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-            ) else { throw Failure("terminal bitmap") }
+            guard
+                let pixels = NSBitmapImageRep(
+                    bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+                )
+            else { throw Failure("terminal bitmap") }
             pixels.size = size
             view.cacheDisplay(in: view.bounds, to: pixels)
             guard let context = NSGraphicsContext(bitmapImageRep: pixels)?.cgContext else {
@@ -149,6 +151,7 @@ extension AppDelegate {
             let result = try await client.call("test", tunnel.payload, timeout: 26)
             let verdict = try JSONDecoder().decode(Event.self, from: Data(result.utf8))
             guard verdict.state == "online" else { throw Failure("test connection") }
+            try checkContextSelection()
             print("PASS inspect + independent test", verdict.version)
             var imported = tunnel
             imported.id = UUID().uuidString
@@ -180,6 +183,26 @@ extension AppDelegate {
             let nsReply = try await client.call(
                 "namespaces", try await active.runtimePayload(), timeout: 12)
             guard nsReply.contains("sandbox") else { throw Failure("managed namespace read") }
+            guard let pod = w.current?.pods.first else { throw Failure("managed Pod") }
+            let managedDoc = ResourceDocument(
+                resource: "pods", namespace: pod.namespace, name: pod.name, uid: pod.uid, isLog: false)
+            let reply = try await managedDoc.read(active, via: client)
+            guard reply.error.isEmpty, reply.text.contains("kind: Pod"), !reply.text.contains("synthetic-lab-token")
+            else { throw Failure("managed document read") }
+            print("PASS nested request using the independent encrypted profile")
+            let unsafe = localText.replacingOccurrences(of: "https://", with: "http://")
+            guard unsafe != localText else { throw Failure("missing HTTPS fixture") }
+            do {
+                try await w.saveDraft(active, contents: unsafe)
+                throw Failure("unsafe profile replaced active vault")
+            } catch let problem as Failure where problem.localizedDescription.contains("HTTPS") {}
+            var wrongOptions = active
+            wrongOptions.target = "invalid:65536"
+            guard (try? await w.saveDraft(wrongOptions, contents: localText)) == nil,
+                w.current?.profile == active, w.current?.isOnline == true,
+                try await ConfigVault.shared.read(id) == localText
+            else { throw Failure("invalid options replaced active connection") }
+            print("PASS offline validation preserved the active vault after insecure API and invalid SSH edits")
             var modified = active
             modified.name = "Private copy"
             let changed = localText + "\n"
@@ -190,12 +213,13 @@ extension AppDelegate {
             guard let replacement = w.current?.profile, let newID = replacement.managedID, newID != id,
                 try await ConfigVault.shared.read(newID) == changed
             else { throw Failure("vault update") }
-            w.remove(replacement)
+            await w.remove(replacement)
             try await Task.sleep(for: .milliseconds(180))
             guard (try? await ConfigVault.shared.read(id)) == nil,
                 (try? await ConfigVault.shared.read(newID)) == nil, try Data(contentsOf: localFile) == bytes
             else { throw Failure("managed delete or config changed") }
             print("PASS independent encrypted copy, edit, deletion and original config preserved")
+            try await checkCredentialRotation(sandbox, imported, bytes)
             w.selection = "tunnel"
             w.editing = Profile()
             try await Task.sleep(for: .milliseconds(550))
@@ -208,10 +232,29 @@ extension AppDelegate {
             }
             guard let t = editor(sheet) else { throw Failure("kubeconfig input") }
             var parsed: Profile?
+            var rejected = false
             w.inspectObserver = { profile, names in
                 if names.count == 2 { parsed = profile }
+                if names.isEmpty { rejected = true }
             }
-            t.insertText(localText, replacementRange: NSRange(location: 0, length: 0))
+            // Partial editing keeps the field open. A rejected whole-file paste must revoke
+            // the previous inspection and leave the field available for a valid replacement.
+            t.insertText("#", replacementRange: NSRange(location: 0, length: 0))
+            t.insertText("\n" + localText, replacementRange: NSRange(location: 1, length: 0))
+            try await until("inline config inspection") { parsed != nil }
+            let range = NSRange(location: 0, length: (t.string as NSString).length)
+            let oversized = String(repeating: "x", count: Profile.kubeconfigLimit + 1)
+            guard !t.shouldChangeText(in: range, replacementString: oversized), rejected,
+                (t.string as NSString).length == range.length
+            else { throw Failure("oversized replacement reused the previous kubeconfig") }
+            rejected = false
+            let append = NSRange(location: range.length, length: 0)
+            let full = String(oversized.dropLast())
+            guard !t.shouldChangeText(in: append, replacementString: full), rejected,
+                t.shouldChangeText(in: range, replacementString: full)
+            else { throw Failure("kubeconfig size limit must include existing content") }
+            parsed = nil
+            t.insertText(localText, replacementRange: range)
             try await until("paste and automatic context selection") {
                 parsed?.context == list.first?.name && parsed?.baseDir == nil && parsed?.managedID == "draft"
             }
@@ -230,17 +273,20 @@ extension AppDelegate {
                 parsed?.context == legacy.context && parsed?.namespace == legacy.namespace
                     && parsed?.baseDir == localFile.deletingLastPathComponent().path && parsed?.managedID == "draft"
             }
+            w.editing = nil
+            try await Task.sleep(for: .milliseconds(400))
+            parsed = nil
+            legacy.context = "missing"
+            w.editing = legacy
+            try await until("missing context requires explicit selection") { parsed?.context == "missing" }
+            try await Task.sleep(for: .milliseconds(350))
+            if let sheet = window.attachedSheet?.contentView { try snapshot("missing-context", sheet) }
             w.inspectObserver = nil
             w.editing = nil
             guard try Data(contentsOf: localFile) == bytes, w.sessions.count == 2 else {
                 throw Failure("cancelled import changed a connection")
             }
-            let metadata = sandbox.appendingPathComponent("qa-connections.json")
-            try Workspace.replaceMetadata(Data("[]".utf8), at: metadata)
-            try Workspace.replaceMetadata(Data("[{}]".utf8), at: metadata)
-            guard try Data(contentsOf: metadata) == Data("[{}]".utf8),
-                try FileManager.default.attributesOfItem(atPath: metadata.path)[.posixPermissions] as? Int == 0o600
-            else { throw Failure("metadata replacement") }
+            try await checkConnectionStore(sandbox, imported, localText)
             print("PASS local import, paste, cancellation and atomic metadata replacement")
             try await Task.sleep(for: .milliseconds(450))
             w.editing = tunnel
@@ -255,6 +301,7 @@ extension AppDelegate {
                 shell.phase == .running && secondShell.phase == .running
             }
             let streams = try await checkStreams()
+            let beforeStall = w.sessions[0]
             let stalledAt = ProcessInfo.processInfo.systemUptime
             w.simulate(.blackhole)
             try await until("stale within 15s", 15) { w.sessions[0].stale && w.sessions[0].offline }
@@ -317,6 +364,9 @@ extension AppDelegate {
             print(
                 "PASS 30 warm selections + layout, not physical frame time, p95", Int(timings.sorted()[28]),
                 "ms")
+            if ProcessInfo.processInfo.environment["KH_QA_FRAMES"] == "1" {
+                try await checkLabFrames()
+            }
             if ProcessInfo.processInfo.environment["KH_QA_LONG_STALL"] == "1" {
                 let previous = w.sessions[1].updated
                 w.selection = "tunnel"
@@ -366,16 +416,71 @@ extension AppDelegate {
             w.simulate(.normal)
             try await until("API automatic recovery", 42) { w.sessions[0].isOnline }
             w.selection = "tunnel"
+            guard w.sessions[0].generation == beforeStall.generation,
+                w.sessions[0].connectionEpoch != beforeStall.connectionEpoch,
+                w.openTerminal(beforeStall) == nil,
+                w.openStream(beforeStall, streams.0.pod, .terminal) == nil,
+                w.streams.isEmpty, w.terminals.isEmpty
+            else { throw Failure("terminal reopened from old connection") }
+            w.alertText = nil
+            print("PASS stale terminal actions rejected after automatic reconnect")
+            guard let logIndex = w.sessions[0].documents.firstIndex(where: { $0.id == tab.id }),
+                !w.sessions[0].documents[logIndex].follows
+            else { throw Failure("previous logs restarted after recovery") }
+            w.sessions[0].documents[logIndex].previous = false
+            w.sessions[0].documents[logIndex].automatic = true
+            w.sessions[0].documents[logIndex].request(clear: true)
+            w.sessions[0].selectedTab = tab.id
+            try await until("current logs before SSH loss") {
+                self.consoleOutput()?.string.contains("/proxy current") == true
+            }
+            guard let output = consoleOutput(), let stamp = w.current?.currentDocument?.displayed else {
+                throw Failure("missing native console")
+            }
+            let heldText = output.string
+            let selection = (heldText as NSString).range(of: "/proxy current")
+            output.setSelectedRange(selection)
+            output.scrollRangeToVisible(selection)
+            try await until("new output behind held selection") {
+                w.current?.currentDocument?.displayed != stamp
+            }
+            func checkSelection() throws {
+                guard self.consoleOutput() === output, output.string == heldText,
+                    output.selectedRange() == selection
+                else { throw Failure("lost selected log text across SSH outage") }
+            }
+            try checkSelection()
             w.simulate(.down)
             try await until("SSH outage", 15) { w.sessions[0].stale && w.sessions[0].offline }
+            try await Task.sleep(for: .milliseconds(180))
+            try checkSelection()
+            try snapshot("selected-offline")
+            let frozen = w.current?.currentDocument?.loaded
+            guard frozen != nil, w.current?.currentDocument?.follows == true else {
+                throw Failure("lost follow intent during SSH outage")
+            }
             for _ in 0..<3 { w.connect("tunnel") }
             try await Task.sleep(for: .milliseconds(550))
             w.simulate(.normal)
             try await until("SSH recovery", 38) { w.sessions[0].isOnline }
+            try await until("live logs resumed on original Pod UID after SSH loss") {
+                guard let current = w.current?.currentDocument else { return false }
+                return current.uid == tab.uid && current.loaded != frozen && current.follows
+                    && current.error.isEmpty && !current.fromEarlierConnection
+                    && current.body.contains("/proxy current")
+            }
+            try await Task.sleep(for: .milliseconds(180))
+            try checkSelection()
+            try snapshot("selected-recovered")
+            print("PASS native log view, text and selection retained through SSH failure and recovery")
+            w.sessions[0].selectedTab = nil
             w.pause("tunnel")
             guard w.sessions[0].stale, !w.sessions[0].active else { throw Failure("manual pause") }
             w.connect("tunnel")
             try await until("manual reconnect") { w.sessions[0].isOnline }
+            try await checkDocumentRevocation()
+            try await checkStreamPermissions()
+            try await checkSecretPostflightAuth()
             for sig in [SIGKILL, SIGSTOP] {
                 guard let old = w.pid, old > 1 else { throw Failure("no pid") }
                 guard kill(old, sig) == 0 else { throw Failure("child signal") }

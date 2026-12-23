@@ -11,16 +11,18 @@ enum StreamKind: String {
 struct StreamEvent: Decodable, Sendable {
     let streamID, state, stage, error, text: String
     let localPort: Int
+    let readDenied: Bool?
 }
 
 extension Workspace {
     @discardableResult func openStream(_ session: Session, _ pod: Pod, _ kind: StreamKind)
         -> PodStream?
     {
-        guard let rpc, session.isOnline, session.snapshot.index[pod.uid] != nil,
-            sessions.contains(where: {
-                $0.id == session.id && $0.generation == session.generation && $0.isOnline
-            })
+        guard let rpc, session.isOnline,
+            let live = sessions.first(where: { $0.profile == session.profile }),
+            live.isOnline, live.generation == session.generation, live.accessEpoch == session.accessEpoch,
+            live.connectionEpoch == session.connectionEpoch, let index = live.snapshot.index[pod.uid],
+            live.pods[index].name == pod.name, live.pods[index].namespace == pod.namespace
         else {
             alertText = "实例已断开，请重新连接后再操作。"
             return nil
@@ -29,7 +31,7 @@ extension Workspace {
             alertText = "请先关闭部分终端或端口转发窗口。"
             return nil
         }
-        let stream = PodStream(owner: self, session: session, pod: pod, rpc: rpc, kind: kind)
+        let stream = PodStream(owner: self, session: live, pod: live.pods[index], rpc: rpc, kind: kind)
         streams[stream.id] = stream
         stream.present()
         return stream
@@ -40,7 +42,7 @@ extension Workspace {
 @MainActor final class PodStream: NSObject, ObservableObject, NSWindowDelegate, TerminalViewDelegate {
     enum Phase { case initial, starting, running, ended }
     let id = UUID().uuidString
-    let accessEpoch: UUID
+    let accessEpoch, connectionEpoch: UUID
     let profile: Profile, generation: UUID, pod: Pod, kind: StreamKind, rpc: EngineRPC
     private weak var workspace: Workspace?
     private(set) var window: NSWindow?
@@ -69,6 +71,7 @@ extension Workspace {
         self.workspace = owner
         self.profile = session.profile
         self.accessEpoch = session.accessEpoch
+        self.connectionEpoch = session.connectionEpoch
         self.generation = session.generation
         self.pod = pod
         self.rpc = rpc
@@ -113,13 +116,17 @@ extension Workspace {
             return
         }
         guard phase != .ended else { return }
-        guard let s = sessions.first(where: { $0.id == profile.id && $0.generation == generation }),
-            s.isOnline, s.profile == profile, let i = s.snapshot.index[pod.uid],
+        guard workspace?.rpc === rpc, let s = sessions.first(where: matches),
+            let i = s.snapshot.index[pod.uid],
             s.pods[i].namespace == pod.namespace, s.pods[i].name == pod.name
         else {
             finish("连接中断或 Pod 已变更。请从实例重新打开。")
             return
         }
+    }
+    private func matches(_ s: Session) -> Bool {
+        s.profile == profile && s.generation == generation && s.accessEpoch == accessEpoch
+            && s.connectionEpoch == connectionEpoch && s.isOnline
     }
     var valid: Bool {
         if kind == .terminal { return !container.isEmpty }
@@ -135,16 +142,12 @@ extension Workspace {
         reader = Task {
             [weak self, kind, rpc, profile, id, pod, container, shell, columns, rows, local, remote] in
             do {
-                let profileData = try await profile.runtimePayload()
-                let data: [String: Any] = [
-                    "profile": try JSONSerialization.jsonObject(with: Data(profileData.utf8)),
+                let payload = try await profile.scopedPayload([
                     "streamID": id, "namespace": pod.namespace, "name": pod.name, "uid": pod.uid,
                     "container": container, "shell": shell, "columns": columns, "rows": rows,
                     "localPort": Int(local) ?? 0, "remotePort": Int(remote) ?? 0,
-                ]
+                ])
                 try Task.checkCancellation()
-                let payload = String(
-                    decoding: try JSONSerialization.data(withJSONObject: data), as: UTF8.self)
                 for try await line in rpc.subscribe(payload, command: kind.rawValue) {
                     try Task.checkCancellation()
                     let e = try JSONDecoder().decode(StreamEvent.self, from: Data(line.utf8))
@@ -177,7 +180,18 @@ extension Workspace {
             terminal.feed(text: e.text)
             if qaMode { testTail = String((testTail + e.text).suffix(4096)) }
         case "closed": finish("会话已结束")
-        default: finish(e.error.isEmpty ? "会话异常，请重新打开。" : e.error)
+        default:
+            finish(e.error.isEmpty ? "会话异常，请重新打开。" : e.error)
+            // A detached window can belong to a different instance than the sidebar selection.
+            guard e.state == "error", let workspace, workspace.rpc === rpc,
+                let i = workspace.sessions.firstIndex(where: matches)
+            else { return }
+            if e.stage == "auth" {
+                workspace.sessions[i].clearSensitiveSnapshots()
+            } else if e.stage == "rbac", e.readDenied == true {
+                workspace.sessions[i].revokeDocumentAccess(
+                    resource: "pods", namespace: pod.namespace, message: e.error)
+            }
         }
     }
     func finish(_ reason: String) {

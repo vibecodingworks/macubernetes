@@ -69,7 +69,10 @@ struct PodGrid: NSViewRepresentable {
             let switching = active != input.connection
             let filtering = filters != input.filters
             let changed = switching || filtering || input.revision != lastUpdate || input.rows.count != source.count
-            if switching && !active.isEmpty { positions[active] = table.visibleRect.minY }
+            // NSTableView's floating header overlays the clip view. Zero in document
+            // coordinates puts the first row behind it. Save distance from the usable top.
+            let top = table.enclosingScrollView?.contentView.contentInsets.top ?? 0
+            if switching && !active.isEmpty { positions[active] = max(0, table.visibleRect.minY + top) }
             if abs(input.width - lastWidth) > 1 {
                 lastWidth = input.width
                 let width = input.width
@@ -99,7 +102,7 @@ struct PodGrid: NSViewRepresentable {
             }
             if switching || filtering {
                 let y = switching ? (positions[active] ?? 0) : 0
-                table.scroll(NSPoint(x: 0, y: y))
+                table.scroll(NSPoint(x: 0, y: y - top))
             }
         }
         // An unchanged row count leaves AppKit's row views and selection in place.

@@ -22,6 +22,7 @@ extension AppDelegate {
             if args[0] == "--check-connection" {
                 let matches = w.sessions.filter { $0.profile.name == args[1] && !$0.profile.demo }
                 guard matches.count == 1, let p = matches.first?.profile, p.managedID != nil,
+                    !p.context.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                     args.count == 2 || args.count == 3 && args[2] == "--sample"
                 else {
                     throw Failure("expected-one-managed-connection")
@@ -45,14 +46,14 @@ extension AppDelegate {
                     draft.host = args[4]
                     draft.target = args[5]
                 }
-                let request = try draft.requestPayload(contents: source)
+                let request = try await draft.requestPayload(contents: source)
                 let raw = try await rpc.call("inspect", request, timeout: 8)
-                let contexts = try JSONDecoder().decode([ClusterInfo].self, from: Data(raw.utf8))
-                guard let selected = contexts.first(where: { $0.name == draft.context }), selected.exec.isEmpty,
+                let contexts = try ClusterInfo.inspected(raw)
+                guard let selected = ClusterInfo.selected(draft.context, in: contexts), selected.exec.isEmpty,
                     !selected.server.isEmpty
                 else { throw Failure("missing-context-or-external-auth") }
                 draft.namespace = selected.namespace
-                let test = try await rpc.call("test", try draft.requestPayload(contents: source), timeout: 26)
+                let test = try await rpc.call("test", try await draft.requestPayload(contents: source), timeout: 26)
                 let verdict = try JSONDecoder().decode(Event.self, from: Data(test.utf8))
                 guard verdict.state == "online" else { throw Failure("preflight-" + verdict.stage) }
                 try await w.saveDraft(draft, contents: source)
@@ -135,12 +136,9 @@ extension AppDelegate {
             try await group.next()
         }
         print("PASS live log stream")
-        let data = try await profile.runtimePayload()
-        let edit: [String: Any] = [
-            "profile": try JSONSerialization.jsonObject(with: Data(data.utf8)),
+        let body = try await profile.scopedPayload([
             "resource": "pods", "name": pod.name, "namespace": pod.namespace, "uid": pod.uid, "action": "apply",
-        ]
-        let body = String(decoding: try JSONSerialization.data(withJSONObject: edit), as: UTF8.self)
+        ])
         let raw = try await rpc.call("editDocument", body, timeout: 14)
         let editable = try JSONDecoder().decode(ChangeReply.self, from: Data(raw.utf8))
         guard editable.state == "loaded", !editable.before.isEmpty, !editable.resourceVersion.isEmpty else {

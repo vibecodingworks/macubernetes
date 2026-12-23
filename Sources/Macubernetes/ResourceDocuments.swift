@@ -50,15 +50,18 @@ struct ResourceDocument: Identifiable, Sendable {
             displayed = nil
         }
     }
+    mutating func deny(_ message: String) {
+        request(clear: true)
+        requestPending = false
+        automatic = false
+        error = message
+        stage = "rbac"
+    }
     private func payload(_ profile: Profile) async throws -> String {
-        let data = try await profile.runtimePayload()
-        var input: [String: Any] = [
+        try await profile.scopedPayload([
             "resource": resource, "namespace": namespace, "name": name, "uid": uid,
             "container": container, "previous": previous, "tail": tail,
-        ]
-        input["profile"] = try JSONSerialization.jsonObject(with: Data(data.utf8))
-        try Task.checkCancellation()
-        return String(decoding: try JSONSerialization.data(withJSONObject: input), as: UTF8.self)
+        ])
     }
     func stream(_ profile: Profile, via rpc: EngineRPC) async throws -> AsyncThrowingStream<String, Error> {
         guard follows else { throw CancellationError() }
@@ -75,6 +78,8 @@ struct ResourceDocument: Identifiable, Sendable {
 struct DocumentReply: Decodable, Sendable {
     let text, stage, error: String
     let truncated: Bool
+    var resumeOnReconnect: Bool?
+    var readDenied: Bool?
     static func decodeLog(_ event: String) async throws -> Self {
         try Task.checkCancellation()
         return try JSONDecoder().decode(Self.self, from: Data(event.utf8))
@@ -166,15 +171,17 @@ extension Session {
             return
         }
         if result.stage == "rbac" {
-            for j in documents.indices
-            where documents[j].resource == doc.resource && documents[j].isLog == doc.isLog
-                && documents[j].namespace == doc.namespace
-            {
-                documents[j].request(clear: true)
-                documents[j].requestPending = false
-                documents[j].automatic = false
-                documents[j].error = result.error
-                documents[j].stage = result.stage
+            // A denied Pod GET invalidates both the object and dependent logs.
+            // Denial of just pods/log must not invalidate YAML or an open editor.
+            if !doc.isLog || result.readDenied == true {
+                revokeDocumentAccess(resource: doc.resource, namespace: doc.namespace, message: result.error)
+            } else {
+                for j in documents.indices
+                where documents[j].isLog && documents[j].namespace == doc.namespace
+                    && documents[j].resource == doc.resource
+                {
+                    documents[j].deny(result.error)
+                }
             }
             return
         }
@@ -189,7 +196,9 @@ extension Session {
                 documents[i].displayed = UUID()
             }
             documents[i].truncated = result.truncated
-        } else {
+        } else if !doc.follows
+            || (result.resumeOnReconnect != true && !["session", "rpc"].contains(result.stage))
+        {
             documents[i].automatic = false
         }
     }
@@ -265,7 +274,7 @@ struct DocumentPage: View {
     @LocalState private var streaming: UUID?
     private var key: ReadKey {
         .init(
-            session: s.id, generation: s.generation, id: doc.id, revision: doc.revision,
+            session: s.id, generation: s.connectionEpoch, id: doc.id, revision: doc.revision,
             online: s.isOnline,
             automatic: doc.follows)
     }
@@ -380,7 +389,7 @@ struct DocumentPage: View {
         defer { if loading == mark { loading = nil } }
         func currentIndex() -> Int? {
             guard !Task.isCancelled, store.selection == request.session, store.rpc === rpc,
-                let index = store.index, store.sessions[index].generation == request.generation,
+                let index = store.index, store.sessions[index].connectionEpoch == request.generation,
                 store.sessions[index].isOnline, store.sessions[index].profile == profile,
                 let active = docked ? store.sessions[index].dockedLog : store.sessions[index].currentDocument,
                 active.id == request.id, active.revision == request.revision,

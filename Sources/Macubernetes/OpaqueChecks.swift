@@ -2,6 +2,55 @@ import AppKit
 import SwiftUI
 
 extension AppDelegate {
+    func checkSecretPostflightAuth() async throws {
+        let w = workspace
+        guard qaMode, w.sessions.count == 2, w.sessions.allSatisfy({ $0.profile.demo && $0.isOnline }),
+            w.selection == "tunnel", let alpha = w.current, let rpc = w.rpc
+        else { throw Failure("isolated Secret postflight fixtures") }
+        let beta = w.sessions[1].connectionEpoch
+        w.sessions[0].route = .secrets
+        defer {
+            w.simulate(.normal)
+            w.secretWriter = nil
+            w.sessions[0].route = alpha.route
+        }
+        guard let editor = OpaqueEditor(store: w, action: .create, scope: "default", item: nil) else {
+            throw Failure("Secret postflight target")
+        }
+        func wait(_ label: String, _ test: () -> Bool) async throws {
+            for _ in 0..<250 {
+                if test() { return }
+                try await Task.sleep(for: .milliseconds(60))
+            }
+            throw Failure("Secret postflight " + label)
+        }
+        editor.setName("qa-postflight-" + UUID().uuidString.lowercased())
+        editor.begin()
+        editor.entries[0].key = "fixture"
+        editor.entries[0].value = "synthetic"
+        editor.prepare()
+        try await wait("preview") { editor.phase == .preview }
+        try w.simulateForCheck("secret-postflight-unauthorized")
+        try await Task.sleep(for: .milliseconds(180))
+        editor.confirmation = editor.target
+        editor.submit()
+        try await wait("submission") { !editor.busy }
+        editor.requestClose()
+        guard editor.phase == .manualCheck, editor.entries.isEmpty, editor.review == nil, !editor.canSubmit,
+            !editor.dismissRequested, applicationShouldTerminate(NSApp) == .terminateCancel,
+            w.sessions[0].stage == "auth", !w.sessions[0].active, w.sessions[0].pods.isEmpty,
+            w.sessions[1].connectionEpoch == beta, w.sessions[1].isOnline
+        else { throw Failure("Secret postflight outcome, session isolation or close guard") }
+        w.simulate(.normal)
+        w.connect(alpha.id)
+        try await wait("reconnect") { w.sessions[0].isOnline }
+        let list = try await ExtraListing.read(rpc, profile: alpha.profile, namespace: "default", helm: false)
+        guard list.latest.contains(where: { $0.name == editor.name }), editor.phase == .manualCheck,
+            !editor.canSubmit, w.needsQuitConfirmation
+        else { throw Failure("Secret postflight readback or replay protection") }
+        print("PASS accepted Secret then namespace 401, manual verification, quit guard and Beta isolation")
+    }
+
     /// Only runs against the two disposable in-process QA profiles. Never reads
     /// current values or prints RPC responses, input values or confirmation tokens.
     func checkOpaque() async throws {
@@ -109,21 +158,93 @@ extension AppDelegate {
         try await Task.sleep(for: .milliseconds(180))
         edit.confirmation = edit.target
         edit.submit()
-        guard applicationShouldTerminate(NSApp) == .terminateCancel else {
+        edit.requestClose()
+        guard !edit.dismissRequested, applicationShouldTerminate(NSApp) == .terminateCancel else {
             throw Failure("quit during Secret submission")
         }
         try await wait(edit, .ambiguous)
-        guard !edit.canSubmit, edit.entries.isEmpty, w.needsQuitConfirmation else {
+        edit.requestClose()
+        w.requestConnection(profile.id)
+        guard !edit.dismissRequested, edit.review != nil, !edit.canSubmit, edit.entries.isEmpty,
+            edit.online, w.needsQuitConfirmation
+        else {
             throw Failure("Secret replay or quit")
         }
         w.simulate(.normal)
         try await Task.sleep(for: .milliseconds(180))
         edit.check()
+        edit.requestClose()
+        guard !edit.dismissRequested, edit.phase == .checking, w.needsQuitConfirmation else {
+            throw Failure("Secret close during verification")
+        }
         try await wait(edit, .verified)
         guard applicationShouldTerminate(NSApp) == .terminateNow else {
             throw Failure("Secret verification blocked quit")
         }
         print("PASS quit guard for pending workload and Secret changes, cleared after verification")
+        // Lose the response to a second edit, then simulate sleep while checking.
+        // Losing the receipt must not make a pending write safe to repeat or silently dismiss.
+        let interrupted = try open(.edit, item)
+        try await wait(interrupted, .draft)
+        guard interrupted.entries.first?.key == "first" else { throw Failure("Secret re-read") }
+        interrupted.entries[0].choose(.update)
+        interrupted.entries[0].value = "final-synthetic"
+        interrupted.prepare()
+        try await wait(interrupted, .preview)
+        w.simulate(.unknown)
+        try await Task.sleep(for: .milliseconds(180))
+        interrupted.confirmation = interrupted.target
+        interrupted.submit()
+        try await wait(interrupted, .ambiguous)
+        w.simulate(.normal)
+        interrupted.check()
+        interrupted.invalidate()
+        interrupted.invalidate()
+        interrupted.requestClose()
+        await Task.yield()
+        guard interrupted.phase == .manualCheck, interrupted.review == nil, interrupted.entries.isEmpty,
+            !interrupted.canSubmit, !interrupted.dismissRequested,
+            applicationShouldTerminate(NSApp) == .terminateCancel
+        else { throw Failure("Secret pending outcome lost after invalidation") }
+        w.toggleLab()
+        guard w.labEnabled, w.alertText?.contains("Secret") == true, w.needsQuitConfirmation else {
+            throw Failure("pending Secret sheet lost on Lab shutdown")
+        }
+        w.alertText = nil
+        w.startLab()
+        guard w.alertText?.contains("Secret") == true, w.secretWriter === interrupted else {
+            throw Failure("pending Secret sheet lost on Lab reset")
+        }
+        w.alertText = nil
+        print("PASS pending Secret sheet protected against Lab shutdown and reset")
+        // Tear down the fixture after confirming the original object is still present.
+        guard try await locate()?.uid == item.uid else { throw Failure("Secret target changed") }
+        w.secretWriter = nil
+        print("PASS Secret close and quit guards survive lost response, interrupted check and receipt removal")
+        let denied = try open(.edit, item)
+        try await wait(denied, .draft)
+        denied.entries[0].choose(.update)
+        denied.entries[0].value = "changed-synthetic"
+        denied.prepare()
+        try await wait(denied, .preview)
+        w.simulate(.unknown)
+        try await Task.sleep(for: .milliseconds(180))
+        denied.confirmation = denied.target
+        denied.submit()
+        try await wait(denied, .ambiguous)
+        try w.simulateForCheck("reveal-forbidden")
+        try await Task.sleep(for: .milliseconds(180))
+        denied.check()
+        try await wait(denied, .manualCheck)
+        denied.requestClose()
+        guard denied.review == nil, denied.entries.isEmpty, denied.info.contains("403"),
+            !denied.canSubmit, !denied.dismissRequested, applicationShouldTerminate(NSApp) == .terminateCancel,
+            w.sessions.allSatisfy({ $0.isOnline })
+        else { throw Failure("denied Secret readback retained keys or lost the quit guard") }
+        w.simulate(.normal)
+        try await Task.sleep(for: .milliseconds(180))
+        w.secretWriter = nil
+        print("PASS denied Secret readback purged key names and receipt, both subscriptions remained online")
         let remove = try open(.delete, item)
         try await wait(remove, .draft)
         guard remove.entries.map(\.key) == ["first", "third"] else {

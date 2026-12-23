@@ -13,10 +13,15 @@ struct ChangeView: View {
         case "ambiguous", "unverified": return "结果待确认"
         case "verified": return "已核对服务端状态"
         case "committed": return "服务端已接受变更"
-        case "invalid": return "连接已过期"
+        case "invalid": return model.awaitingResult ? "结果待确认" : "连接或权限已变化"
         case "error": return "操作未完成"
         default: return model.action.title
         }
+    }
+    private var outcomeSymbol: String {
+        if model.awaitingResult { return "questionmark.circle" }
+        if model.phase == "verified" || model.phase == "committed" { return "checkmark.circle" }
+        return "exclamationmark.triangle"
     }
     private var instruction: String {
         switch model.action {
@@ -64,15 +69,19 @@ struct ChangeView: View {
                 }
             } else if let reply = model.preview {
                 ReviewDiff(old: reply.before, new: reply.after) { model.previewVisible = true }
+            } else if model.busy {
+                Spacer()
             } else {
                 VStack(spacing: 12) {
-                    Image(systemName: model.busy ? "hourglass" : "exclamationmark.triangle").font(.largeTitle)
-                    Text(title)
-                }.foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Image(systemName: outcomeSymbol)
+                        .font(.largeTitle).foregroundStyle(.secondary)
+                    Text(model.info.isEmpty ? "请重新读取原对象。" : model.info)
+                        .multilineTextAlignment(.center).textSelection(.enabled).frame(maxWidth: 380)
+                }.padding().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             Divider()
             VStack(alignment: .leading, spacing: 10) {
-                if !model.info.isEmpty {
+                if !model.info.isEmpty && (model.phase == "draft" || model.preview != nil) {
                     Text(model.info).font(.callout).textSelection(.enabled).lineLimit(4).help(model.info)
                 }
                 if model.phase == "preview" {

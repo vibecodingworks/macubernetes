@@ -222,11 +222,23 @@ func TestPodStreams(t *testing.T) {
 				return subscribe(ctx, command, req)
 			}
 			if profile.SSH {
-				mode(t, "streams-forbidden")
-				for _, op := range []string{"terminal", "forward"} {
-					e := nextStream(t, openStream(testCtx, op, "forbidden-"+op), "error")
-					if e.Stage != "rbac" || !strings.Contains(e.Error, "create pods/") {
-						t.Fatal(e)
+				for _, denial := range []struct {
+					mode, stage string
+					readDenied  bool
+				}{
+					{"document-unauthorized", "auth", false},
+					{"document-forbidden", "rbac", true},
+					{"streams-forbidden", "rbac", false},
+				} {
+					mode(t, denial.mode)
+					for _, op := range []string{"terminal", "forward"} {
+						e := nextStream(t, openStream(testCtx, op, denial.mode+"-"+op), "error")
+						if e.Stage != denial.stage || e.ReadDenied != denial.readDenied || e.LocalPort != 0 || e.Text != "" {
+							t.Fatal(denial.mode, op, e)
+						}
+						if denial.mode == "streams-forbidden" && !strings.Contains(e.Error, "create pods/") {
+							t.Fatal(e)
+						}
 					}
 				}
 				mode(t, "replaced-before-stream")

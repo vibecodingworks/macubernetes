@@ -30,19 +30,97 @@ type server struct {
 	mu          sync.Mutex
 	next        uint64
 	active      map[string]subscription
+	recent      [64]subscriptionOrder
+	recentIndex int
 	runtimeDir  string
 	contexts    map[string]*contextHandle
 	stopping    bool
 	streams     map[string]*podStream
+	podRPCs     int
 	mutations   map[string]mutationPlan
 	secretPlans map[string]secretReceipt
 	secretBusy  int
 }
 type subscription struct {
 	generation uint64
+	sequence   uint64
 	cancel     context.CancelFunc
 	done       chan struct{}
 	live       *activeClient
+}
+
+type subscriptionOrder struct {
+	id       string
+	sequence uint64
+}
+
+// Called with mu held. The GUI assigns numbers before decrypting or sending
+// the profile. A delayed request can arrive even after its successor stopped.
+func (s *server) staleSubscription(id string, sequence uint64) bool {
+	if sequence == 0 { // Legacy callers replace subscriptions in arrival order.
+		return false
+	}
+	if s.active[id].sequence >= sequence {
+		return true
+	}
+	for _, entry := range s.recent {
+		if entry.id == id && entry.sequence >= sequence {
+			return true
+		}
+	}
+	return false
+}
+
+// Do not replace the active slot until its worker has actually finished.
+// Several retries can wait for the same cleanup. Recheck ordering under the
+// lock after each wakeup, including after a canceled or timed-out retry.
+func (s *server) claimSubscription(ctx context.Context, cancel context.CancelFunc, id string, sequence uint64) (subscription, error) {
+	var deadline <-chan time.Time
+	for {
+		s.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			s.mu.Unlock()
+			return subscription{}, err
+		}
+		if s.staleSubscription(id, sequence) {
+			s.mu.Unlock()
+			return subscription{}, status.Error(codes.Canceled, "连接请求已被更新的请求取代")
+		}
+		old := s.active[id]
+		if old.cancel == nil {
+			s.next++
+			sub := subscription{generation: s.next, sequence: sequence, cancel: cancel, done: make(chan struct{})}
+			s.active[id] = sub
+			s.mu.Unlock()
+			return sub, nil
+		}
+		s.mu.Unlock()
+		old.cancel()
+		if deadline == nil {
+			deadline = time.After(4 * time.Second)
+		}
+		select {
+		case <-old.done:
+		case <-ctx.Done():
+			return subscription{}, ctx.Err()
+		case <-deadline:
+			return subscription{}, status.Error(codes.Unavailable, "上次连接仍在清理")
+		}
+	}
+}
+
+func (s *server) releaseSubscription(id string, sub subscription) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active[id].generation == sub.generation {
+		delete(s.active, id)
+		if sub.sequence != 0 {
+			// Bounded history for closed profiles, without retaining credentials.
+			s.recent[s.recentIndex] = subscriptionOrder{id, sub.sequence}
+			s.recentIndex = (s.recentIndex + 1) % len(s.recent)
+		}
+	}
+	close(sub.done)
 }
 
 func (s *server) authorize(q *pb.Request) error {
@@ -130,60 +208,71 @@ func (s *server) Call(ctx context.Context, q *pb.Request) (*pb.Response, error) 
 		return nil, status.Error(codes.Unimplemented, "Unknown command")
 	}
 }
+
+const streamDeliveryTimeout = 3 * time.Second
+
 func (s *server) Subscribe(q *pb.Request, stream pb.Engine_SubscribeServer) error {
 	if err := s.authorize(q); err != nil {
 		return err
 	}
-	if q.Command == "followLogs" {
-		return s.subscribeLogs(q, stream)
-	}
-	if q.Command == "terminal" || q.Command == "forward" {
+	if q.Command == "followLogs" || q.Command == "terminal" || q.Command == "forward" {
+		// An RPC blocked on a client's flow-control window can outlive
+		// its upstream session, even when sending the last status frame.
+		// Allow one full set to drain without admitting unlimited retries.
+		s.mu.Lock()
+		if s.podRPCs >= 2*maxPodStreams {
+			s.mu.Unlock()
+			return status.Error(codes.ResourceExhausted, "仍有会话正在关闭，请稍后重试。")
+		}
+		s.podRPCs++
+		s.mu.Unlock()
+		defer func() {
+			s.mu.Lock()
+			s.podRPCs--
+			s.mu.Unlock()
+		}()
+		if q.Command == "followLogs" {
+			return s.subscribeLogs(q, stream)
+		}
 		return s.subscribePod(q, stream)
 	}
 	if q.Command != "subscribe" && q.Command != "" {
 		return status.Error(codes.Unimplemented, "Unknown subscription")
 	}
-	var p Profile
-	if err := json.Unmarshal([]byte(q.Payload), &p); err != nil || p.ID == "" {
+	// Ordering belongs to this subscription only. Other RPCs must still match
+	// its unmodified profile when borrowing the online Kubernetes client.
+	var request struct {
+		Profile
+		Sequence uint64 `json:"subscriptionSequence"`
+	}
+	if err := json.Unmarshal([]byte(q.Payload), &request); err != nil || request.ID == "" {
 		return status.Error(codes.InvalidArgument, "Invalid profile")
 	}
+	p := request.Profile
 	ctx, cancel := context.WithCancel(stream.Context())
-	s.mu.Lock()
-	old := s.active[p.ID]
-	s.next++
-	sub := subscription{generation: s.next, cancel: cancel, done: make(chan struct{})}
-	s.active[p.ID] = sub
-	s.mu.Unlock()
-	defer func() {
-		cancel()
-		s.mu.Lock()
-		if s.active[p.ID].generation == sub.generation {
-			delete(s.active, p.ID)
-		}
-		s.mu.Unlock()
-		close(sub.done)
-	}()
-	if old.cancel != nil {
-		old.cancel()
-		select {
-		case <-old.done:
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(4 * time.Second):
-			return status.Error(codes.Unavailable, "上次连接仍在清理")
-		}
+	defer cancel()
+	sub, err := s.claimSubscription(ctx, cancel, p.ID, request.Sequence)
+	if err != nil {
+		return err
 	}
-	var sendErr error
+	// Send can wait for the peer's flow-control window even after our child
+	// context is canceled. Keep one sender and at most one event in flight.
+	// The worker can abandon either wait to tear down its own SSH and API.
+	events := make(chan Event)
+	delivered := make(chan struct{})
 	send := func(e Event) {
-		if ctx.Err() != nil {
+		select {
+		case events <- e:
+		case <-ctx.Done():
 			return
 		}
-		b, err := payload(e, nil)
-		if err == nil {
-			err = stream.Send(b)
-		}
-		if err != nil {
-			sendErr = err
+		select {
+		case <-delivered:
+		case <-ctx.Done():
+		case <-time.After(streamDeliveryTimeout):
+			// While publishing, the worker cannot drain Watch or health
+			// failures. Stop lending this client even if the peer neither
+			// reads nor cancels. Only the RPC handler may finish Send.
 			cancel()
 		}
 	}
@@ -198,8 +287,29 @@ func (s *server) Subscribe(q *pb.Request, stream pb.Engine_SubscribeServer) erro
 		}
 	}
 	worker := session{p: p, emit: send, expose: expose, changed: s.podChanged}
-	worker.run(ctx)
-	return sendErr
+	go func() {
+		defer close(events)
+		defer s.releaseSubscription(p.ID, sub)
+		worker.run(ctx)
+	}()
+	for e := range events {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		msg, err := payload(e, nil)
+		if err != nil {
+			return err
+		}
+		if err := stream.Send(msg); err != nil {
+			return err
+		}
+		select {
+		case delivered <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
 }
 func serve() error {
 	socket := flag.String("socket", "", "Private Unix socket path")

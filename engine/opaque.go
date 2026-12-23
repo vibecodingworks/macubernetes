@@ -350,6 +350,11 @@ func (s *server) opaque(parent context.Context, command, payload string) secretR
 			}
 			out := secretResponse("ambiguous")
 			out.Stage = "ambiguous"
+			// A successful POST and an expired identity on the subsequent GET
+			// are independent. Invalidate the session without implying a failed write.
+			if problem.stage == "auth" {
+				out.Stage = "auth"
+			}
 			out.Error = "服务端已接受创建请求，但无法再次确认命名空间身份。请手动核对原命名空间，不要重复提交。"
 			out.Hint = problem.message
 			return out

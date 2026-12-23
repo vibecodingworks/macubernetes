@@ -66,17 +66,13 @@ private func extraPayload(_ profile: Profile, namespace: String, reveal: ExtraMe
     async throws
     -> String
 {
-    let runtime = try await profile.runtimePayload()
-    try Task.checkCancellation()
-    var body: [String: Any] = [
-        "profile": try JSONSerialization.jsonObject(with: Data(runtime.utf8)), "namespace": namespace,
-    ]
+    var body: [String: any Sendable] = ["namespace": namespace]
     if let reveal {
         body["name"] = reveal.name
         body["uid"] = reveal.uid
         body["confirm"] = true
     }
-    return String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self)
+    return try await profile.scopedPayload(body)
 }
 
 // Decodable only. The short-lived reveal subview is the sole owner of these fields.

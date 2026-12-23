@@ -25,10 +25,12 @@ const (
 )
 
 type textResult struct {
-	Text      string `json:"text"`
-	Stage     string `json:"stage"`
-	Error     string `json:"error"`
-	Truncated bool   `json:"truncated"`
+	ResumeOnReconnect bool   `json:"resumeOnReconnect,omitempty"`
+	ReadDenied        bool   `json:"readDenied,omitempty"`
+	Text              string `json:"text"`
+	Stage             string `json:"stage"`
+	Error             string `json:"error"`
+	Truncated         bool   `json:"truncated"`
 }
 
 func (s *server) readText(ctx context.Context, q readQuery, logs bool) textResult {
@@ -53,7 +55,7 @@ func (s *server) readText(ctx context.Context, q readQuery, logs bool) textResul
 		return renderDocument(data, q.Resource)
 	})
 	if bad != nil {
-		return textResult{Stage: bad.stage, Error: bad.message}
+		return textResult{Stage: bad.stage, Error: bad.message, ReadDenied: bad.readDenied}
 	}
 	return result
 }
@@ -62,7 +64,9 @@ func readStatus(resource string) func(int) *problem {
 	return func(code int) *problem {
 		switch code {
 		case http.StatusForbidden:
-			return blocked("rbac", fmt.Sprintf("当前身份无权读取此资源（403，get %s）。", resource))
+			bad := blocked("rbac", fmt.Sprintf("当前身份无权读取此资源（403，get %s）。", resource))
+			bad.readDenied = !strings.Contains(resource, "/")
+			return bad
 		case http.StatusNotFound, http.StatusGone:
 			if resource == "pods/log" {
 				return blocked("api", "容器日志不可用。")

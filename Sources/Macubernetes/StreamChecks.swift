@@ -1,6 +1,64 @@
 import AppKit
 
 extension AppDelegate {
+    func checkStreamPermissions() async throws {
+        let w = workspace
+        guard qaMode, w.sessions.count == 2, w.sessions.allSatisfy({ $0.profile.demo && $0.isOnline }),
+            w.selection == "tunnel", let alpha = w.current,
+            let pod = alpha.pods.first(where: { $0.name.hasPrefix("api-gateway-") })
+        else { throw Failure("isolated stream permission fixtures") }
+        let beta = w.sessions[1].connectionEpoch
+        defer {
+            w.simulate(.normal)
+            w.selection = "tunnel"
+        }
+        func wait(_ label: String, _ test: () -> Bool) async throws {
+            for _ in 0..<200 {
+                if test() { return }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw Failure("stream permissions " + label)
+        }
+        func denied(_ mode: String, _ kind: StreamKind) async throws {
+            guard let stream = w.openStream(alpha, pod, kind) else { throw Failure("stream permission window") }
+            defer { stream.window?.close() }
+            w.selection = "direct"
+            try w.simulateForCheck(mode)
+            try await Task.sleep(for: .milliseconds(180))
+            stream.start()
+            try await wait(mode) { stream.phase == .ended }
+            guard stream.port == 0, stream.testTail.isEmpty, w.selection == "direct",
+                w.sessions[1].connectionEpoch == beta, w.sessions[1].isOnline
+            else { throw Failure("permission failure leaked to Beta or started a stream") }
+        }
+        w.sessions[0].open(pod, logs: false)
+        try await wait("Pod YAML") { w.current?.currentDocument?.canEditYAML == true }
+        guard let doc = w.current?.currentDocument, let editor = w.changeWindow(w.sessions[0], doc, .apply)
+        else { throw Failure("stream permission editor") }
+        defer { editor.window?.close() }
+        try await wait("editor") { editor.phase == "draft" && !editor.yaml.isEmpty }
+        try await denied("streams-forbidden", .terminal)
+        guard editor.phase == "draft", w.sessions[0].currentDocument?.canEditYAML == true else {
+            throw Failure("exec-only denial cleared Pod YAML")
+        }
+        try await denied("document-forbidden", .forward)
+        guard editor.phase == "invalid", editor.yaml.isEmpty, w.sessions[0].isOnline,
+            w.sessions[0].currentDocument?.stage == "rbac", w.sessions[0].currentDocument?.body.isEmpty == true
+        else { throw Failure("forward preflight GET denial retained Pod YAML") }
+        try await denied("document-unauthorized", .terminal)
+        guard w.sessions[0].stage == "auth", w.sessions[0].state == "blocked",
+            w.sessions[0].documents.isEmpty, w.sessions[0].pods.isEmpty, !w.sessions[0].active
+        else { throw Failure("stream 401 retained Alpha session") }
+        w.simulate(.normal)
+        w.connect(alpha.id)
+        try await wait("reconnect") { w.sessions[0].isOnline }
+        guard w.openStream(alpha, pod, .forward) == nil, w.streams.isEmpty else {
+            throw Failure("stale stream action after reauthentication")
+        }
+        w.alertText = nil
+        print("PASS background stream 401, Pod GET vs exec-only 403, editor purge and old window isolation")
+    }
+
     func checkForward(_ stream: PodStream) async throws {
         guard qaMode, stream.profile.demo, (1...65535).contains(stream.port),
             let url = URL(string: "http://127.0.0.1:\(stream.port)/")

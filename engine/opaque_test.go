@@ -248,7 +248,7 @@ func TestOpaqueValidationAndProtection(t *testing.T) {
 	target := secretTarget{secretRequest: q}
 	for _, entry := range [][2]string{{"meta.helm.sh/release-name", "test"}, {"owner", "Helm"}, {"app.kubernetes.io/managed-by", "Helm"},
 		{"kubernetes.io/service-account.name", "test"}, {"macubernetes.io/protect-delete", "true"}, {"external-secrets.io/type", "test"}} {
-		o := opaqueObject{APIVersion: "v1", Kind: "Secret", Type: "Opaque"}
+		o := opaqueObject{mutationStatus: mutationStatus{APIVersion: "v1", Kind: "Secret"}, Type: "Opaque"}
 		o.Metadata.UID, o.Metadata.ResourceVersion, o.Metadata.Name, o.Metadata.Namespace = q.UID, q.ResourceVersion, q.Name, q.Namespace
 		o.Metadata.Annotations = map[string]string{entry[0]: entry[1]}
 		if bad := target.validateObject(o, false); bad == nil || bad.stage != "protected" {

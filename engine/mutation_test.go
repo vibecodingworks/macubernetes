@@ -165,7 +165,7 @@ func (l *mutationLab) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if r.Method == "DELETE" {
-		io.WriteString(w, `{"kind":"Status","status":"Success","details":{"name":"web","uid":"u1"}}`)
+		io.WriteString(w, `{"apiVersion":"v1","kind":"Status","status":"Success","details":{"name":"web","uid":"u1"}}`)
 	} else {
 		json.NewEncoder(w).Encode(next)
 	}

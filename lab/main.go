@@ -93,11 +93,11 @@ func (l *lab) modeFor(cluster string) string {
 func (l *lab) switchMode(mode string) {
 	switch mode {
 	case "normal", "ssh-down", "blackhole", "api-down", "target-down", "forbidden", "nodes-forbidden", "namespaces-forbidden", "unauthorized", "gone",
-		"catalog-forbidden", "document-forbidden", "logs-forbidden", "logs-eof", "logs-deleted", "replaced-during-log", "large-log", "streams-forbidden",
+		"catalog-forbidden", "document-unauthorized", "document-forbidden", "logs-forbidden", "logs-eof", "logs-deleted", "replaced-during-log", "large-log", "streams-forbidden",
 		"replaced-before-stream", "replaced-during-stream", "metrics-unavailable", "metrics-forbidden",
 		"secrets-forbidden", "reveal-forbidden", "reveal-replaced", "secrets-no-metadata",
 		"secret-immutable", "secret-owned", "secret-protected", "secret-nonopaque", "secret-helm",
-		"secret-managed", "secret-finalizer", "secret-mutated",
+		"secret-managed", "secret-finalizer", "secret-mutated", "secret-postflight-unauthorized",
 		"write-forbidden", "write-invalid", "write-conflict", "write-missing", "write-unknown", "write-stale":
 	default:
 		return
@@ -106,6 +106,7 @@ func (l *lab) switchMode(mode string) {
 		return
 	}
 	l.replaced.Store("")
+	l.opaque.denyNamespace.Store(nil)
 	l.mode.Store(mode)
 	l.log.Printf("tunnel mode %s", mode)
 	if mode == "ssh-down" {

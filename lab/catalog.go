@@ -122,6 +122,10 @@ func (l *lab) catalog(id, path string, watch bool, send func(any), status func(i
 				return true
 			}
 		}
+		if mode == "document-unauthorized" && name != "" {
+			status(http.StatusUnauthorized, "Unauthorized")
+			return true
+		}
 		if (mode == "catalog-forbidden" && name == "") || (mode == "document-forbidden" && name != "") {
 			status(http.StatusForbidden, "Forbidden")
 			return true

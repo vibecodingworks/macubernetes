@@ -17,6 +17,8 @@ struct Profile: Codable, Identifiable, Equatable, Sendable {
 struct ClusterInfo: Codable, Identifiable {
     var name: String, server: String, user: String, namespace: String, exec: String,
         execDigest: String
+    var issue: String?, optionsIssue: String?
+    var hasProxy: Bool?, needsSelection: Bool?
     var id: String { name }
 }
 struct Pod: Codable, Identifiable, Equatable, Sendable {
@@ -36,6 +38,7 @@ struct Pod: Codable, Identifiable, Equatable, Sendable {
 struct Event: Codable, Sendable {
     var state: String, stage: String, message: String, retry: Int
     var pods: [Pod]?, server: String, version: String
+    var credentialScope: String?
 }
 enum Route: String, CaseIterable, Identifiable {
     case pods = "Pods"
@@ -128,11 +131,17 @@ func clockStamp(_ date: Date?) -> String {
 }
 
 struct Session: Identifiable {
+    init(profile: Profile, active: Bool = false) {
+        self.profile = profile
+        self.active = active
+    }
     var profile: Profile
     var id: String { profile.id }
     var state = "idle" {
         didSet {
             if oldValue == "online", state != "online" {
+                // A Go retry can replace the API client without replacing the subscription.
+                connectionEpoch = UUID()
                 for i in documents.indices where documents[i].loaded != nil {
                     documents[i].fromEarlierConnection = true
                 }
@@ -143,6 +152,9 @@ struct Session: Identifiable {
     var logs = [LogItem](), changes = [LogItem]()
     var updated: Date?, retryDate: Date?
     var accessEpoch = UUID()
+    private(set) var credentialScope: String?
+    private(set) var connectionEpoch = UUID()
+    private var deniedDocuments: [String: [String: UUID]] = [:]
     var snapshot: PodSnapshot = .empty
     var pods: [Pod] { snapshot.rows }
     var selected: String?
@@ -187,12 +199,46 @@ struct Session: Identifiable {
     mutating func refilter() {
         filtered = snapshot.filter(namespace: space, node: node, query: search)
     }
+    func documentAccessEpoch(resource: String, namespace: String) -> UUID? {
+        deniedDocuments[resource]?[namespace]
+    }
+    mutating func revokeDocumentAccess(resource: String, namespace: String, message: String) {
+        deniedDocuments[resource, default: [:]][namespace] = UUID()
+        // A log snapshot depends on the same Pod GET used to verify its UID.
+        // Deny paused and background logs too, even when YAML triggered the 403.
+        for i in documents.indices
+        where documents[i].resource == resource && documents[i].namespace == namespace
+            && (!documents[i].isLog || resource == "pods")
+        {
+            documents[i].deny(message)
+        }
+    }
     mutating func clearSensitiveSnapshots() {
+        // A 401 on a single GET can arrive while an authenticated Watch still streams.
+        // Fence queued events before clearing the data and require an explicit reconnect.
+        if state != "blocked" {
+            state = "blocked"
+            stage = "auth"
+            message = "身份认证已失效（401），请检查凭据后重新连接。"
+            log("AUTH", message, true)
+        }
+        active = false
+        retryDate = nil
+        generation = UUID()
+        clearAccessData()
+    }
+    // Rotation is an automatic reconnect within the same subscription. Fence
+    // old editors, terminals and documents without cancelling the new Watch.
+    private mutating func clearAccessData() {
         accessEpoch = UUID()
+        deniedDocuments = [:]
         snapshot = .empty
         filtered = []
         updated = nil
         selected = nil
+        space = ""
+        node = ""
+        search = ""
         changes = []
         directory = [:]
         catalog = [:]
@@ -206,6 +252,13 @@ struct Session: Identifiable {
         if logs.count > 90 { logs.removeFirst(logs.count - 90) }
     }
     mutating func apply(_ e: Event, prepared: PodSnapshot?) {
+        if let scope = e.credentialScope {
+            if let previous = credentialScope, scope != previous {
+                clearAccessData()
+                log("AUTH", "已重新核对连接凭据，已清除上一身份的快照。", true)
+            }
+            credentialScope = scope
+        }
         if !e.server.isEmpty { server = e.server }
         if !e.version.isEmpty { version = e.version }
         let previous = state
@@ -216,7 +269,7 @@ struct Session: Identifiable {
         if previous != state || state != "online" {
             log(stage.uppercased(), message.isEmpty ? stateText : message, offline)
         }
-        if e.state == "blocked" && ["auth", "rbac"].contains(e.stage) {
+        if e.state == "blocked" && ["auth", "rbac", "config", "tls"].contains(e.stage) {
             clearSensitiveSnapshots()
             return
         }

@@ -41,8 +41,7 @@ struct OpaqueSheet: View {
                     Button(
                         [.naming, .loading, .draft, .validating, .preview].contains(model.phase) ? "取消" : "关闭"
                     ) {
-                        model.invalidate()
-                        dismiss()
+                        model.requestClose()
                     }.keyboardShortcut(.cancelAction).disabled(model.phase == .sending)
                     Spacer()
                     actions
@@ -50,7 +49,10 @@ struct OpaqueSheet: View {
             }.padding(16)
         }
         .frame(width: 688, height: model.phase == .naming ? 278 : 498)
-        .interactiveDismissDisabled(model.phase == .sending)
+        .interactiveDismissDisabled(model.awaitingResult)
+        .onChange(of: model.dismissRequested) { _, requested in
+            if requested { dismiss() }
+        }
         .onAppear { if model.phase == .loading { model.begin() } }
         .onDisappear { model.invalidate() }
         .onReceive(
@@ -115,6 +117,7 @@ struct OpaqueSheet: View {
         case .sending: pending("正在提交，请勿重复操作…")
         case .checking: pending("正在只读核对结果…")
         case .ambiguous: status("结果待确认，请勿重新提交", "questionmark.circle")
+        case .manualCheck: status("结果待确认，请手动核对原实例", "exclamationmark.triangle")
         case .committed: status("服务端已接受变更", "checkmark.circle")
         case .verified: status("已核对服务端状态", "checkmark.circle")
         case .invalid: status("此操作已失效", "lock")

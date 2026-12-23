@@ -48,12 +48,16 @@ final class Workspace: ObservableObject {
     weak var secretWriter: OpaqueEditor?
     var needsQuitConfirmation: Bool {
         changes.values.contains { $0.awaitingResult || $0.hasDraft }
-            || secretWriter.map { [.sending, .checking, .ambiguous].contains($0.phase) } == true
+            || secretWriter?.awaitingResult == true
     }
     var streams = [String: PodStream]()
     var terminals = [UUID: ClusterTerminal]()
     @Published var sessions: [Session] = [] {
         didSet {
+            for session in sessions where session.state == "blocked" && !session.active {
+                subscriptions.removeValue(forKey: session.id)?.cancel()
+            }
+            secretWriter?.validate()
             if !changes.isEmpty {
                 for item in changes.values { item.validate(sessions) }
             }
@@ -77,35 +81,31 @@ final class Workspace: ObservableObject {
     private var engine: Worker?, lab: Worker?
     private var epoch = UUID(), labEpoch = UUID(), directory: URL?
     private var subscriptions: [String: Task<Void, Never>] = [:]
-    private let storage = FileManager.default.urls(
-        for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Macubernetes")
+    private var subscriptionSequence: UInt64 = 0
+    private var connectionStore: ConnectionStore? = {
+        if qaMode {
+            return SelfCheckPaths.sandbox.map { ConnectionStore(directory: $0.appendingPathComponent("Profiles")) }
+        }
+        guard !benchMode else { return nil }
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return ConnectionStore(directory: base.appendingPathComponent("Macubernetes"))
+    }()
     private var canWrite = true
     var index: Int? { sessions.firstIndex { $0.id == selection } }
     var current: Session? { index.map { sessions[$0] } }
     var pid: pid_t? { engine?.process.processIdentifier }
 
     func start() {
-        if !benchMode {
-            let file = storage.appendingPathComponent("connections.json")
-            if FileManager.default.fileExists(atPath: file.path) {
-                do {
-                    let configs = try JSONDecoder().decode([Profile].self, from: Data(contentsOf: file))
-                    guard Set(configs.map { $0.id }).count == configs.count,
-                        configs.allSatisfy({ !$0.demo && UUID(uuidString: $0.id) != nil })
-                    else { throw Failure("配置重复") }
-                    sessions = configs.map { p in
-                        var profile = p
-                        profile.trustExec = false
-                        profile.execDigest = ""
-                        return layout.restoring(Session(profile: profile))
-                    }
-                    selection = sessions.first?.id ?? "tunnel"
-                } catch {
-                    canWrite = false
-                    alertText = "无法读取 connections.json，已暂停保存以保护原文件。"
-                }
+        do {
+            if let configs = try connectionStore?.load() {
+                sessions = configs.map { layout.restoring(Session(profile: $0)) }
+                selection = sessions.first?.id ?? "tunnel"
             }
+        } catch {
+            canWrite = false
+            alertText = "无法读取 connections.json，已暂停保存以保护原文件。"
+        }
+        if !benchMode {
             labEnabled = !UserDefaults.standard.bool(forKey: "hideLab")
             if sessions.contains(where: { $0.id == layout.last })
                 || (labEnabled && ["direct", "tunnel"].contains(layout.last))
@@ -129,7 +129,16 @@ final class Workspace: ObservableObject {
         monitor?.cancel()
         endEngine()
     }
+    // A Secret sheet belongs to its resource view. Removing the parent can dismiss it
+    // even when interactive dismissal is disabled and a spent receipt is no longer usable.
+    private func canRemoveHost(for matches: (Profile) -> Bool) -> Bool {
+        guard let writer = secretWriter, writer.awaitingResult, matches(writer.profile) else { return true }
+        alertText = "Secret 变更结果待确认。请先在原实例核对并关闭变更窗口。"
+        return false
+    }
     func toggleLab() {
+        if labEnabled && !canRemoveHost(for: { $0.demo }) { return }
+        if labEnabled && !confirmConnectionChange("关闭实验环境", affecting: { $0.demo }) { return }
         labEnabled.toggle()
         if !benchMode { UserDefaults.standard.set(!labEnabled, forKey: "hideLab") }
         if labEnabled {
@@ -146,6 +155,8 @@ final class Workspace: ObservableObject {
         demo = .normal
     }
     func startLab() {
+        guard canRemoveHost(for: { $0.demo }) else { return }
+        guard confirmConnectionChange("重建实验环境", affecting: { $0.demo }) else { return }
         let run = UUID()
         labEpoch = run
         labStatus = "正在创建本机实验集群"
@@ -202,7 +213,16 @@ final class Workspace: ObservableObject {
             }
         } catch { labStatus = "无法启动本机实验环境" }
     }
+    func simulateForCheck(_ mode: String) throws {
+        guard qaMode, let lab, lab.process.isRunning, sessions.allSatisfy({ $0.profile.demo }) else {
+            throw Failure("Expected an isolated Lab")
+        }
+        try lab.send(mode)
+    }
     func simulate(_ mode: DemoMode) {
+        if mode == .blackhole || mode == .down {
+            guard confirmConnectionChange("模拟断线", affecting: { $0.demo && $0.id == "tunnel" }) else { return }
+        }
         do {
             guard let lab, lab.process.isRunning else { throw Failure("实验环境已关闭") }
             try lab.send(mode.rawValue)
@@ -251,6 +271,7 @@ final class Workspace: ObservableObject {
         }
     }
     func supervise() {
+        guard confirmConnectionChange("重启引擎", affecting: { _ in true }) else { return }
         monitor?.cancel()
         let run = UUID()
         epoch = run
@@ -317,13 +338,19 @@ final class Workspace: ObservableObject {
         sessions[i].state = rpc == nil ? "engine" : "connecting"
         sessions[i].message = "正在建立连接"
         guard let client = rpc else { return }
+        // Dispatch and vault reads can finish out of order. Stamp the request
+        // here on the main actor so a late retry cannot evict its successor.
+        subscriptionSequence += 1
+        let sequence = subscriptionSequence
         let profile = sessions[i].profile
         let baseline = sessions[i].updated == nil ? nil : sessions[i].snapshot
+        let scope = sessions[i].credentialScope
         subscriptions[id] = Task.detached { [weak self] in
             var previous = baseline
+            var previousScope = scope
             let payload: String
             do {
-                payload = try await profile.runtimePayload()
+                payload = try await profile.runtimePayload(subscriptionSequence: sequence)
                 try Task.checkCancellation()
             } catch {
                 if !Task.isCancelled {
@@ -339,6 +366,10 @@ final class Workspace: ObservableObject {
                 for try await line in client.subscribe(payload) {
                     try Task.checkCancellation()
                     let e = try JSONDecoder().decode(Event.self, from: Data(line.utf8))
+                    if let current = e.credentialScope, current != previousScope {
+                        previousScope = current
+                        previous = nil
+                    }
                     let next = e.pods.map { PodSnapshot($0, previous: previous) }
                     try Task.checkCancellation()
                     await self?.accept(id, generation, e, prepared: next)
@@ -372,6 +403,7 @@ final class Workspace: ObservableObject {
         }
     }
     func pause(_ id: String) {
+        guard confirmConnectionChange("断开连接", affecting: { $0.id == id }) else { return }
         guard let i = sessions.firstIndex(where: { $0.id == id }) else { return }
         subscriptions.removeValue(forKey: id)?.cancel()
         sessions[i].generation = UUID()
@@ -381,57 +413,52 @@ final class Workspace: ObservableObject {
         sessions[i].message = "已暂停连接"
         sessions[i].log("LOCAL", "手动断开")
     }
-    private func persist(_ proposed: [Session]) throws {
+    private func prepareChange(_ profile: Profile, removing: Bool = false) async throws -> ConnectionStore.Pending?
+    {
         guard canWrite else { throw Failure("请先修复 connections.json") }
-        guard !benchMode else { return }
-        let fs = FileManager.default
-        try fs.createDirectory(
-            at: storage, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        // Recheck every record here, even when saving via a non-UI caller or
-        // rewriting the remaining records after removing another connection.
-        let records = try proposed.filter { !$0.profile.demo }.map { s in
-            var p = s.profile
-            p.trustExec = false
-            p.execDigest = ""
-            try p.validateMetadata()
-            return p
+        var records = sessions.map(\.profile).filter { !$0.demo }
+        if removing {
+            records.removeAll { $0.id == profile.id }
+        } else if let i = records.firstIndex(where: { $0.id == profile.id }) {
+            records[i] = profile
+        } else {
+            records.append(profile)
         }
-        let path = storage.appendingPathComponent("connections.json")
-        try Self.replaceMetadata(JSONEncoder().encode(records), at: path)
+        return try await connectionStore?.prepare(records)
     }
 
-    // Do not report failure after committing the new vault reference. The caller
-    // rolls back the new encrypted file on any thrown error.
-    static func replaceMetadata(_ data: Data, at path: URL) throws {
-        let tmp = path.deletingLastPathComponent().appendingPathComponent(".connections-" + UUID().uuidString)
-        let fd = Darwin.open(tmp.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw Failure("无法创建本地连接记录。") }
-        defer { _ = unlink(tmp.path) }
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        try handle.write(contentsOf: data)
-        try handle.synchronize()
-        try handle.close()
-        guard Darwin.rename(tmp.path, path.path) == 0 else { throw Failure("无法更新本地连接记录。") }
-    }
     func saveDraft(_ profile: Profile, contents: String) async throws {
         try profile.validateMetadata()
         var next = profile
-        let old = sessions.first(where: { $0.id == profile.id })?.profile.managedID
+        let previous = sessions.first(where: { $0.id == profile.id })?.profile
         guard !profile.demo, !contents.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             contents.utf8.count <= Profile.kubeconfigLimit
         else {
             throw Failure("请导入或粘贴有效的 kubeconfig。")
         }
+        guard let rpc else { throw Failure("引擎尚未就绪，请稍后重试。") }
+        try await profile.validateDraft(contents: contents, via: rpc)
         let newID = try await ConfigVault.shared.write(contents)
         next.file = "managed://" + newID
         do {
+            let pending = try await prepareChange(next)
             try Task.checkCancellation()
-            try save(next)
+            // The Keychain operation may have suspended while another window changed the target.
+            guard sessions.first(where: { $0.id == profile.id })?.profile == previous else {
+                throw Failure("原连接已变化，请关闭并重新编辑。")
+            }
+            guard canRemoveHost(for: { $0.id == profile.id }),
+                confirmConnectionChange("更新连接", affecting: { $0.id == profile.id })
+            else {
+                throw Failure("未更新连接，已保留原配置。")
+            }
+            if let pending { try connectionStore?.commit(pending) }
+            activate(next)
         } catch {
             try? await ConfigVault.shared.remove(newID)
             throw error
         }
-        if let old, old != next.managedID { purgeIfUnused(old) }
+        if let old = previous?.managedID, old != next.managedID { purgeIfUnused(old) }
     }
     private func purgeIfUnused(_ id: String) {
         guard !sessions.contains(where: { $0.profile.managedID == id }) else { return }
@@ -439,7 +466,7 @@ final class Workspace: ObservableObject {
             do { try await ConfigVault.shared.remove(id) } catch { alertText = "本地连接已更新，但旧的加密副本未能移除。" }
         }
     }
-    private func save(_ profile: Profile) throws {
+    private func activate(_ profile: Profile) {
         guard !profile.demo else { return }
         var next = sessions
         if let i = next.firstIndex(where: { $0.id == profile.id }) {
@@ -447,19 +474,26 @@ final class Workspace: ObservableObject {
         } else {
             next.append(Session(profile: profile))
         }
-        try persist(next)
         sessions = next
         selection = profile.id
         editing = nil
         connect(profile.id)
     }
-    func remove(_ profile: Profile) {
-        guard !profile.demo else { return }
-        let next = sessions.filter { $0.id != profile.id }
-        do { try persist(next) } catch {
+    func remove(_ profile: Profile) async {
+        guard !profile.demo, sessions.contains(where: { $0.profile == profile }) else { return }
+        do {
+            let pending = try await prepareChange(profile, removing: true)
+            try Task.checkCancellation()
+            guard sessions.contains(where: { $0.profile == profile }),
+                canRemoveHost(for: { $0.id == profile.id }),
+                confirmConnectionChange("移除连接", affecting: { $0.id == profile.id })
+            else { return }
+            if let pending { try connectionStore?.commit(pending) }
+        } catch {
             alertText = error.localizedDescription
             return
         }
+        let next = sessions.filter { $0.id != profile.id }
         subscriptions.removeValue(forKey: profile.id)?.cancel()
         sessions = next
         folders.move(profile.id, to: nil)

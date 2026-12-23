@@ -111,7 +111,8 @@ func (t secretTarget) send(ctx context.Context, patch map[string][]byte, dry boo
 		}
 		return obj, uncertain
 	}
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusAccepted {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted &&
+		!(t.Action == "create" && resp.StatusCode == http.StatusCreated) {
 		resp.Body.Close()
 		if !dry && (resp.StatusCode < 300 || resp.StatusCode >= 500 || resp.StatusCode == 408) {
 			return obj, uncertain
@@ -124,8 +125,7 @@ func (t secretTarget) send(ctx context.Context, patch map[string][]byte, dry boo
 		}
 		return obj, uncertain
 	}
-	if t.Action == "delete" && obj.Kind == "Status" && obj.Status == "Success" &&
-		(obj.Details.Name == "" || obj.Details.Name == t.Name) && (obj.Details.UID == "" || obj.Details.UID == t.UID) {
+	if t.Action == "delete" && obj.confirmsDelete("", "secrets", "Secret", t.Name, t.UID) {
 		return obj, nil
 	}
 	if bad := t.validateObject(obj, dry && t.Action == "create"); bad != nil {

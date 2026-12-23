@@ -50,7 +50,8 @@ struct DirectoryBrowser: View {
     @FocusState private var focused: Bool
 
     private var request: DirectoryRequest {
-        DirectoryRequest(id: s.id, generation: s.generation, route: s.route, online: s.isOnline, refresh: refresh)
+        DirectoryRequest(
+            id: s.id, generation: s.connectionEpoch, route: s.route, online: s.isOnline, refresh: refresh)
     }
     private var listing: ResourceListing { s.directory[s.route] ?? ResourceListing() }
     private var byNode: Bool { s.route == .nodes }
@@ -64,7 +65,7 @@ struct DirectoryBrowser: View {
     var body: some View {
         let key = request
         let page = listing
-        let counts = podCounts()
+        let counts = byNode ? s.snapshot.byNode : s.snapshot.byNamespace
         let fallback = page.updated == nil && page.stage != "auth" && (!page.error.isEmpty || !s.isOnline)
         let source = fallback ? counts.keys.sorted().map { ResourceRow(name: $0) } : page.items
         let term = page.search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -156,16 +157,6 @@ struct DirectoryBrowser: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func podCounts() -> [String: Int] {
-        var counts: [String: Int] = [:]
-        let nodes = byNode
-        for p in s.pods {
-            let name = nodes ? p.node : p.namespace
-            if !name.isEmpty { counts[name, default: 0] += 1 }
-        }
-        return counts
-    }
-
     private func openPods(_ name: String) {
         let scope = s.profile.namespace
         guard byNode || scope.isEmpty || scope == name else { return }
@@ -209,7 +200,10 @@ struct DirectoryBrowser: View {
         } else if result.stage == "rbac" || result.stage == "auth" {
             next.items = []
             next.updated = nil
-            if result.stage == "auth" { s.clearSensitiveSnapshots() }
+            if result.stage == "auth" {
+                s.clearSensitiveSnapshots()
+                return
+            }
         }
         s.directory[key.route] = next
     }

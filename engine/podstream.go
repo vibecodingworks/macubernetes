@@ -31,12 +31,13 @@ type streamRequest struct {
 }
 
 type streamEvent struct {
-	StreamID  string `json:"streamID"`
-	State     string `json:"state"`
-	Stage     string `json:"stage"`
-	Error     string `json:"error"`
-	Text      string `json:"text"`
-	LocalPort int    `json:"localPort"`
+	ReadDenied bool   `json:"readDenied,omitempty"`
+	StreamID   string `json:"streamID"`
+	State      string `json:"state"`
+	Stage      string `json:"stage"`
+	Error      string `json:"error"`
+	Text       string `json:"text"`
+	LocalPort  int    `json:"localPort"`
 }
 
 type streamControl struct {
@@ -67,7 +68,7 @@ const (
 var streamIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
 
 func streamFailure(id string, bad *problem) streamEvent {
-	return streamEvent{StreamID: id, State: "error", Stage: bad.stage, Error: bad.message}
+	return streamEvent{StreamID: id, State: "error", Stage: bad.stage, Error: bad.message, ReadDenied: bad.readDenied}
 }
 
 func validSize(columns, rows int) bool {
@@ -156,10 +157,38 @@ func (s *server) register(id string, p *podStream) *problem {
 		return blocked("session", "会话标识重复，请重新打开。")
 	}
 	if len(s.streams) >= maxPodStreams {
-		return blocked("session", "请先关闭部分终端或端口转发。")
+		// A canceled stream still owns its ID and a bounded RPC slot until
+		// Send returns, but it no longer competes with healthy API sessions.
+		active := 0
+		for _, other := range s.streams {
+			if other.ctx.Err() == nil && other.live.lifetime.Err() == nil && s.active[other.live.profile.ID].live == other.live {
+				active++
+			}
+		}
+		if active >= maxPodStreams {
+			return blocked("session", "请先关闭部分日志、终端或端口转发。")
+		}
 	}
 	s.streams[id] = p
 	return nil
+}
+
+// Cancel only the upstream request if delivery stalls. The gRPC handler
+// remains the sole sender and must not return before Send itself completes.
+func boundedPodSend[T any](p *podStream, send func(T) bool) func(T) bool {
+	expire := func() { p.cancel(blocked("session", "输出超时，会话已关闭。请重新打开。")) }
+	return func(event T) bool {
+		if p.ctx.Err() != nil || p.live.lifetime.Err() != nil {
+			return false
+		}
+		timer := time.AfterFunc(streamDeliveryTimeout, expire)
+		ok := send(event)
+		if !timer.Stop() {
+			expire() // Ensure the cause is visible even if the callback has only just started.
+			return false
+		}
+		return ok
+	}
 }
 
 func streamOffline() *problem {
@@ -237,7 +266,7 @@ func (s *server) runPodStream(parent context.Context, q streamRequest, terminal 
 	defer stop()
 	timer := time.AfterFunc(12*time.Second, func() { cancel(blocked("api", "建立会话超时，请检查网络和代理的 SPDY 支持。")) })
 	defer timer.Stop()
-	bad = p.run(q, path, timer, send)
+	bad = p.run(q, path, timer, boundedPodSend(p, send))
 	if cause, ok := context.Cause(ctx).(*problem); ok {
 		return cause
 	}

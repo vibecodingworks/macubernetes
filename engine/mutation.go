@@ -25,6 +25,7 @@ type mutationRequest struct {
 }
 
 type mutationResult struct {
+	ReadDenied      bool   `json:"readDenied,omitempty"`
 	State           string `json:"state"`
 	Stage           string `json:"stage"`
 	Error           string `json:"error"`
@@ -60,6 +61,13 @@ type mutationPlan struct {
 
 func mutationFailure(bad *problem) mutationResult {
 	return mutationResult{State: "error", Stage: bad.stage, Error: bad.message}
+}
+
+// Do not invalidate an editor just because a write verb was denied.
+func mutationReadFailure(bad *problem) mutationResult {
+	result := mutationFailure(bad)
+	result.ReadDenied = bad.stage == "rbac"
+	return result
 }
 func staleMutation() *problem {
 	return blocked("stale", "目标不存在或已变化，请刷新对象并重新预览。")
@@ -232,7 +240,7 @@ func (s *server) mutate(parent context.Context, command string, q mutationReques
 		// the mutation request, which close the race after this final GET.
 		obj, bad := target.current(ctx)
 		if bad != nil {
-			return mutationFailure(bad)
+			return mutationReadFailure(bad)
 		}
 		if !time.Now().Before(plan.expires) || obj.version() != plan.version {
 			return mutationFailure(staleMutation())
@@ -258,16 +266,21 @@ func (s *server) mutate(parent context.Context, command string, q mutationReques
 			// A client timeout or an invalid success body is not evidence
 			// that the API rejected the write. Never automatically replay.
 			msg := "提交结果未知，请只读核对当前对象，避免重复操作。"
+			outcome := mutationResult{State: "ambiguous", Stage: "ambiguous", Error: msg, Hint: plan.hint, ResourceVersion: plan.version}
 			if ctx.Err() == nil && s.currentClient(q.Profile) == live {
-				msg += " " + target.verify(ctx, plan).Hint
+				check := target.verify(ctx, plan)
+				outcome.Error += " " + check.Hint
+				if check.Stage == "auth" || check.ReadDenied {
+					outcome.Stage, outcome.ReadDenied = check.Stage, check.ReadDenied
+				}
 			}
-			return mutationResult{State: "ambiguous", Stage: "ambiguous", Error: msg, Hint: plan.hint, ResourceVersion: plan.version}
+			return outcome
 		}
 		return mutationResult{State: "committed", ResourceVersion: result.version(), Hint: plan.hint}
 	case "editDocument", "previewMutation":
 		obj, bad := target.current(ctx)
 		if bad != nil {
-			return mutationFailure(bad)
+			return mutationReadFailure(bad)
 		}
 		if q.ResourceVersion != "" && obj.version() != q.ResourceVersion {
 			return mutationFailure(staleMutation())

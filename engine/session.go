@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
+	"slices"
 	"time"
 )
 
@@ -14,11 +16,13 @@ type session struct {
 	tunnel          *tunnel
 	destination     string
 	server, version string
-	online          bool
+	credentialScope string
+	onlineSince     time.Time
 }
 
 func (s *session) report(state, stage, message string, retry int, pods []Pod) {
-	s.emit(Event{State: state, Stage: stage, Message: message, Retry: retry, Pods: pods, Server: s.server, Version: s.version})
+	s.emit(Event{State: state, Stage: stage, Message: message, Retry: retry, Pods: pods,
+		Server: s.server, Version: s.version, CredentialScope: s.credentialScope})
 }
 func (s *session) closeTunnel() {
 	if s.tunnel != nil {
@@ -54,14 +58,16 @@ func RunSession(ctx context.Context, p Profile, emit func(Event)) {
 func (s *session) run(ctx context.Context) {
 	defer s.closeTunnel()
 	backoff := 1
+	retryingSSH := false
 	for ctx.Err() == nil {
-		s.online = false
+		s.onlineSince = time.Time{}
 		s.report("connecting", "config", "正在读取所选 context。", 0, nil)
 		bad := s.attempt(ctx)
 		if ctx.Err() != nil {
 			return
 		}
 		if bad == nil {
+			backoff = 1
 			continue
 		} // scheduled credential refresh
 		bad = s.tunnelProblem(ctx, bad)
@@ -76,12 +82,17 @@ func (s *session) run(ctx context.Context) {
 			s.report("blocked", bad.stage, bad.message, 0, clear)
 			return
 		}
-		if bad.stage == "ssh" {
+		sshFailure := bad.stage == "ssh"
+		if sshFailure {
 			s.closeTunnel()
 		}
-		if s.online {
+		// A short Watch may end with EOF or an API error. Require sustained
+		// availability before resetting its delay. A new tunnel failure after
+		// recovery should not inherit the previous API outage's backoff.
+		if !s.onlineSince.IsZero() && (sshFailure != retryingSSH || time.Since(s.onlineSince) >= 5*time.Second) {
 			backoff = 1
 		}
+		retryingSSH = sshFailure
 		s.report("retrying", bad.stage, bad.message, backoff, nil)
 		delay := time.Duration(backoff) * time.Second
 		delay = delay*9/10 + time.Duration(rand.Int64N(int64(delay)/10))
@@ -93,13 +104,57 @@ func (s *session) run(ctx context.Context) {
 		backoff = min(30, backoff*2)
 	}
 }
+
+var credentialsRotated = errors.New("credentials rotated")
+
+func watchCredentials(ctx context.Context, cancel context.CancelCauseFunc, files []credentialFile) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for n := 1; ; n++ {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if credentialsChanged(files, n%60 == 0) {
+				cancel(credentialsRotated)
+				return
+			}
+		}
+	}
+}
+
 func (s *session) attempt(parent context.Context) *problem {
-	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
-	c, bad := resolve(ctx, s.p)
+	c, bad := resolve(parent, s.p)
 	if bad != nil {
 		return bad
 	}
+	s.credentialScope = c.credentialScope(s.p)
+	// Expiry also invalidates a blocked List, a relist in progress and
+	// borrowers of the online client. Only the next attempt reads new bytes.
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
+	if !c.expires.IsZero() {
+		timer := time.AfterFunc(time.Until(c.expires), func() { cancel(credentialsRotated) })
+		defer timer.Stop()
+	}
+	if len(c.externalFiles) > 0 {
+		go watchCredentials(ctx, cancel, slices.Clone(c.externalFiles))
+	}
+	bad = s.connect(ctx, c)
+	if context.Cause(ctx) == credentialsRotated {
+		return nil
+	}
+	// A server can reject the replaced credential before the first tick.
+	if ctx.Err() == nil && bad != nil && (bad.stage == "auth" || bad.stage == "tls" || bad.stage == "rbac") &&
+		credentialsChanged(c.externalFiles, true) {
+		return nil
+	}
+	return bad
+}
+
+func (s *session) connect(parent context.Context, c *targetConfig) *problem {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
 	s.server = c.url.String()
 	s.version = ""
 	if s.p.SSH {
@@ -115,6 +170,7 @@ func (s *session) attempt(parent context.Context) *problem {
 		}
 		if s.tunnel == nil {
 			s.report("ssh", "ssh", "正在验证跳板机身份并建立本地转发。", 0, nil)
+			var bad *problem
 			s.tunnel, bad = openTunnel(ctx, s.p, c.url)
 			if bad != nil {
 				return bad
@@ -150,23 +206,19 @@ func (s *session) attempt(parent context.Context) *problem {
 		return networkIssue(ctx.Err())
 	}
 	s.report("syncing", "api", "正在获取 Pod 列表并订阅变更。", 0, nil)
-	var refresh <-chan time.Time
-	if !c.expires.IsZero() {
-		refresh = time.After(time.Until(c.expires))
-	}
 	for n := 0; ; n++ {
 		data, rv, bad := k.list(ctx)
 		if bad != nil {
 			return bad
 		}
-		bad = s.follow(ctx, k, data, rv, refresh)
+		bad = s.follow(ctx, k, data, rv)
 		if bad != expiredVersion || n >= 2 {
 			return bad
 		}
 		s.report("syncing", "watch", bad.message, 0, nil)
 	}
 }
-func (s *session) follow(parent context.Context, k *kube, data podCache, rv string, refresh <-chan time.Time) *problem {
+func (s *session) follow(parent context.Context, k *kube, data podCache, rv string) *problem {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	feed := make(chan change, 64)
@@ -179,15 +231,34 @@ func (s *session) follow(parent context.Context, k *kube, data podCache, rv stri
 	}
 	begin(rv)
 	publish := func() { s.report("online", "watch", "Pod 列表已同步，正在订阅变更。", 0, data.rows()) }
-	var flush <-chan time.Time
+	var flush, grace <-chan time.Time
 	ready := false
 	var live *activeClient
+	activate := func() {
+		grace = nil
+		ready = true
+		if s.tunnel != nil {
+			s.tunnel.log.clear()
+		}
+		s.onlineSince = time.Now()
+		if s.expose != nil {
+			// A fresh scope is required even after a 410 and same-client re-list.
+			live = &activeClient{profile: s.p, lifetime: ctx, client: k}
+			s.expose(live)
+		}
+		publish()
+	}
+	defer func() {
+		if live != nil {
+			s.expose(nil)
+		}
+	}()
 	for {
 		select {
 		case <-ctx.Done():
 			return networkIssue(ctx.Err())
-		case <-refresh:
-			return nil
+		case <-grace:
+			activate()
 		case <-flush:
 			flush = nil
 			publish()
@@ -202,31 +273,24 @@ func (s *session) follow(parent context.Context, k *kube, data podCache, rv stri
 			if c.rv != "" {
 				rv = c.rv
 			}
-			switch c.kind {
-			case "ready":
+			if c.kind == "ready" {
 				if !ready {
-					ready = true
-					if s.tunnel != nil {
-						s.tunnel.log.clear()
-					}
-					s.online = true
-					if s.expose != nil {
-						// A fresh scope is required even after a 410 and same-client re-list.
-						live = &activeClient{profile: s.p, lifetime: ctx, client: k}
-						s.expose(live)
-						defer s.expose(nil)
-					}
-					publish()
+					// HTTP 200 can be followed by an immediate ERROR or EOF.
+					// Do not require traffic to bring a quiet cluster online.
+					grace = time.After(100 * time.Millisecond)
 				}
 				continue
+			}
+			if !ready {
+				activate()
+			}
+			switch c.kind {
 			case "ADDED", "MODIFIED":
 				data[c.pod.UID] = c.pod
 			case "DELETED":
 				delete(data, c.pod.UID)
 			case "BOOKMARK":
 				continue
-			default:
-				return transient("watch", "订阅事件类型无效。")
 			}
 			if s.changed != nil && live != nil {
 				s.changed(live, c.pod, c.kind == "DELETED")

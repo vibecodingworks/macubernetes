@@ -27,7 +27,8 @@ struct ContextSurface: NSViewRepresentable {
         view.terminalDelegate = self
     }
 
-    func start(kubeconfig: String, id: UUID = UUID()) throws {
+    // The lease ID must match openContext so the engine can reclaim this shell's HOME.
+    func start(kubeconfig: String, id: UUID) throws {
         guard !ended, session == nil, kubeconfig.hasPrefix("/"), !kubeconfig.contains(":"),
             !kubeconfig.utf8.contains(0)
         else { throw Failure("本机终端的临时配置路径无效，或会话已经结束。") }
@@ -147,7 +148,9 @@ private final class ContextPTY {
             _ = Darwin.close(fd)
         }
         process.terminate()
-        try? FileManager.default.removeItem(at: home)
+        // The engine removes HOME through its open directory handle on lease release
+        // or disconnect. Walking kubectl caches here would block the main actor and
+        // race that cleanup. Workspace handles abandoned leases after an engine crash.
     }
 
     deinit { close() }

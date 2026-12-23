@@ -48,6 +48,14 @@ extension AppDelegate {
             }
             return m
         }
+        func refresh(_ index: Int, _ id: UUID) async throws {
+            guard let source = w.sessions[index].documents.first(where: { $0.id == id }) else {
+                throw Failure("change source tab missing")
+            }
+            let reply = try await source.read(w.sessions[index].profile, via: client)
+            guard reply.error.isEmpty else { throw Failure("change source readback") }
+            w.sessions[index].received(reply, for: source)
+        }
         let first = try open(.scale)
         guard w.changeWindow(w.sessions[0], doc, .delete) == nil, w.alertText != nil else {
             throw Failure("competing actions")
@@ -68,16 +76,42 @@ extension AppDelegate {
         try await Task.sleep(for: .milliseconds(300))
         try snapshot("change", first.window?.contentView)
         w.selection = "direct"
+        // Hold a real pre-write GET until the commit has lost its response.
+        guard let tabIndex = w.sessions[0].documents.firstIndex(where: { $0.id == doc.id }) else {
+            throw Failure("missing Deployment before refresh")
+        }
+        w.sessions[0].documents[tabIndex].request()
+        let earlier = w.sessions[0].documents[tabIndex]
+        let delayed = try await earlier.read(p, via: client)
+        guard delayed.error.isEmpty, !delayed.text.isEmpty else { throw Failure("pre-write GET") }
         w.simulate(.unknown)
         try await Task.sleep(for: .milliseconds(160))
         guard !w.needsQuitConfirmation else { throw Failure("draft blocked quit") }
         first.submit()
         first.submit()
-        guard applicationShouldTerminate(NSApp) == .terminateCancel else {
+        let generation = w.sessions[0].generation
+        w.requestConnection("tunnel")
+        guard let firstPanel = first.window, !first.windowShouldClose(firstPanel),
+            w.sessions[0].generation == generation,
+            w.connectionWarning("重新连接", affecting: { $0.id == "tunnel" })?.buttons.count == 1,
+            applicationShouldTerminate(NSApp) == .terminateCancel
+        else {
             throw Failure("quit during workload submission")
         }
         try await wait(first, "ambiguous")
-        guard !first.canSubmit, w.needsQuitConfirmation else { throw Failure("unsafe replay or quit") }
+        w.sessions[0].received(delayed, for: earlier)
+        guard let frozen = w.sessions[0].documents.first(where: { $0.id == doc.id }),
+            frozen.revision != earlier.revision, frozen.fromEarlierConnection, !frozen.requestPending,
+            !frozen.canEditYAML, frozen.loaded == earlier.loaded, frozen.body == earlier.body
+        else { throw Failure("late GET re-enabled a document with an uncertain write") }
+        print("PASS pre-write GET discarded after lost response, YAML frozen pending explicit review")
+        w.pause("tunnel")
+        guard !first.canSubmit, w.needsQuitConfirmation, !first.windowShouldClose(firstPanel),
+            w.sessions[0].generation == generation, first.preview != nil,
+            w.connectionWarning("断开连接", affecting: { $0.id == "tunnel" })?.buttons.count == 2
+        else {
+            throw Failure("unsafe replay or quit")
+        }
         try await Task.sleep(for: .milliseconds(180))
         try snapshot("unknown", first.window?.contentView)
         guard let height = first.window?.contentView?.bounds.height, height <= 640 else {
@@ -87,10 +121,18 @@ extension AppDelegate {
         first.check()
         try await wait(first, "verified")
         guard !w.needsQuitConfirmation else { throw Failure("workload verification blocked quit") }
+        first.validate([])
+        guard first.phase == "verified", first.preview == nil, first.initial.isEmpty, !first.awaitingResult,
+            first.confirmation.isEmpty, !first.canSubmit, !w.needsQuitConfirmation
+        else { throw Failure("lost outcome or retained contents after verification") }
+        try await Task.sleep(for: .milliseconds(160))
+        try snapshot("verified-disconnected", first.window?.contentView)
+        print("PASS verified write retained its status after disconnection, diff and receipt purged")
         first.window?.close()
         let other = try await doc.read(w.sessions[1].profile, via: client)
         guard !other.error.isEmpty else { throw Failure("UID separation") }
         w.selection = "tunnel"
+        try await refresh(0, doc.id)
         let apply = try open(.apply)
         try await wait(apply, "draft")
         guard apply.yaml.contains("replicas: 4") else { throw Failure("scale readback") }
@@ -124,6 +166,7 @@ extension AppDelegate {
         else { throw Failure("catalog reload preserving filter") }
         w.sessions[0].catalog[.deployments]?.search = ""
         w.sessions[0].route = .pods
+        try await refresh(0, doc.id)
         let restart = try open(.restart)
         restart.prepare()
         try await wait(restart, "preview")
@@ -154,5 +197,84 @@ extension AppDelegate {
         print(
             "PASS scale, diff, lost response, explicit readback, no replay, cross-instance UID, apply, 409 and protected deletion UI"
         )
+
+        // The Go session can reconnect without a new Swift subscription generation.
+        // An interrupted receipt must keep its warning without touching a replacement tab.
+        let interrupted = try open(.restart)
+        interrupted.prepare()
+        try await wait(interrupted, "preview")
+        interrupted.confirmation = interrupted.target
+        w.simulate(.unknown)
+        try await Task.sleep(for: .milliseconds(180))
+        interrupted.submit()
+        try await wait(interrupted, "ambiguous")
+        w.simulate(.normal)
+        let revision = w.sessions[0].catalog[.deployments]?.revision
+        var reconnected = w.sessions[0]
+        reconnected.state = "retrying"
+        reconnected.state = "online"
+        interrupted.check()
+        interrupted.validate([reconnected])
+        await Task.yield()
+        guard let panel = interrupted.window, interrupted.phase == "invalid", interrupted.preview == nil,
+            interrupted.awaitingResult, !interrupted.windowShouldClose(panel),
+            applicationShouldTerminate(NSApp) == .terminateCancel,
+            w.sessions[0].catalog[.deployments]?.revision == revision
+        else { throw Failure("pending outcome lost on reconnect") }
+        try await Task.sleep(for: .milliseconds(160))
+        try snapshot("manual-check", panel.contentView)
+        panel.close()
+        try await refresh(0, doc.id)
+        print("PASS workload close and quit guards survive connection replacement and receipt removal")
+
+        // Both editors target default/api-gateway. Only Alpha loses GET access.
+        let beta = try await CatalogResponse.fetch(
+            client, profile: w.sessions[1].profile, resource: doc.resource, namespace: doc.namespace)
+        guard let item = beta.snapshot?.items.first(where: { $0.name == doc.name }) else {
+            throw Failure("missing Beta Deployment")
+        }
+        let tab = ResourceDocument(
+            resource: doc.resource, namespace: item.namespace, name: item.name, uid: item.uid, isLog: false)
+        w.sessions[1].documents.append(tab)
+        defer { w.sessions[1].closeTab(tab.id) }
+        try await refresh(1, tab.id)
+        guard w.changeWindow(w.sessions[1], doc, .apply) == nil,
+            let betaDoc = w.sessions[1].documents.first(where: { $0.id == tab.id }),
+            let healthy = w.changeWindow(w.sessions[1], betaDoc, .apply)
+        else { throw Failure("cross-instance editor routing") }
+        w.alertText = nil
+        defer { healthy.window?.close() }
+        try await wait(healthy, "draft")
+        let alpha = try open(.apply)
+        defer {
+            alpha.window?.close()
+            w.simulate(.normal)
+            w.selection = "tunnel"
+        }
+        try await wait(alpha, "draft")
+        alpha.yaml = alpha.yaml.replacingOccurrences(of: "replicas: 2", with: "replicas: 3")
+        guard alpha.canPreview else { throw Failure("missing scoped YAML draft") }
+        w.selection = "direct"
+        try w.simulateForCheck("write-forbidden")
+        try await Task.sleep(for: .milliseconds(180))
+        alpha.prepare()
+        try await wait(alpha, "draft")
+        guard alpha.hasDraft, alpha.canPreview, alpha.info.contains("403") else {
+            throw Failure("PATCH denial cleared readable YAML")
+        }
+        try w.simulateForCheck("document-forbidden")
+        try await Task.sleep(for: .milliseconds(180))
+        alpha.prepare()
+        try await wait(alpha, "invalid")
+        guard !alpha.canPreview, !alpha.hasDraft, alpha.yaml.isEmpty, alpha.initial.isEmpty,
+            alpha.preview == nil, !w.needsQuitConfirmation, w.sessions[0].isOnline,
+            w.sessions[0].documents.contains(where: { $0.id == doc.id && $0.stage == "rbac" && $0.body.isEmpty }),
+            w.sessions[0].documents.contains(where: { $0.isLog && !$0.body.isEmpty }),
+            healthy.phase == "draft", !healthy.yaml.isEmpty, healthy.profile.id == "direct"
+        else { throw Failure("scoped YAML read revocation") }
+        try await Task.sleep(for: .milliseconds(160))
+        try snapshot("access-revoked", alpha.window?.contentView)
+        print(
+            "PASS simultaneous Alpha/Beta editors, stale tab rejection, PATCH vs GET denial and scoped YAML purge")
     }
 }

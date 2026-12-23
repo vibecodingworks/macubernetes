@@ -85,7 +85,7 @@ struct WorkArea: View {
             }
             if s.state == "blocked" { Button("检查配置") { store.editing = s.profile } }
             if s.offline || s.stale || s.state == "idle" {
-                Button(s.active ? "立即重试" : "连接") { store.connect(s.id) }
+                Button(s.active ? "立即重试" : "连接") { store.requestConnection(s.id) }
             }
         }.font(.callout).padding(.horizontal, 15).padding(.vertical, 8).background(s.tint.opacity(0.1))
     }
@@ -330,7 +330,7 @@ struct ConnectionDetails: View {
                     Text("连接诊断").font(.title2.bold())
                     Spacer()
                     Button("连接配置") { store.editing = s.profile }
-                    Button("重新连接") { store.connect(s.id) }.buttonStyle(.borderedProminent)
+                    Button("重新连接") { store.requestConnection(s.id) }.buttonStyle(.borderedProminent)
                 }
                 Divider()
                 DetailRow("Context", s.profile.context)
@@ -355,40 +355,35 @@ struct ConnectionDetails: View {
 struct PodReport: View {
     @Binding var s: Session
     var body: some View {
-        let byNode = s.route == .nodes
-        let groups = Dictionary(grouping: s.pods, by: { byNode ? $0.node : $0.namespace })
+        let pods = s.snapshot
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 14) {
                 Text(s.route.rawValue).font(.title2.bold())
                 Text("按当前范围内的 Pod 统计。完整资源请打开 Nodes 或 Namespaces。").foregroundStyle(.secondary)
-                if s.route == .summary {
-                    HStack(spacing: 26) {
-                        value("Pods", s.pods.count)
-                        value("Running", s.pods.filter { $0.phase == "Running" }.count)
-                        value("Nodes", Set(s.pods.map(\.node).filter { !$0.isEmpty }).count)
-                        value("Namespaces", groups.count)
-                    }.padding(.vertical, 15)
-                }
+                HStack(spacing: 26) {
+                    value("Pods", pods.rows.count)
+                    value("Running", pods.runningCount)
+                    value("Nodes", pods.byNode.count)
+                    value("Namespaces", pods.namespaces.count)
+                }.padding(.vertical, 15)
                 Divider()
-                ForEach(groups.keys.sorted(), id: \.self) { key in
-                    let group = groups[key] ?? []
+                ForEach(pods.namespaces, id: \.self) { key in
                     Button {
-                        s.node = byNode ? key : ""
-                        s.space = byNode || !s.profile.namespace.isEmpty ? "" : key
+                        s.node = ""
+                        s.space = s.profile.namespace.isEmpty ? key : ""
                         s.search = ""
                         s.route = .pods
                     } label: {
                         HStack {
-                            Image(systemName: byNode ? "server.rack" : "square.stack.3d.up").foregroundStyle(
-                                .secondary)
-                            Text(key.isEmpty ? "未调度" : key).fontWeight(.medium)
+                            Image(systemName: "square.stack.3d.up").foregroundStyle(.secondary)
+                            Text(key).fontWeight(.medium)
                             Spacer()
-                            Text("\(group.filter{$0.phase=="Running"}.count) Running").foregroundStyle(
+                            Text("\(pods.runningByNamespace[key, default: 0]) Running").foregroundStyle(
                                 Color.khGreen)
-                            Text("\(group.count) Pods").frame(width: 94, alignment: .trailing)
+                            Text("\(pods.byNamespace[key, default: 0]) Pods").frame(width: 94, alignment: .trailing)
                             Image(systemName: "chevron.right").foregroundStyle(.secondary)
                         }.frame(height: 30).contentShape(Rectangle())
-                    }.buttonStyle(.plain).disabled(key.isEmpty)
+                    }.buttonStyle(.plain)
                     Divider()
                 }
             }.padding(22)

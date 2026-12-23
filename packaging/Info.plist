@@ -7,9 +7,9 @@
 <key>CFBundleExecutable</key><string>Macubernetes</string>
 <key>CFBundleIconFile</key><string>Macubernetes</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-<key>CFBundleVersion</key><string>8</string>
+<key>CFBundleVersion</key><string>12</string>
 <key>CFBundleShortVersionString</key><string>0.4.0</string>
-<key>CFBundleGetInfoString</key><string>Macubernetes 0.4.0 RC5</string>
+<key>CFBundleGetInfoString</key><string>Macubernetes 0.4.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
