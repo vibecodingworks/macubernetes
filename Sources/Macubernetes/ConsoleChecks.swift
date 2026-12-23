@@ -33,7 +33,7 @@ extension AppDelegate {
             return (content.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor)?.usingColorSpace(
                 .sRGB)
         }
-        guard let red = color("ERROR"), let green = color("INFO"), let rgb = color("201"),
+        guard let red = color("ERROR"), let green = color("INFO"), let rgb = color("201  32ms  req=835c92"),
             red.redComponent > red.greenComponent, green.greenComponent > green.redComponent,
             abs(rgb.greenComponent - 162.0 / 255.0) < 0.01
         else { throw Failure("ANSI colors in NSTextStorage") }
