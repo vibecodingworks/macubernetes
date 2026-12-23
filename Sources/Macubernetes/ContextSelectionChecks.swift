@@ -27,6 +27,7 @@ func checkContextSelection() throws {
     else { throw Failure("context selection changed the requested identity") }
     var profile = Profile(context: decomposed)
     var selected = contexts[1]
+    guard selected.identityLabel.contains("匿名") else { throw Failure("anonymous identity label") }
     func reject(_ info: ClusterInfo, _ issue: String) throws {
         do {
             try profile.validateSelection(in: [contexts[0], info])
@@ -36,6 +37,7 @@ func checkContextSelection() throws {
         throw Failure("invalid selected context would replace the saved copy")
     }
     selected.issue = "找不到此 Context 引用的用户。"
+    guard !selected.identityLabel.contains("匿名") else { throw Failure("invalid identity labeled anonymous") }
     try reject(selected, "用户")
     selected.issue = nil
     selected.hasProxy = true

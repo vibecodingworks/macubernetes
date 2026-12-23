@@ -124,7 +124,11 @@ func pluginDigest(x *api.ExecConfig, cluster *api.Cluster) string {
 // Share the deterministic checks with resolve. client-go's Validate and
 // ConfirmUsable also open referenced files, so do not call them during import.
 func contextProblem(x *api.Context, cl *api.Cluster, a *api.AuthInfo, u *url.URL) *problem {
+	// client-go accepts empty map keys and can match them to omitted references.
+	// An unspecified user is anonymous only if no such account was resolved.
 	switch {
+	case strings.TrimSpace(x.Cluster) == "":
+		return blocked("config", "此 Context 缺少有效的集群名称，请明确指定集群。")
 	case cl == nil:
 		return blocked("config", "找不到此 Context 引用的集群。")
 	case u == nil:
@@ -133,6 +137,8 @@ func contextProblem(x *api.Context, cl *api.Cluster, a *api.AuthInfo, u *url.URL
 		return blocked("tls", "请关闭 insecure-skip-tls-verify 并配置可信的 CA。")
 	case cl.CertificateAuthority != "" && len(cl.CertificateAuthorityData) > 0:
 		return blocked("tls", "CA 文件和内嵌 CA 证书只能使用一种。")
+	case a != nil && strings.TrimSpace(x.AuthInfo) == "":
+		return blocked("auth", "此 Context 匹配到空名称用户，请明确指定用户或移除空名称账户。")
 	case a == nil && x.AuthInfo != "":
 		return blocked("auth", "找不到此 Context 引用的用户。")
 	case a != nil && a.AuthProvider != nil:

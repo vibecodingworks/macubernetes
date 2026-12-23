@@ -196,6 +196,28 @@ extension AppDelegate {
                 try await w.saveDraft(active, contents: unsafe)
                 throw Failure("unsafe profile replaced active vault")
             } catch let problem as Failure where problem.localizedDescription.contains("HTTPS") {}
+            let unnamedAccount = """
+                apiVersion: v1
+                kind: Config
+                current-context: tunnel-lab
+                clusters:
+                - name: lab
+                  cluster: {server: https://api.macubernetes.invalid:6443}
+                users:
+                - name: ""
+                  user: {token: synthetic-lab-token}
+                - name: lab-user
+                  user: {token: synthetic-lab-token}
+                contexts:
+                - name: tunnel-lab
+                  context: {cluster: lab}
+                - name: direct-lab
+                  context: {cluster: lab, user: lab-user}
+                """
+            do {
+                try await w.saveDraft(active, contents: unnamedAccount)
+                throw Failure("unnamed account replaced active vault")
+            } catch let problem as Failure where problem.localizedDescription.contains("空名称用户") {}
             var wrongOptions = active
             wrongOptions.target = "invalid:65536"
             guard (try? await w.saveDraft(wrongOptions, contents: localText)) == nil,
@@ -203,6 +225,7 @@ extension AppDelegate {
                 try await ConfigVault.shared.read(id) == localText
             else { throw Failure("invalid options replaced active connection") }
             print("PASS offline validation preserved the active vault after insecure API and invalid SSH edits")
+            print("PASS ambiguous unnamed user rejected before saving, original encrypted profile still online")
             var modified = active
             modified.name = "Private copy"
             let changed = localText + "\n"
@@ -281,6 +304,16 @@ extension AppDelegate {
             try await until("missing context requires explicit selection") { parsed?.context == "missing" }
             try await Task.sleep(for: .milliseconds(350))
             if let sheet = window.attachedSheet?.contentView { try snapshot("missing-context", sheet) }
+            w.editing = nil
+            try await Task.sleep(for: .milliseconds(400))
+            parsed = nil
+            let ambiguousFile = sandbox.appendingPathComponent("unnamed-user.yaml")
+            try Data(unnamedAccount.utf8).write(to: ambiguousFile)
+            w.editing = Profile(file: ambiguousFile.path)
+            try await until("unnamed account in imported configuration") { parsed?.context == "tunnel-lab" }
+            try await Task.sleep(for: .milliseconds(350))
+            guard let warning = window.attachedSheet?.contentView else { throw Failure("identity warning") }
+            try snapshot("unnamed-user", warning)
             w.inspectObserver = nil
             w.editing = nil
             guard try Data(contentsOf: localFile) == bytes, w.sessions.count == 2 else {

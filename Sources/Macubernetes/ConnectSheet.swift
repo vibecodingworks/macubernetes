@@ -22,6 +22,11 @@ extension ClusterInfo {
         if ssh && hasProxy == true { return "此 Context 已配置 proxy-url，请改用直连或移除代理。" }
         return nil
     }
+
+    var identityLabel: String {
+        guard user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return user }
+        return issue == nil ? "匿名（未指定用户）" : "请核对配置"
+    }
 }
 
 extension Profile {
@@ -166,8 +171,11 @@ struct ConnectSheet: View {
                     }
                 } else {
                     HStack {
-                        Image(systemName: contexts.isEmpty ? "doc.text" : "checkmark.circle.fill")
-                            .foregroundStyle(contexts.isEmpty ? Color.secondary : Color.green)
+                        if info != nil && inputIssue == nil {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.khGreen)
+                        } else {
+                            Image(systemName: "doc.text").foregroundStyle(.secondary)
+                        }
                         Text(
                             contexts.isEmpty
                                 ? (task == nil ? "请检查 kubeconfig" : "正在解析…") : "已识别 \(contexts.count) 个 Context"
@@ -185,7 +193,7 @@ struct ConnectSheet: View {
                 }.disabled(draft.demo)
                 if let info {
                     LabeledContent("API Server", value: info.server.isEmpty ? "不可用" : info.server)
-                    LabeledContent("身份", value: info.user.isEmpty ? "未指定" : info.user)
+                    LabeledContent("身份", value: info.identityLabel)
                     if !info.exec.isEmpty {
                         Toggle("信任并允许运行外部认证程序  \(info.exec)", isOn: $draft.trustExec)
                         Text("外部程序可在这台 Mac 执行命令。请先核对配置和程序，授权仅在本次启动有效。").font(.caption).foregroundStyle(.orange)

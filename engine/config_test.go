@@ -175,6 +175,64 @@ current-context: pinned
 	}
 }
 
+func TestBlankContextReferences(t *testing.T) {
+	const source = `apiVersion: v1
+kind: Config
+current-context: selected
+clusters:
+- name: public
+  cluster: {server: https://public.invalid}
+- name: %q
+  cluster: {server: https://other.invalid}
+users:
+- name: %q
+  user: {token: fixture-canary}
+- name: named
+  user: {token: fixture-named}
+contexts:
+- name: selected
+  context: {%s}
+- name: valid
+  context: {cluster: public, user: named}
+`
+	for _, tc := range []struct {
+		label, key, reference, stage string
+	}{
+		{"omitted-user", "", "cluster: public", "auth"},
+		{"empty-user", "", `cluster: public, user: ""`, "auth"},
+		{"spaces-user", "  ", `cluster: public, user: "  "`, "auth"},
+		{"omitted-cluster", "", "user: named", "config"},
+		{"spaces-cluster", "  ", `cluster: "  ", user: named`, "config"},
+		{"anonymous", "other", "cluster: public", ""},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			p := Profile{ID: "fixture", File: "managed://fixture", Context: "selected",
+				ConfigText: fmt.Sprintf(source, tc.key, tc.key, tc.reference)}
+			infos, err := Inspect(p)
+			if err != nil || len(infos) != 2 || infos[0].Name != p.Context || infos[1].Issue != "" {
+				t.Fatal("inspection of unrelated named context failed", err)
+			}
+			target, bad := resolve(t.Context(), p)
+			if tc.stage == "" {
+				if infos[0].Issue != "" || bad != nil || target == nil || target.cfg.BearerToken != "" {
+					t.Fatal("anonymous access did not remain anonymous")
+				}
+			} else {
+				if infos[0].Issue == "" || strings.Contains(infos[0].Issue, "fixture-canary") {
+					t.Error("inspection must report a sanitized error for ambiguous references")
+				}
+				if target != nil || bad == nil || !bad.fatal || bad.stage != tc.stage {
+					t.Error("ambiguous reference must be blocked before authentication")
+				}
+			}
+			p.Context = "valid"
+			if other, bad := resolve(t.Context(), p); bad != nil || other.cfg.BearerToken != "fixture-named" {
+				t.Fatal("explicitly named user in the same file should still work")
+			}
+		})
+	}
+}
+
 func TestInspectOffline(t *testing.T) {
 	// The first context alphabetically is healthy. An invalid current one
 	// must still be shown first, with its own error instead of a silent switch.
