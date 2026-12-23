@@ -24,32 +24,38 @@ type Profile struct {
 	Demo          bool   `json:"demo"`
 }
 type ClusterInfo struct {
-	Name       string `json:"name"` // context name
-	Server     string `json:"server"`
-	User       string `json:"user"`
-	Namespace  string `json:"namespace"`
-	Exec       string `json:"exec"` // exec plugin command only no args
-	ExecDigest string `json:"execDigest"`
+	Name           string `json:"name"` // context name
+	Server         string `json:"server"`
+	User           string `json:"user"`
+	Namespace      string `json:"namespace"`
+	Exec           string `json:"exec"` // exec plugin command only no args
+	ExecDigest     string `json:"execDigest"`
+	Issue          string `json:"issue,omitempty"`
+	HasProxy       bool   `json:"hasProxy,omitempty"`
+	OptionsIssue   string `json:"optionsIssue,omitempty"` // for this request's selected profile only
+	NeedsSelection bool   `json:"needsSelection,omitempty"`
 }
 type Pod struct {
-	UID        string   `json:"uid"`
-	Name       string   `json:"name"`
-	Namespace  string   `json:"namespace"`
-	Node       string   `json:"node"`
-	IP         string   `json:"ip"`
-	Ready      string   `json:"ready"` // e.g. 1/1
-	Phase      string   `json:"phase"`
-	Restarts   int      `json:"restarts"`
-	Created    int64    `json:"created"` // unix seconds
-	Containers []string `json:"containers"`
-	Images     []string `json:"images"`
+	UID             string   `json:"uid"`
+	Name            string   `json:"name"`
+	Namespace       string   `json:"namespace"`
+	Node            string   `json:"node"`
+	IP              string   `json:"ip"`
+	Ready           string   `json:"ready"` // e.g. 1/1
+	Phase           string   `json:"phase"`
+	Restarts        int      `json:"restarts"`
+	Created         int64    `json:"created"` // unix seconds
+	Containers      []string `json:"containers"`
+	Images          []string `json:"images"`
+	ShellContainers []string `json:"shellContainers,omitempty"`
 }
 type Event struct {
-	State   string `json:"state"`   // connecting/ssh/tls/syncing/online/retrying/blocked
-	Stage   string `json:"stage"`   // config,ssh,tls,api,auth,rbac,watch
-	Message string `json:"message"` // sanitized info/error
-	Retry   int    `json:"retry"`   // seconds until retry
-	Pods    []Pod  `json:"pods"`    // nil/no change vs [] replace, never omit if []
-	Server  string `json:"server"`
-	Version string `json:"version"`
+	CredentialScope string `json:"credentialScope,omitempty"` // opaque cache boundary, never a credential
+	State           string `json:"state"`                     // connecting/ssh/tls/syncing/online/retrying/blocked
+	Stage           string `json:"stage"`                     // config,ssh,tls,api,auth,rbac,watch
+	Message         string `json:"message"`                   // sanitized info/error
+	Retry           int    `json:"retry"`                     // seconds until retry
+	Pods            []Pod  `json:"pods"`                      // nil/no change vs [] replace, never omit if []
+	Server          string `json:"server"`
+	Version         string `json:"version"`
 }

@@ -41,7 +41,7 @@ struct OpaqueReply: Decodable {
 @MainActor final class OpaqueEditor: ObservableObject, Identifiable {
     enum Phase {
         case naming, loading, draft, validating, preview, sending, checking
-        case committed, verified, ambiguous, error, invalid
+        case committed, verified, ambiguous, manualCheck, error, invalid
     }
     let id = UUID()
     let action: OpaqueAction
@@ -50,7 +50,7 @@ struct OpaqueReply: Decodable {
     let fixedNamespace: Bool
     private weak var owner: Workspace?
     private let client: EngineRPC
-    private let generation, accessEpoch: UUID
+    private let generation, accessEpoch, connectionEpoch: UUID
     @Published private(set) var phase: Phase
     @Published private(set) var namespace: String
     @Published private(set) var name: String
@@ -60,8 +60,10 @@ struct OpaqueReply: Decodable {
     @Published var entries: [OpaqueEntry] = []
     @Published var confirmation = ""
     @Published var understood = false
+    @Published private(set) var dismissRequested = false
     private var task: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
+    private var dispatched = false
 
     init?(store: Workspace, action: OpaqueAction, scope: String, item: ExtraMetadata?) {
         guard let client = store.rpc, let session = store.current, session.isOnline,
@@ -79,6 +81,7 @@ struct OpaqueReply: Decodable {
         self.client = client
         self.generation = session.generation
         self.accessEpoch = session.accessEpoch
+        self.connectionEpoch = session.connectionEpoch
         self.profile = session.profile
         self.namespace = ns
         self.fixedNamespace = !ns.isEmpty
@@ -108,9 +111,11 @@ struct OpaqueReply: Decodable {
 
     var target: String { namespace + "/" + name }
     var busy: Bool { [.loading, .validating, .sending, .checking].contains(phase) }
+    var awaitingResult: Bool { [.sending, .checking, .ambiguous, .manualCheck].contains(phase) }
     var matches: Bool {
         guard let owner, owner.rpc === client, let s = owner.current else { return false }
         return s.profile == profile && s.accessEpoch == accessEpoch && s.generation == generation
+            && s.connectionEpoch == connectionEpoch
             && s.route == .secrets && s.currentDocument == nil
     }
     var online: Bool { matches && owner?.current?.isOnline == true }
@@ -189,24 +194,27 @@ struct OpaqueReply: Decodable {
         understood = false
     }
 
+    func requestClose() {
+        guard phase != .sending, !dismissRequested else { return }
+        if awaitingResult && !confirmPendingChangeClose(hasReceipt: review != nil) { return }
+        if owner?.secretWriter === self { owner?.secretWriter = nil }
+        invalidate()
+        dismissRequested = true
+    }
+
     func invalidate() {
-        let uncertain = [.sending, .ambiguous, .checking].contains(phase)
+        guard phase != .invalid, phase != .manualCheck else { return }
+        let uncertain = awaitingResult && (phase != .sending || dispatched)
         task?.cancel()
         clearInputs()
         review = nil
-        phase = .invalid
-        info = uncertain ? "目标已变化，结果待确认。请在原实例核对，切勿重复提交。" : "连接或目标已变化，输入已清除。请重新打开。"
+        phase = uncertain ? .manualCheck : .invalid
+        info = uncertain ? "已清除输入和回执。请在原实例手动核对，切勿重复提交。" : "连接或目标已变化，输入已清除。请重新打开。"
     }
 
     func validate() {
-        guard phase != .invalid else { return }
-        guard matches else {
-            invalidate()
-            return
-        }
-        if !online && ![.sending, .ambiguous, .checking, .verified, .committed].contains(phase) {
-            invalidate()
-        }
+        guard ![.invalid, .manualCheck, .verified, .committed].contains(phase) else { return }
+        if !online { invalidate() }
     }
 
     private func perform(_ command: String) {
@@ -233,16 +241,8 @@ struct OpaqueReply: Decodable {
         }
         task = Task { [weak self] in
             guard let self else { return }
-            var invoked = false
             do {
-                let runtime = try await profile.runtimePayload()
-                try Task.checkCancellation()
-                guard online else {
-                    invalidate()
-                    return
-                }
-                var body: [String: Any] = [
-                    "profile": try JSONSerialization.jsonObject(with: Data(runtime.utf8)),
+                var body: [String: any Sendable] = [
                     "namespace": namespace, "name": name, "uid": uid,
                 ]
                 if !loading {
@@ -252,12 +252,16 @@ struct OpaqueReply: Decodable {
                     if sending || checking { body["token"] = review?.token }
                     if sending { body["confirmation"] = typed }
                 }
-                let input = String(
-                    decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self)
-                invoked = true
+                let input = try await profile.scopedPayload(body)
+                try Task.checkCancellation()
+                guard online else {
+                    invalidate()
+                    return
+                }
+                if sending { dispatched = true }
                 let raw = try await client.call(command, input, timeout: 18)
                 try Task.checkCancellation()
-                guard matches && (online || sending || checking) else {
+                guard online else {
                     invalidate()
                     return
                 }
@@ -265,8 +269,12 @@ struct OpaqueReply: Decodable {
                 accept(reply)
             } catch {
                 guard !Task.isCancelled else { return }
+                guard online else {
+                    invalidate()
+                    return
+                }
                 clearInputs()
-                if (sending && invoked) || checking {
+                if (sending && dispatched) || checking {
                     phase = .ambiguous
                     info = "结果待确认。请只读核对原对象，切勿重复提交。"
                 } else {
@@ -279,6 +287,16 @@ struct OpaqueReply: Decodable {
     }
 
     private func accept(_ result: OpaqueReply) {
+        // A verification GET is the only remaining use for a spent receipt.
+        // Don't keep old key names when that read is denied or its binding expires.
+        if phase == .checking, ["rbac", "stale"].contains(result.stage) {
+            invalidate()
+            info =
+                result.stage == "rbac"
+                ? "无权核对原对象（403）。已清除键名和回执，请勿重复提交。"
+                : "核对回执已失效或原对象已变化。请勿重复提交。"
+            return
+        }
         info = [result.error, result.hint].filter { !$0.isEmpty }.joined(separator: "  ")
         switch (phase, result.state) {
         case (.loading, "loaded") where !result.resourceVersion.isEmpty:

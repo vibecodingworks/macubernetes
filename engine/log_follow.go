@@ -28,7 +28,9 @@ func (s *server) subscribeLogs(req *pb.Request, stream pb.Engine_SubscribeServer
 		return sendErr
 	}
 	if bad := s.followLogs(stream.Context(), q, send); bad != nil {
-		send(textResult{Stage: bad.stage, Error: bad.message})
+		// Network failure may reach this stream before the Pod watch goes offline.
+		// A clean EOF or a revoked permission must still stop following.
+		send(textResult{Stage: bad.stage, Error: bad.message, ReadDenied: bad.readDenied, ResumeOnReconnect: !bad.fatal})
 	}
 	return sendErr
 }
@@ -56,6 +58,7 @@ func (s *server) followLogs(parent context.Context, q readQuery, send func(textR
 	if bad = s.register(id, stream); bad != nil {
 		return bad
 	}
+	send = boundedPodSend(stream, send)
 	defer func() {
 		s.mu.Lock()
 		delete(s.streams, id)

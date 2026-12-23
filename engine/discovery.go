@@ -149,7 +149,7 @@ func readCandidate(root *os.Root, name string, remaining int64) []byte {
 }
 
 func countContexts(data []byte) int {
-	cfg, err := clientcmd.Load(data)
+	cfg, err := clientcmd.Load(kubeconfigBytes(data))
 	if err != nil {
 		return 0
 	}

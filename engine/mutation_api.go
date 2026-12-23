@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-func readWorkload(body io.ReadCloser) (workload, *problem) {
+func readWorkload(body io.ReadCloser, status *mutationStatus) (workload, *problem) {
 	defer body.Close()
 	raw, err := io.ReadAll(io.LimitReader(body, maxObjectBytes+1))
 	if err != nil {
@@ -24,7 +24,7 @@ func readWorkload(body io.ReadCloser) (workload, *problem) {
 		return nil, blocked("api", "对象过大，无法验证工作负载。")
 	}
 	obj := decodeWorkload(raw)
-	if obj == nil {
+	if obj == nil || (status != nil && obj["kind"] == "Status" && json.Unmarshal(raw, status) != nil) {
 		return nil, blocked("api", "无法验证工作负载响应。")
 	}
 	return obj, nil
@@ -35,7 +35,7 @@ func (w workloadTarget) get(ctx context.Context) (workload, *problem) {
 	if bad != nil {
 		return nil, bad
 	}
-	obj, bad := readWorkload(body)
+	obj, bad := readWorkload(body, nil)
 	if bad != nil {
 		return nil, bad
 	}
@@ -66,9 +66,6 @@ func (w workloadTarget) writeRejection(code int) *problem {
 		}
 		return blocked("rbac", fmt.Sprintf("当前身份无权执行此变更（403，%s %s）。", verb, resource))
 	case http.StatusConflict:
-		if w.Action == "apply" && !w.mergeEdit() {
-			return blocked("stale", "Apply 冲突（409），可能是对象版本已变化或字段归其他管理器所有。请重新读取并核对，未强制覆盖。")
-		}
 		return staleMutation()
 	case http.StatusNotFound, http.StatusGone:
 		return staleMutation()
@@ -98,10 +95,6 @@ func (w workloadTarget) send(ctx context.Context, body []byte, dry bool) (worklo
 		}
 	} else {
 		params.Set("fieldValidation", "Strict")
-		if w.Action == "apply" && !w.mergeEdit() {
-			mime = "application/apply-patch+yaml"
-			params.Set("fieldManager", "macubernetes")
-		}
 	}
 	if dry {
 		params.Set("dryRun", "All")
@@ -137,15 +130,13 @@ func (w workloadTarget) send(ctx context.Context, body []byte, dry bool) (worklo
 		}
 		return nil, w.writeRejection(resp.StatusCode)
 	}
-	obj, bad := readWorkload(resp.Body)
+	var status mutationStatus
+	obj, bad := readWorkload(resp.Body, &status)
 	if bad == nil && w.matches(obj) {
 		return obj, nil
 	}
-	if bad == nil && w.Action == "delete" && obj["kind"] == "Status" && obj["status"] == "Success" {
-		info := fields(obj["details"])
-		if (info["name"] == nil || info["name"] == w.Name) && (info["uid"] == nil || info["uid"] == w.UID) {
-			return obj, nil
-		}
+	if bad == nil && w.Action == "delete" && status.confirmsDelete(w.apiGroup(), w.Resource, readRoutes[w.Resource].kind, w.Name, w.UID) {
+		return obj, nil
 	}
 	if !dry {
 		return nil, uncertain
@@ -170,6 +161,7 @@ func (w workloadTarget) verify(parent context.Context, p mutationPlan) mutationR
 			result.Hint = "当前路径已无该对象。只读检查无法证明由哪次请求删除。"
 		} else {
 			result.Stage, result.Error = bad.stage, bad.message
+			result.ReadDenied = bad.stage == "rbac"
 			result.Hint = "未能核对原对象，请稍后再次只读检查。"
 		}
 		return result
@@ -189,7 +181,6 @@ func (w workloadTarget) verify(parent context.Context, p mutationPlan) mutationR
 	return result
 }
 
-// Server-side Apply can remove a field omitted by its previous field owner.
 // Reject a preview that alters protected top-level metadata outside the diff.
 func preservesMetadata(before, after workload) bool {
 	for _, key := range []string{"finalizers", "ownerReferences"} {

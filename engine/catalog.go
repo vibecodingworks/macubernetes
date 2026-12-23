@@ -24,13 +24,15 @@ type readQuery struct {
 }
 
 type catalogItem struct {
-	UID       string `json:"uid"`
-	Name      string `json:"name"`
-	Namespace string `json:"namespace"`
-	Status    string `json:"status"`
-	Detail    string `json:"detail"`
-	Ready     string `json:"ready"`
-	Created   int64  `json:"created"`
+	UID       string   `json:"uid"`
+	Name      string   `json:"name"`
+	Namespace string   `json:"namespace"`
+	Status    string   `json:"status"`
+	Detail    string   `json:"detail"`
+	Ready     string   `json:"ready"`
+	Created   int64    `json:"created"`
+	CPUMillis *float64 `json:"cpuMillis,omitempty"`
+	MemoryMiB *float64 `json:"memoryMiB,omitempty"`
 }
 type catalogResult struct {
 	Items []catalogItem `json:"items"`
@@ -71,10 +73,13 @@ func (q readQuery) target(k *kube, single bool) (string, string, *problem) {
 		return "", "", blocked("config", "不支持此资源。")
 	}
 	ns := q.Namespace
-	if ns == "" {
+	// This definition list is API metadata for choosing namespaced custom
+	// resources. A fixed namespace still applies to every custom object GET.
+	definitionList := q.Resource == "customresourcedefinitions" && !single && ns == ""
+	if ns == "" && !definitionList {
 		ns = q.Profile.Namespace
 	}
-	if q.Profile.Namespace != "" && ns != q.Profile.Namespace {
+	if q.Profile.Namespace != "" && ns != q.Profile.Namespace && !definitionList {
 		return "", "", blocked("config", "请求超出此连接的命名空间范围。")
 	}
 	if route.clusterScoped() && ns != "" {

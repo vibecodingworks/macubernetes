@@ -2,6 +2,8 @@ module github.com/vibecodingworks/macubernetes/engine
 
 go 1.26.0
 
+toolchain go1.26.4
+
 require (
 	google.golang.org/grpc v1.79.3
 	google.golang.org/protobuf v1.36.12-0.20260120151049-f2248ac996af

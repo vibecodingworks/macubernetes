@@ -1,22 +1,30 @@
 import AppKit
 
 extension AppDelegate {
-    /// Look only inside the hidden, isolated lab window used by --self-check.
+    /// Only traverse the isolated Lab window used by --self-check.
+    func consoleOutput() -> NSTextView? {
+        guard qaMode else { return nil }
+        func find(_ root: NSView?) -> NSTextView? {
+            guard let root else { return nil }
+            if root.identifier?.rawValue == "containerOutput" { return root as? NSTextView }
+            for child in root.subviews { if let result = find(child) { return result } }
+            return nil
+        }
+        return find(window.contentView)
+    }
+
     func checkConsole(_ index: Int) async throws {
         let store = workspace
         guard qaMode, store.sessions.first?.profile.demo == true, store.sessions[0].documents[index].follows else {
             throw Failure("isolated log console")
         }
-        try checkLogDecoder()
-        func textView(_ root: NSView?) -> NSTextView? {
-            guard let root else { return nil }
-            if root.identifier?.rawValue == "containerOutput" { return root as? NSTextView }
-            for child in root.subviews { if let result = textView(child) { return result } }
-            return nil
-        }
+        try await Task.detached {
+            try checkLogDecoder()
+            try checkConsoleBudget()
+        }.value
         func wait(_ name: String, _ predicate: (NSTextView) -> Bool) async throws -> NSTextView {
             for _ in 0..<140 {
-                if let t = textView(window.contentView), predicate(t) { return t }
+                if let t = consoleOutput(), predicate(t) { return t }
                 try await Task.sleep(for: .milliseconds(50))
             }
             throw Failure("console " + name)

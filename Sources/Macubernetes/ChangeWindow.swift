@@ -17,22 +17,88 @@ enum ChangeAction: String, CaseIterable {
 struct ChangeReply: Decodable, Sendable {
     let state, stage, error, before, after, resourceVersion, token, hint: String
     let expires: Int64
+    let readDenied: Bool?
+}
+
+@MainActor func confirmPendingChangeClose(hasReceipt: Bool) -> Bool {
+    guard !qaMode else { return false }
+    let alert = NSAlert()
+    alert.alertStyle = .warning
+    alert.messageText = "变更结果仍待核对"
+    alert.informativeText =
+        hasReceipt
+        ? "关闭后将丢失本次核对回执。请先在原实例确认结果，避免重复提交。"
+        : "本次回执已不可用。请记下目标并在原实例手动核对结果，避免重复提交。"
+    alert.addButton(withTitle: hasReceipt ? "继续核对" : "保留窗口").keyEquivalent = "\r"
+    alert.addButton(withTitle: "仍要关闭").hasDestructiveAction = true
+    return alert.runModal() == .alertSecondButtonReturn
 }
 
 extension Workspace {
+    // Check only deliberate operations, before cancelling any subscription or
+    // replacing its saved configuration. Network and auth failures must never wait for UI.
+    func connectionWarning(_ action: String, affecting includes: (Profile) -> Bool) -> NSAlert? {
+        let windows = changes.values.filter { includes($0.profile) }
+        let secret = secretWriter.flatMap { includes($0.profile) ? $0 : nil }
+        let sending = windows.contains { $0.phase == "sending" } || secret?.phase == .sending
+        let drafts = windows.filter(\.hasDraft)
+        let receipts = windows.filter { $0.awaitingResult && $0.preview != nil }
+        let secretReceipt = secret?.awaitingResult == true && secret?.review != nil
+        guard sending || !drafts.isEmpty || !receipts.isEmpty || secretReceipt else { return nil }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        if sending {
+            alert.messageText = "正在提交变更"
+            alert.informativeText = "请等待提交完成后再" + action + "，以免丢失结果。"
+            alert.addButton(withTitle: "知道了")
+            return alert
+        }
+        var names = Set((drafts + receipts).map { $0.profile.name })
+        if secretReceipt, let secret { names.insert(secret.profile.name) }
+        var details = [String]()
+        if !drafts.isEmpty { details.append("未保存的 YAML 草稿将被清除。") }
+        if !receipts.isEmpty || secretReceipt {
+            details.append("待核对的变更回执将失效。请先核对结果，避免重复提交。")
+        }
+        alert.messageText = "仍要" + action + "吗？"
+        alert.informativeText = names.sorted().joined(separator: "、") + "\n" + details.joined()
+        alert.addButton(withTitle: "保留连接").keyEquivalent = "\r"
+        alert.addButton(withTitle: "仍要" + action).hasDestructiveAction = true
+        return alert
+    }
+
+    func confirmConnectionChange(_ action: String, affecting includes: (Profile) -> Bool) -> Bool {
+        guard let alert = connectionWarning(action, affecting: includes) else { return true }
+        return !qaMode && alert.runModal() == .alertSecondButtonReturn
+    }
+
+    func requestConnection(_ id: String) {
+        guard confirmConnectionChange("重新连接", affecting: { $0.id == id }) else { return }
+        connect(id)
+    }
+
     @discardableResult func changeWindow(
         _ s: Session, _ doc: ResourceDocument, _ action: ChangeAction
     ) -> ChangeWindow? {
+        // A SwiftUI action may retain the previous document after its Session binding changes.
+        // Require the originating tab in the current connection and use its current contents.
         guard let rpc, s.isOnline, !doc.isLog, !doc.fromEarlierConnection,
-            action == .apply ? doc.canEditYAML : doc.supportsChanges,
             let i = sessions.firstIndex(where: { $0.id == s.id && $0.generation == s.generation }),
-            sessions[i].isOnline && sessions[i].profile == s.profile
+            sessions[i].isOnline && sessions[i].profile == s.profile,
+            sessions[i].accessEpoch == s.accessEpoch, sessions[i].connectionEpoch == s.connectionEpoch,
+            sessions[i].documentAccessEpoch(resource: doc.resource, namespace: doc.namespace)
+                == s.documentAccessEpoch(resource: doc.resource, namespace: doc.namespace),
+            let source = sessions[i].documents.first(where: {
+                $0.id == doc.id && $0.uid == doc.uid && $0.resource == doc.resource
+                    && $0.namespace == doc.namespace && $0.name == doc.name
+            }),
+            source.canEditYAML, action == .apply || source.supportsChanges
         else {
             alertText = "实例或对象已过期，请刷新后再试。"
             return nil
         }
         if let existing = changes.values.first(where: {
-            $0.profile.id == s.id && $0.uid == doc.uid && !$0.terminal
+            $0.profile.id == s.id && $0.uid == doc.uid && (!$0.terminal || $0.awaitingResult)
         }) {
             if existing.action != action {
                 alertText = "此对象已有“\(existing.action.title)”窗口。请先关闭该窗口再发起其他变更。"
@@ -45,7 +111,7 @@ extension Workspace {
             alertText = "请先关闭不再使用的变更窗口。"
             return nil
         }
-        let item = ChangeWindow(owner: self, rpc: rpc, s: s, doc: doc, action: action)
+        let item = ChangeWindow(owner: self, rpc: rpc, s: sessions[i], doc: source, action: action)
         changes[item.id] = item
         item.open()
         return item
@@ -57,6 +123,8 @@ extension Workspace {
     weak var owner: Workspace?
     let rpc: EngineRPC
     let accessEpoch: UUID
+    private let connectionEpoch: UUID
+    private let documentEpoch: UUID?
     let generation: UUID, profile: Profile, resource: String, namespace: String, name: String,
         uid: String
     let action: ChangeAction
@@ -75,7 +143,12 @@ extension Workspace {
             && !["committed", "verified", "invalid", "ambiguous", "unverified", "checking"].contains(phase)
             && !yaml.utf8.elementsEqual(originalYAML.utf8)
     }
-    var awaitingResult: Bool { ["sending", "checking", "ambiguous", "unverified"].contains(phase) }
+    // Losing the connection invalidates a receipt, but cannot undo a dispatched write.
+    private var needsManualCheck = false
+    private var dispatched = false
+    var awaitingResult: Bool {
+        needsManualCheck || ["sending", "checking", "ambiguous", "unverified"].contains(phase)
+    }
     @Published private(set) var editHint = ""
     @Published private(set) var outdated = false
     @Published var confirmation = ""
@@ -110,6 +183,8 @@ extension Workspace {
         self.profile = s.profile
         self.generation = s.generation
         self.accessEpoch = s.accessEpoch
+        self.connectionEpoch = s.connectionEpoch
+        self.documentEpoch = s.documentAccessEpoch(resource: doc.resource, namespace: doc.namespace)
         self.resource = doc.resource
         self.namespace = doc.namespace
         self.name = doc.name
@@ -152,16 +227,8 @@ extension Workspace {
         return alert.runModal() == .alertSecondButtonReturn
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard !busy || phase != "sending" else { return false }
-        if awaitingResult {
-            guard !qaMode else { return false }
-            let alert = NSAlert()
-            alert.messageText = "变更结果仍待核对"
-            alert.informativeText = "关闭后将丢失本次核对回执。请先在原实例确认结果，避免重复提交。"
-            alert.addButton(withTitle: "继续核对")
-            alert.addButton(withTitle: "仍要关闭").hasDestructiveAction = true
-            return alert.runModal() == .alertSecondButtonReturn
-        }
+        guard phase != "sending" else { return false }
+        if awaitingResult { return confirmPendingChangeClose(hasReceipt: preview != nil) }
         return confirmDiscard("关闭")
     }
     func reloadDocument() {
@@ -180,40 +247,39 @@ extension Workspace {
         window = nil
         owner?.changes.removeValue(forKey: id)
     }
-    private func matches(_ sessions: [Session]) -> Bool {
-        sessions.contains {
-            $0.id == profile.id && $0.profile == profile && $0.isOnline && $0.generation == generation
-                && $0.accessEpoch == accessEpoch
-        }
+    private func matches(_ session: Session) -> Bool {
+        session.id == profile.id && session.profile == profile && session.isOnline
+            && session.generation == generation && session.connectionEpoch == connectionEpoch
+            && session.accessEpoch == accessEpoch
+            && session.documentAccessEpoch(resource: resource, namespace: namespace) == documentEpoch
+    }
+    private var sessionIndex: Int? {
+        guard let owner, owner.rpc === rpc else { return nil }
+        return owner.sessions.firstIndex(where: matches)
     }
     func validate(_ sessions: [Session]) {
-        guard !closed, phase != "invalid" else { return }
-        if !sessions.contains(where: { $0.profile == profile && $0.accessEpoch == accessEpoch }) {
-            let uncertain = ["sending", "ambiguous", "checking", "unverified"].contains(phase)
-            task?.cancel()
-            initial = ""
-            originalYAML = ""
-            yaml = ""
-            confirmation = ""
-            preview = nil
-            phase = "invalid"
-            info = uncertain ? "目标或访问权限已变化。已清除变更内容。结果待确认，请在原实例核对，切勿重复提交。" : "目标或访问权限已变化。已清除变更内容，请重新读取对象。"
+        guard !closed, phase != "invalid", !finishedAndCleared else { return }
+        guard owner?.rpc !== rpc || !sessions.contains(where: matches) else { return }
+        invalidate("连接、目标或权限已变化。")
+    }
+    private var finishedAndCleared = false
+    private func invalidate(_ reason: String) {
+        needsManualCheck = awaitingResult && (phase != "sending" || dispatched)
+        task?.cancel()
+        preview = nil
+        previewVisible = false
+        initial = ""
+        originalYAML = ""
+        yaml = ""
+        confirmation = ""
+        deletionAcknowledged = false
+        if phase == "committed" || phase == "verified" {
+            finishedAndCleared = true
+            info = reason + "已清除变更内容。请重新读取对象以查看最新状态。"
             return
         }
-        if terminal || closed || phase == "sending"
-            || ["ambiguous", "checking", "unverified"].contains(phase)
-        {
-            return
-        }
-        if !matches(sessions) {
-            task?.cancel()
-            preview = nil
-            initial = ""
-            originalYAML = ""
-            yaml = ""
-            phase = "invalid"
-            info = "原连接已断开或身份已改变。此窗口无法提交，请重新读取对象。"
-        }
+        phase = "invalid"
+        info = reason + "已清除变更内容。" + (needsManualCheck ? "结果待确认，请在原实例手动核对，切勿重复提交。" : "请重新读取对象。")
     }
     func revise() {
         guard phase == "preview" else { return }
@@ -231,17 +297,9 @@ extension Workspace {
         guard !busy, let owner, !closed else { return }
         let sending = operation == "commitMutation"
         let checking = operation == "checkMutation"
-        if checking {
-            guard owner.rpc === rpc,
-                owner.sessions.contains(where: { $0.profile == profile && $0.isOnline })
-            else {
-                info = "等待原实例恢复后再核对。若引擎已重启，请手动读取资源，确认实际状态。"
-                return
-            }
-        } else {
-            validate(owner.sessions)
-            guard phase != "invalid", owner.rpc === rpc else { return }
-        }
+        validate(owner.sessions)
+        guard phase != "invalid" else { return }
+        if sending { dispatched = false }
         phase =
             sending
             ? "sending" : checking ? "checking" : operation == "editDocument" ? "loading" : "validating"
@@ -250,12 +308,8 @@ extension Workspace {
         let current = phase
         task = Task { [weak self] in
             guard let self else { return }
-            var invoked = false
             do {
-                let data = try await self.profile.runtimePayload()
-                try Task.checkCancellation()
-                var input: [String: Any] = [
-                    "profile": try JSONSerialization.jsonObject(with: Data(data.utf8)),
+                var input: [String: any Sendable] = [
                     "resource": self.resource, "namespace": self.namespace, "name": self.name,
                     "uid": self.uid,
                     "action": self.action.rawValue, "resourceVersion": self.version,
@@ -267,20 +321,21 @@ extension Workspace {
                     if self.action == .scale { input["replicas"] = Int(self.replicas) }
                     if self.action == .apply { input["yaml"] = self.yaml }
                 }
-                let payload = String(
-                    decoding: try JSONSerialization.data(withJSONObject: input), as: UTF8.self)
-                guard self.phase == current, self.owner?.rpc === self.rpc,
-                    checking || self.matches(self.owner?.sessions ?? [])
-                else { throw Failure("session") }
-                invoked = true
+                let payload = try await self.profile.scopedPayload(input)
+                try Task.checkCancellation()
+                guard self.phase == current, self.sessionIndex != nil else { throw Failure("session") }
+                if sending { self.dispatched = true }
                 let raw = try await self.rpc.call(operation, payload, timeout: 18)
                 try Task.checkCancellation()
                 guard !self.closed, self.phase == current else { return }
+                guard self.sessionIndex != nil else { throw Failure("session") }
                 let response = try JSONDecoder().decode(ChangeReply.self, from: Data(raw.utf8))
                 self.accept(response, sending: sending, checking: checking)
             } catch {
                 if Task.isCancelled || self.closed || self.phase != current { return }
-                if (sending && invoked) || checking {
+                self.validate(self.owner?.sessions ?? [])
+                if self.phase == "invalid" { return }
+                if (sending && self.dispatched) || checking {
                     self.phase = "ambiguous"
                     self.info = "结果待确认。请核对服务端状态，切勿重复提交。"
                     self.record()
@@ -325,21 +380,45 @@ extension Workspace {
         default: phase = sending || checking ? "ambiguous" : "error"
         }
         window?.isDocumentEdited = hasDraft
+        if let owner, let index = sessionIndex {
+            if response.stage == "auth" {
+                owner.sessions[index].clearSensitiveSnapshots()
+                return
+            }
+            if response.readDenied == true {
+                owner.sessions[index].revokeDocumentAccess(
+                    resource: resource, namespace: namespace, message: response.error)
+                return
+            }
+        }
         if sending || checking { record() }
+        // A spent receipt cannot follow a replacement UID or a new connection.
+        // Keep retryable network failures in the read-only verification flow.
+        if checking && ["stale", "session"].contains(response.stage) {
+            invalidate("核对回执已失效或原目标已变化。")
+        }
     }
     private func record() {
-        guard let owner, let i = owner.sessions.firstIndex(where: { $0.profile == profile }) else {
+        guard let owner, let i = sessionIndex else {
             return
         }
         let note = "\(action.title) · \(resource) · \(target) · \(phase) · \(id.uuidString.prefix(8))"
         owner.sessions[i].log("CHANGE", note, phase != "committed" && phase != "verified")
         if ["committed", "verified", "ambiguous", "unverified"].contains(phase) {
-            for j in owner.sessions[i].documents.indices where owner.sessions[i].documents[j].uid == uid {
+            for j in owner.sessions[i].documents.indices {
+                var doc = owner.sessions[i].documents[j]
+                guard !doc.isLog, doc.uid == uid, doc.resource == resource,
+                    doc.namespace == namespace, doc.name == name
+                else { continue }
                 if phase == "ambiguous" || phase == "unverified" {
-                    owner.sessions[i].documents[j].fromEarlierConnection = true
+                    // Retire any pre-write GET without issuing a new one until explicit refresh.
+                    doc.revision = UUID()
+                    doc.requestPending = false
+                    doc.fromEarlierConnection = true
                 } else {
-                    owner.sessions[i].documents[j].request()
+                    doc.request()
                 }
+                owner.sessions[i].documents[j] = doc
             }
             if let route = Route.allCases.first(where: { $0.rawValue.lowercased() == resource }) {
                 owner.sessions[i].catalog[route, default: CatalogListing()].invalidate()

@@ -1,6 +1,58 @@
 import SwiftUI
 import Transport
 
+extension ClusterInfo {
+    static func inspected(_ raw: String) throws -> [ClusterInfo] {
+        let entries = try JSONDecoder().decode([ClusterInfo].self, from: Data(raw.utf8))
+        // SwiftUI Picker compares strings by canonical equivalence, while
+        // client-go looks up UTF-8 bytes. Never offer two indistinguishable tags.
+        guard !entries.isEmpty,
+            entries.allSatisfy({ !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+            Set(entries.map(\.name)).count == entries.count
+        else { throw Failure("Context 名称为空或无法区分，请在配置中使用不同的名称。") }
+        return entries
+    }
+
+    static func selected(_ name: String, in contexts: [ClusterInfo]) -> ClusterInfo? {
+        contexts.first { $0.name.utf8.elementsEqual(name.utf8) }
+    }
+
+    func sourceIssue(ssh: Bool) -> String? {
+        if let issue { return issue }
+        if ssh && hasProxy == true { return "此 Context 已配置 proxy-url，请改用直连或移除代理。" }
+        return nil
+    }
+
+    var identityLabel: String {
+        guard user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return user }
+        return issue == nil ? "匿名（未指定用户）" : "请核对配置"
+    }
+}
+
+extension Profile {
+    // Inspect the exact final options before replacing an encrypted copy. The
+    // preview can be older than the latest edits to SSH, TLS and namespace.
+    @concurrent func validateDraft(contents: String, via rpc: EngineRPC) async throws {
+        var copy = self
+        copy.file = "managed://draft"
+        let payload = try await copy.requestPayload(contents: contents)
+        let raw = try await rpc.call("inspect", payload, timeout: 6)
+        try Task.checkCancellation()
+        try validateSelection(in: ClusterInfo.inspected(raw))
+    }
+
+    func validateSelection(in contexts: [ClusterInfo]) throws {
+        guard let selected = ClusterInfo.selected(context, in: contexts) else {
+            throw Failure("找不到原 Context，请重新选择。")
+        }
+        if let issue = selected.sourceIssue(ssh: ssh) ?? selected.optionsIssue { throw Failure(issue) }
+        guard !selected.server.isEmpty else { throw Failure("API Server 需要有效的 HTTPS 地址。") }
+        if !selected.exec.isEmpty && (!trustExec || execDigest.isEmpty || execDigest != selected.execDigest) {
+            throw Failure("请重新核对并授权外部认证程序。")
+        }
+    }
+}
+
 struct ConnectSheet: View {
     @ObservedObject var store: Workspace
     @LocalState var draft: Profile
@@ -15,13 +67,17 @@ struct ConnectSheet: View {
     @LocalState private var advanced = false
     @LocalState private var reveal = false
     @LocalState private var rejectedKey = false
+    @LocalState private var sourceIssue: String?
     private enum Activity { case inspecting, testing, saving }
     @LocalState private var activity = Activity.inspecting
     @LocalState private var task: Task<Void, Never>?
     @LocalState private var requestID = UUID()
-    private var info: ClusterInfo? { contexts.first { $0.name == draft.context } }
+    private var info: ClusterInfo? { ClusterInfo.selected(draft.context, in: contexts) }
+    private var existing: Bool { store.sessions.contains(where: { $0.id == draft.id }) }
     private var inputIssue: String? {
-        rejectedKey ? "已拦截私钥正文。请选择私钥文件，或清空此项使用默认身份。" : draft.metadataIssue
+        if let sourceIssue { return sourceIssue }
+        if rejectedKey { return "已拦截私钥正文。请选择私钥文件，或清空此项使用默认身份。" }
+        return draft.metadataIssue ?? info?.sourceIssue(ssh: draft.ssh)
     }
     private var keyPath: Binding<String> {
         Binding(
@@ -84,10 +140,8 @@ struct ConnectSheet: View {
                     }
                     .fixedSize()
                     Button("粘贴") {
-                        guard let value = NSPasteboard.general.string(forType: .string),
-                            !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        else {
-                            message = "剪贴板中没有可用的文本。"
+                        guard let value = NSPasteboard.general.string(forType: .string) else {
+                            rejectSource("剪贴板中没有可用的文本。请重新粘贴或导入。")
                             return
                         }
                         acceptSource(value, base: nil, editing: false, replacement: true)
@@ -101,7 +155,8 @@ struct ConnectSheet: View {
                                 set: { value in
                                     acceptSource(value, base: draft.baseDir, editing: true)
                                 }),
-                            replaceAll: { acceptSource($0, base: nil, editing: false, replacement: true) }
+                            replaceAll: { acceptSource($0, base: nil, editing: false, replacement: true) },
+                            tooLarge: rejectOversize
                         ).frame(height: 116).background(Color.surface, in: RoundedRectangle(cornerRadius: 7))
                             .clipShape(RoundedRectangle(cornerRadius: 7))
                             .overlay(alignment: .topLeading) {
@@ -116,8 +171,11 @@ struct ConnectSheet: View {
                     }
                 } else {
                     HStack {
-                        Image(systemName: contexts.isEmpty ? "doc.text" : "checkmark.circle.fill")
-                            .foregroundStyle(contexts.isEmpty ? Color.secondary : Color.green)
+                        if info != nil && inputIssue == nil {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.khGreen)
+                        } else {
+                            Image(systemName: "doc.text").foregroundStyle(.secondary)
+                        }
                         Text(
                             contexts.isEmpty
                                 ? (task == nil ? "请检查 kubeconfig" : "正在解析…") : "已识别 \(contexts.count) 个 Context"
@@ -129,12 +187,13 @@ struct ConnectSheet: View {
                 }
             }
             if !contexts.isEmpty {
-                Picker("Context", selection: Binding(get: { draft.context }, set: { choose($0) })) {
+                Picker("Context", selection: Binding(get: { info?.name ?? "" }, set: { choose($0) })) {
+                    if info == nil { Text("原 Context 已不存在，请重新选择").tag("") }
                     ForEach(contexts) { c in Text(c.name).tag(c.name) }
                 }.disabled(draft.demo)
                 if let info {
-                    LabeledContent("API Server", value: info.server.isEmpty ? "需要有效的 HTTPS 地址" : info.server)
-                    LabeledContent("身份", value: info.user.isEmpty ? "未指定" : info.user)
+                    LabeledContent("API Server", value: info.server.isEmpty ? "不可用" : info.server)
+                    LabeledContent("身份", value: info.identityLabel)
                     if !info.exec.isEmpty {
                         Toggle("信任并允许运行外部认证程序  \(info.exec)", isOn: $draft.trustExec)
                         Text("外部程序可在这台 Mac 执行命令。请先核对配置和程序，授权仅在本次启动有效。").font(.caption).foregroundStyle(.orange)
@@ -195,7 +254,7 @@ struct ConnectSheet: View {
             HStack(spacing: 12) {
                 Text(
                     draft.demo
-                        ? "实验集群连接" : (store.sessions.contains(where: { $0.id == draft.id }) ? "编辑连接" : "添加集群")
+                        ? "实验集群连接" : (existing ? "编辑连接" : "添加集群")
                 ).font(.system(size: 14, weight: .semibold))
                 Spacer()
                 if draft.demo { Text("临时试用 · 不保存").foregroundStyle(.secondary) }
@@ -271,13 +330,27 @@ struct ConnectSheet: View {
         }
         .onChange(of: draft) { _, _ in if task == nil { message = "" } }
     }
+    private func rejectSource(_ reason: String) {
+        invalidate()
+        sourceIssue = reason
+        store.inspectObserver?(draft, [])
+    }
+    private func rejectOversize() {
+        rejectSource("kubeconfig 超过 8 MiB，未替换原内容。请重新粘贴或导入。")
+    }
     private func acceptSource(_ value: String, base: String?, editing: Bool, replacement: Bool = false) {
         guard value.utf8.count <= Profile.kubeconfigLimit else {
-            message = "kubeconfig 最大为 8 MiB。"
+            rejectOversize()
+            return
+        }
+        if replacement && value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            rejectSource("没有可用的配置内容。请重新粘贴或导入。")
             return
         }
         invalidate()
-        if replacement || value.isEmpty {
+        // Reimporting a saved instance must not silently switch its context
+        // or namespace just because the new file changed current-context.
+        if (replacement || value.isEmpty) && !existing {
             if draft.name == draft.context { draft.name = "" }
             draft.context = ""
             draft.namespace = ""
@@ -321,6 +394,7 @@ struct ConnectSheet: View {
     }
     private func invalidate() {
         cancel()
+        sourceIssue = nil
         contexts = []
         checkedFile = ""
         inspectedText = ""
@@ -328,10 +402,11 @@ struct ConnectSheet: View {
         draft.execDigest = ""
     }
     private func choose(_ id: String) {
+        guard let selected = ClusterInfo.selected(id, in: contexts) else { return }
         if draft.name.isEmpty || draft.name == draft.context { draft.name = id }
-        if draft.context != id {
+        if !draft.context.utf8.elementsEqual(id.utf8) {
             draft.trustExec = false
-            draft.namespace = contexts.first { $0.name == id }?.namespace ?? ""
+            draft.namespace = selected.namespace
         }
         draft.context = id
     }
@@ -363,12 +438,12 @@ struct ConnectSheet: View {
             do {
                 if debounce { try await Task.sleep(for: .milliseconds(320)) }
                 try Task.checkCancellation()
-                let raw = try await rpc.call("inspect", try p.requestPayload(contents: text), timeout: 6)
+                let raw = try await rpc.call("inspect", try await p.requestPayload(contents: text), timeout: 6)
                 guard request == requestID else { return }
-                contexts = try JSONDecoder().decode([ClusterInfo].self, from: Data(raw.utf8))
+                contexts = try ClusterInfo.inspected(raw)
                 checkedFile = p.file
                 inspectedText = text ?? ""
-                if !contexts.contains(where: { $0.name == draft.context }), let first = contexts.first {
+                if !existing, draft.context.isEmpty, let first = contexts.first, first.needsSelection != true {
                     choose(first.name)
                 }
                 if info?.execDigest != draft.execDigest { draft.trustExec = false }
@@ -381,6 +456,7 @@ struct ConnectSheet: View {
         }
     }
     private func test() {
+        guard ready, task == nil else { return }
         cancel()
         guard let rpc = store.rpc else { return }
         let request = requestID
@@ -389,7 +465,7 @@ struct ConnectSheet: View {
         activity = .testing
         task = Task {
             do {
-                let raw = try await rpc.call("test", try p.requestPayload(contents: text), timeout: 26)
+                let raw = try await rpc.call("test", try await p.requestPayload(contents: text), timeout: 26)
                 guard request == requestID else { return }
                 task = nil
                 guard p == profile() else { return }
@@ -416,6 +492,7 @@ struct ConnectSheet: View {
 private struct ConfigTextInput: NSViewRepresentable {
     @Binding var text: String
     let replaceAll: (String) -> Void
+    let tooLarge: () -> Void
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         var input: ConfigTextInput
         var replacing = false
@@ -423,6 +500,23 @@ private struct ConfigTextInput: NSViewRepresentable {
         func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString value: String?)
             -> Bool
         {
+            // Reject a large paste before AppKit lays it out or the old context can be reused.
+            if let value {
+                let limit = Profile.kubeconfigLimit
+                let added = value.utf8.count
+                let existing = textView.string
+                if added > limit || existing.utf8.count > limit - added {
+                    // The replacement range is UTF-16. Count removed bytes, including
+                    // multibyte comments, only when we are near the UTF-8 limit.
+                    guard added <= limit, let cut = Range(range, in: existing),
+                        existing.utf8.count - existing[cut].utf8.count <= limit - added
+                    else {
+                        replacing = false
+                        input.tooLarge()
+                        return false
+                    }
+                }
+            }
             replacing =
                 range.location == 0 && range.length == (textView.string as NSString).length
                 && (value?.utf8.count ?? 0) > 1

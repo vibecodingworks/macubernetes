@@ -161,7 +161,8 @@ func TestManagedNeverFallsBackToDisk(t *testing.T) {
 	p.BaseDir = dir
 	p.ConfigText = localConfigText + "    tokenFile: token\n"
 	c, bad = resolve(t.Context(), p)
-	if bad != nil || c.cfg.BearerToken != "from-file" || c.cfg.BearerTokenFile != filepath.Join(dir, "token") {
+	if bad != nil || c.cfg.BearerToken != "from-file" || c.cfg.BearerTokenFile != "" ||
+		len(c.externalFiles) != 1 || c.externalFiles[0].path != filepath.Join(dir, "token") {
 		t.Fatal("relative token path failed", bad)
 	}
 	files, _ := os.ReadDir(dir)
@@ -313,5 +314,31 @@ func TestDiscoverSharedCandidateLimit(t *testing.T) {
 	}
 	if got, err := discoverDirectory(t.Context(), dir); err != nil || len(got) != 256 || got[0].File != first {
 		t.Fatal("candidate limit was not shared between directories", len(got), err)
+	}
+}
+
+func TestFoundationEscapedJSON(t *testing.T) {
+	const raw = `{"kind":"Config","apiVersion":"v1","clusters":[{"name":"lab","cluster":{"server":"https:\/\/lab.invalid"}}],"contexts":[{"name":"one","context":{"cluster":"lab","user":"u"}}],"users":[{"name":"u","user":{"tokenFile":"dir\/token"}}]}`
+	if countContexts([]byte(raw)) != 1 {
+		t.Fatal("JSON was not discovered")
+	}
+	d := t.TempDir()
+	path := filepath.Join(d, "config")
+	writeTestSource(t, path, raw, 0600)
+	for _, p := range []Profile{{File: path}, {File: "managed://lab", BaseDir: d, ConfigText: raw}} {
+		c, bad := loadProfile(p)
+		if bad != nil || c.Clusters["lab"].Server != "https://lab.invalid" || c.AuthInfos["u"].TokenFile != filepath.Join(d, "dir", "token") {
+			t.Fatal("escaped JSON server or relative token file", bad)
+		}
+	}
+	for _, text := range []string{`{"s":"\\/"}`, `{"s":"\\\/"}`, `{"s":"\/"}`} {
+		var original, result map[string]string
+		if json.Unmarshal([]byte(text), &original) != nil || json.Unmarshal(kubeconfigBytes([]byte(text)), &result) != nil || !reflect.DeepEqual(original, result) {
+			t.Fatal("escaped string meaning changed")
+		}
+	}
+	source := "field: 'a\\/b'\n"
+	if string(kubeconfigBytes([]byte(source))) != source {
+		t.Fatal("YAML source modified")
 	}
 }

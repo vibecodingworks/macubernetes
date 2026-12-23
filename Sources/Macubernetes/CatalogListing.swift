@@ -16,6 +16,7 @@ enum CatalogScope {
 struct CatalogItem: Decodable, Identifiable, Equatable, Sendable {
     let uid, name, namespace, status, detail, ready: String
     let created: Int64
+    let cpuMillis, memoryMiB: Double?
     var id: String { uid.isEmpty ? namespace + "/" + name : uid }
 
     var age: String {
@@ -141,14 +142,8 @@ struct CatalogResponse: Sendable {
         async throws -> Self
     {
         try Task.checkCancellation()
-        // runtimePayload decrypts a managed kubeconfig only for the outgoing request.
-        let runtime = try await profile.runtimePayload()
-        try Task.checkCancellation()
-        let profileObject = try JSONSerialization.jsonObject(with: Data(runtime.utf8))
-        let body = try JSONSerialization.data(withJSONObject: [
-            "profile": profileObject, "resource": resource, "namespace": namespace,
-        ])
-        let raw = try await rpc.call("catalog", String(decoding: body, as: UTF8.self), timeout: 12)
+        let body = try await profile.scopedPayload(["resource": resource, "namespace": namespace])
+        let raw = try await rpc.call("catalog", body, timeout: 12)
         try Task.checkCancellation()
         let reply = try JSONDecoder().decode(Reply.self, from: Data(raw.utf8))
         guard reply.error.isEmpty, reply.stage != "auth", reply.stage != "rbac" else {

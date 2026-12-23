@@ -101,7 +101,7 @@ struct Navigator: View {
             if let i = store.index { store.sessions[i].route = .connection }
         }
         Button(s.active ? "断开连接" : "连接") {
-            if s.active { store.pause(s.id) } else { store.connect(s.id) }
+            if s.active { store.pause(s.id) } else { store.requestConnection(s.id) }
         }
         Divider()
         Menu("移到文件夹") {

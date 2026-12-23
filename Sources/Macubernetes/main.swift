@@ -102,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else if let terminal = workspace.terminals.values.first(where: { $0.window === front }),
             let session = workspace.sessions.first(where: {
                 $0.profile == terminal.profile && $0.generation == terminal.generation
+                    && $0.connectionEpoch == terminal.connectionEpoch && $0.accessEpoch == terminal.accessEpoch
             })
         {
             workspace.openTerminal(session)
@@ -115,12 +116,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         {
             workspace.sessions[i].documents[j].request()
         } else if let s = workspace.current, s.isOnline,
-            s.route.isCatalog || [Route.nodes, .groups, .secrets, .helm].contains(s.route)
+            s.route.isCatalog || [Route.pods, .nodes, .groups, .secrets, .helm].contains(s.route)
         {
             NotificationCenter.default.post(
                 name: Notification.Name("MacubernetesDirectoryRefresh"), object: nil)
         } else {
-            workspace.connect(workspace.selection)
+            workspace.requestConnection(workspace.selection)
         }
     }
     @objc func closePage() {
@@ -129,6 +130,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         if let sheet = window.attachedSheet {
+            if let writer = workspace.secretWriter, writer.awaitingResult {
+                writer.requestClose()
+                return
+            }
             sheet.performClose(nil)
             return
         }

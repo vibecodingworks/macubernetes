@@ -3,14 +3,13 @@ import SwiftUI
 
 private struct ConsoleSource: Equatable {
     let session: String
-    let access, generation, document, revision: UUID
+    let access, document, revision: UUID
     let container: String
     let previous: Bool
 
     init(_ cluster: Session, _ doc: ResourceDocument) {
         session = cluster.id
         access = cluster.accessEpoch
-        generation = cluster.generation
         document = doc.id
         revision = doc.revision
         container = doc.container
@@ -20,25 +19,28 @@ private struct ConsoleSource: Equatable {
 
 private struct ConsoleRequest: Equatable {
     let source: ConsoleSource
+    let generation: UUID
     let format: LogFormat
     let pinned: Bool
     let snapshot: UUID?
 
     func acceptsFrames(from other: Self) -> Bool {
-        source == other.source && format == other.format && pinned == other.pinned
+        source == other.source && generation == other.generation && format == other.format && pinned == other.pinned
     }
 }
 
 private struct ConsoleSnapshot {
+    let generation: UUID
     let stamp: UUID
     let text: String
     let loaded: Date?
     let truncated: Bool
 
-    init?(_ doc: ResourceDocument) {
+    init?(_ doc: ResourceDocument, generation: UUID) {
         guard let id = doc.displayed, !doc.body.isEmpty,
             !["auth", "rbac", "stale"].contains(doc.stage)
         else { return nil }
+        self.generation = generation
         stamp = id
         text = doc.body
         loaded = doc.loaded
@@ -102,9 +104,14 @@ struct LogConsole: View {
     @LocalState private var presented: ConsolePresentation?
     @FocusState private var searching: Bool
 
+    private var latest: ConsoleSnapshot? {
+        ConsoleSnapshot(doc, generation: session.connectionEpoch)
+    }
     private var visible: ConsolePresentation? {
+        // A selection holds the actual displayed text while the model advances.
+        // Only that already-rendered frame may survive a transport change.
         guard let presented, presented.source == ConsoleSource(session, doc),
-            ConsoleSnapshot(doc) != nil
+            latest != nil, !pin || presented.snapshot.generation == session.connectionEpoch
         else { return nil }
         return presented
     }
@@ -126,12 +133,16 @@ struct LogConsole: View {
     }
     private var bar: Color { Color(nsColor: format.color(0x20232a, 0xf1f2f5)) }
     private var subdued: Color { Color(nsColor: format.color(0xacb4c2, 0x525865)) }
-    private var live: Bool { session.isOnline && streaming && doc.follows && doc.error.isEmpty }
+    private var live: Bool { pin && session.isOnline && streaming && doc.follows && doc.error.isEmpty }
     private var message: String {
         if !doc.error.isEmpty { return doc.error }
         if !session.isOnline { return "连接中断 · 已保留上次输出" }
-        if doc.fromEarlierConnection { return "上一次连接的日志" }
+        if doc.fromEarlierConnection || (visible.map { $0.snapshot.generation != session.connectionEpoch } ?? false)
+        {
+            return "上一次连接的日志"
+        }
         if doc.previous { return "上一实例" }
+        if !pin && doc.follows { return "回看中" }
         if live { return "实时" }
         if loading || doc.follows { return "正在连接" }
         return "已暂停"
@@ -168,9 +179,10 @@ struct LogConsole: View {
 
     var body: some View {
         // Styling and filtering an unpinned view must use the text the user was reading.
-        let sample = (pin ? nil : visible?.snapshot) ?? ConsoleSnapshot(doc)
+        let sample = (pin ? nil : visible?.snapshot) ?? latest
         let request = ConsoleRequest(
-            source: ConsoleSource(session, doc), format: format, pinned: pin, snapshot: sample?.stamp)
+            source: ConsoleSource(session, doc), generation: session.connectionEpoch,
+            format: format, pinned: pin, snapshot: sample?.stamp)
         VStack(spacing: 0) {
             toolbar
             Divider()
@@ -252,7 +264,8 @@ struct LogConsole: View {
                 operation: { try await renderTask.value }, onCancel: { renderTask.cancel() })
             try Task.checkCancellation()
             guard let active = docked ? session.dockedLog : session.currentDocument,
-                request.source == ConsoleSource(session, active), ConsoleSnapshot(active) != nil,
+                request.generation == session.connectionEpoch, request.source == ConsoleSource(session, active),
+                ConsoleSnapshot(active, generation: request.generation) != nil,
                 active.logQuery == request.format.query, active.logLevel == request.format.level,
                 pin == request.pinned
             else { return }

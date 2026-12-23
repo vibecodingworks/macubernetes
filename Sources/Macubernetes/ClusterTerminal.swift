@@ -6,12 +6,8 @@ private struct TerminalConfig: Decodable, Sendable {
     let path, error, stage, context, namespace: String
 
     static func open(_ rpc: EngineRPC, id: UUID, profile: Profile) async throws -> Self {
-        let payload = try await profile.runtimePayload()
-        let body: [String: Any] = [
-            "id": id.uuidString, "profile": try JSONSerialization.jsonObject(with: Data(payload.utf8)),
-        ]
-        let json = try JSONSerialization.data(withJSONObject: body)
-        let response = try await rpc.call("openContext", String(decoding: json, as: UTF8.self), timeout: 12)
+        let payload = try await profile.scopedPayload(["id": id.uuidString])
+        let response = try await rpc.call("openContext", payload, timeout: 12)
         return try JSONDecoder().decode(Self.self, from: Data(response.utf8))
     }
     static func release(_ rpc: EngineRPC, id: UUID) async {
@@ -25,7 +21,7 @@ extension Workspace {
         guard let rpc, session.isOnline,
             sessions.contains(where: {
                 $0.isOnline && $0.profile == session.profile && $0.generation == session.generation
-                    && $0.accessEpoch == session.accessEpoch
+                    && $0.accessEpoch == session.accessEpoch && $0.connectionEpoch == session.connectionEpoch
             })
         else {
             alertText = "请先连接实例。"
@@ -48,7 +44,7 @@ extension Workspace {
     enum Phase { case opening, running, ended }
     let id = UUID()
     let profile: Profile
-    let generation, accessEpoch: UUID
+    let generation, accessEpoch, connectionEpoch: UUID
     let shell = ContextShell()
     private let rpc: EngineRPC
     private weak var owner: Workspace?
@@ -65,6 +61,7 @@ extension Workspace {
         profile = session.profile
         generation = session.generation
         accessEpoch = session.accessEpoch
+        connectionEpoch = session.connectionEpoch
         super.init()
     }
     func open() {
@@ -115,7 +112,8 @@ extension Workspace {
     }
     private func matches(_ sessions: [Session]) -> Bool {
         sessions.contains {
-            $0.profile == profile && $0.generation == generation && $0.accessEpoch == accessEpoch && $0.isOnline
+            $0.profile == profile && $0.generation == generation && $0.accessEpoch == accessEpoch
+                && $0.connectionEpoch == connectionEpoch && $0.isOnline
         }
     }
     func verify(_ sessions: [Session]) {

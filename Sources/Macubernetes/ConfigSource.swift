@@ -72,24 +72,44 @@ extension Profile {
         return String(file.dropFirst("managed://".count))
     }
     // Raw kubeconfig is injected only into ephemeral IPC requests, never into Profile's Codable form.
-    func requestPayload(contents: String?) throws -> String {
+    private func requestObject(contents: String?) throws -> [String: Any] {
+        try Task.checkCancellation()
         try validateMetadata()
-        guard let text = contents else { return payload }
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            text.utf8.count <= Profile.kubeconfigLimit
-        else {
+        if let text = contents,
+            text.utf8.count > Profile.kubeconfigLimit
+                || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
             throw Failure("请提供非空的 kubeconfig，最大 8 MiB。")
         }
         let data = try JSONEncoder().encode(self)
         guard var obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw Failure("连接数据无效。")
         }
-        obj["configText"] = text
-        return String(decoding: try JSONSerialization.data(withJSONObject: obj), as: UTF8.self)
+        obj["configText"] = contents
+        return obj
     }
-    func runtimePayload() async throws -> String {
-        if let id = managedID { return try requestPayload(contents: await ConfigVault.shared.read(id)) }
-        return try requestPayload(contents: nil)
+    // Serialize the entire request once off the UI actor. Never store decrypted YAML on Profile.
+    @concurrent func requestPayload(contents: String?, subscriptionSequence: UInt64? = nil) async throws -> String {
+        var obj = try requestObject(contents: contents)
+        obj["subscriptionSequence"] = subscriptionSequence
+        let data = try JSONSerialization.data(withJSONObject: obj)
+        try Task.checkCancellation()
+        return String(decoding: data, as: UTF8.self)
+    }
+    private func managedContents() async throws -> String? {
+        try Task.checkCancellation()
+        guard let id = managedID else { return nil }
+        return try await ConfigVault.shared.read(id)
+    }
+    func runtimePayload(subscriptionSequence: UInt64? = nil) async throws -> String {
+        try await requestPayload(contents: managedContents(), subscriptionSequence: subscriptionSequence)
+    }
+    @concurrent func scopedPayload(_ fields: [String: any Sendable]) async throws -> String {
+        var body: [String: Any] = fields
+        body["profile"] = try await requestObject(contents: managedContents())
+        let data = try JSONSerialization.data(withJSONObject: body)
+        try Task.checkCancellation()
+        return String(decoding: data, as: UTF8.self)
     }
     static func importFile(_ url: URL) async throws -> String {
         try await Task.detached {

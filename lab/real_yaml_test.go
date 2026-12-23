@@ -19,6 +19,7 @@ type realEditObject struct {
 	}
 	Spec             obj
 	Data, BinaryData map[string]string
+	Immutable        bool
 }
 
 func checkRealYAML(t *testing.T, c engineClient, profile obj, request func(string, string, string) (int, string)) {
@@ -31,14 +32,20 @@ func checkRealYAML(t *testing.T, c engineClient, profile obj, request func(strin
 		"initContainers":[{"name":"setup","image":"local.invalid/setup:1"}]
 	}`
 	const service = `"spec":{"selector":{"app":"test"},"ports":[{"name":"http","port":80,"targetPort":8080}]}`
-	const configMap = `"data":{"setting":"hidden-data-fixture"},"binaryData":{"file":"AP8BAgM="}`
+	const configMap = `"data":{
+		"setting":"level-before",
+		"obsolete":"remove-me",
+		"internal-token":"hidden-data-fixture",
+		"registry.json":"{\"auths\":{\"registry.invalid\":{\"auth\":\"hidden-login-fixture\"}}}"
+	},"binaryData":{"file":"AP8BAgM="}`
 	for _, tc := range []struct {
 		resource, kind, fields, from, to string
 		hidden                           []string
 	}{
 		{"pods", "Pod", pod, "local.invalid/app:1", "local.invalid/app:2", []string{"PRIVATE_FIXTURE", "hidden-env-fixture"}},
 		{"services", "Service", service, "targetPort: 8080", "targetPort: 9090", nil},
-		{"configmaps", "ConfigMap", configMap, "", "", []string{"hidden-data-fixture", "AP8BAgM="}},
+		{"configmaps", "ConfigMap", configMap, "setting: level-before", "setting: level-after",
+			[]string{"hidden-data-fixture", "hidden-login-fixture", "AP8BAgM="}},
 	} {
 		t.Run("edit-"+tc.resource, func(t *testing.T) {
 			name := "edit-" + tc.resource
@@ -92,6 +99,14 @@ func checkRealYAML(t *testing.T, c engineClient, profile obj, request func(strin
 				edited := strings.Replace(doc.Before, "track-before", "track-after", 1)
 				if tc.from != "" {
 					edited = strings.Replace(edited, tc.from, tc.to, 1)
+				}
+				if tc.kind == "ConfigMap" {
+					if !strings.Contains(doc.Before, "obsolete: remove-me") ||
+						!strings.Contains(doc.Before, "#   internal-token") || !strings.Contains(doc.Before, "#   file") ||
+						!strings.Contains(doc.Before, "#   registry.json") {
+						t.Fatal("ConfigMap editor omitted the removable key or protected key notes")
+					}
+					edited = strings.Replace(edited, "  obsolete: remove-me", "  added: new-entry", 1)
 				}
 				q := maps.Clone(base)
 				q["action"], q["resourceVersion"], q["yaml"] = "apply", doc.ResourceVersion, edited
@@ -154,11 +169,48 @@ func checkRealYAML(t *testing.T, c engineClient, profile obj, request func(strin
 				raced.Spec["containers"].([]any)[0].(obj)["image"] = tc.to
 			case "Service":
 				raced.Spec["ports"].([]any)[0].(obj)["targetPort"] = float64(9090)
+			case "ConfigMap":
+				raced.Data["setting"], raced.Data["added"] = "level-after", "new-entry"
+				delete(raced.Data, "obsolete")
 			}
 			if !reflect.DeepEqual(raced, get()) {
 				t.Fatal("live object differs from the reviewed changes or protected content was lost")
 			}
 			t.Log(tc.kind, "verified masked YAML, dry run, conflict, commit, readback and replay rejection")
+			if tc.kind != "ConfigMap" {
+				return
+			}
+
+			if code, _ := request("PATCH", path, `{"immutable":true}`); code != 200 {
+				t.Fatalf("make ConfigMap immutable: HTTP %d", code)
+			}
+			immutable := get()
+			doc := call("editDocument", base, "loaded", "")
+			if !immutable.Immutable || !strings.Contains(doc.Before, "此 ConfigMap 不可变") ||
+				strings.Contains(doc.Before, "level-after") || strings.Contains(doc.Before, "new-entry") {
+				t.Fatal("immutable ConfigMap editor did not restrict payload editing")
+			}
+			q := maps.Clone(base)
+			q["action"], q["resourceVersion"] = "apply", doc.ResourceVersion
+			q["yaml"] = strings.Replace(doc.Before, "data: {}", "data:\n  setting: overwrite", 1)
+			rejected := call("previewMutation", q, "error", "protected")
+			if rejected.Token != "" || !reflect.DeepEqual(immutable, get()) {
+				t.Fatal("immutable ConfigMap payload was modified or authorized")
+			}
+			q["yaml"] = strings.Replace(doc.Before, "track-after", "track-immutable", 1)
+			plan := call("previewMutation", q, "preview", "")
+			if plan.Token == "" || !reflect.DeepEqual(immutable, get()) {
+				t.Fatal("immutable ConfigMap label dry run wrote to storage or omitted its receipt")
+			}
+			delete(q, "yaml")
+			q["token"], q["confirmation"] = plan.Token, "default/"+name
+			saved = call("commitMutation", q, "committed", "")
+			immutable.Metadata.ResourceVersion = saved.ResourceVersion
+			immutable.Metadata.Labels["track"] = "track-immutable"
+			if !reflect.DeepEqual(immutable, get()) {
+				t.Fatal("saving an immutable ConfigMap label changed other fields")
+			}
+			t.Log("verified immutable ConfigMap rejects payload edits and preserves data during label edits")
 		})
 	}
 }

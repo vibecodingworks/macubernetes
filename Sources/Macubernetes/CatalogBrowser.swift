@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import Transport
 
@@ -27,10 +28,12 @@ struct CatalogBrowser: View {
     @FocusState private var focused: Bool
 
     private var page: CatalogListing { s.catalog[s.route] ?? CatalogListing() }
-    private var restricted: Bool { s.route.clusterList && !s.profile.namespace.isEmpty }
+    private var definitions: Bool { s.route == .customresourcedefinitions }
+    private var restricted: Bool { s.route.clusterList && !definitions && !s.profile.namespace.isEmpty }
+    private var canShowYAML: Bool { !definitions || s.profile.namespace.isEmpty }
     private var request: CatalogRequest {
         CatalogRequest(
-            id: s.id, generation: s.generation, route: s.route, namespace: page.namespace,
+            id: s.id, generation: s.connectionEpoch, route: s.route, namespace: page.namespace,
             online: s.isOnline, engine: store.rpc.map(ObjectIdentifier.init), refresh: refresh,
             revision: page.revision)
     }
@@ -51,9 +54,18 @@ struct CatalogBrowser: View {
     }
 
     var body: some View {
+        if definitions, let listing = s.customResources {
+            CustomResourceBrowser(store: store, s: $s, definition: listing.definition)
+                .id(listing.definition)
+        } else {
+            catalog
+        }
+    }
+
+    private var catalog: some View {
         let key = request
         let listing = page
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             toolbar(listing)
             if !restricted && (!listing.error.isEmpty || ["auth", "rbac"].contains(listing.stage)) {
                 notice(listing)
@@ -68,7 +80,20 @@ struct CatalogBrowser: View {
             } else {
                 CatalogTable(
                     route: key.route, rows: listing.filtered, selected: binding(\.selected),
-                    online: key.online,
+                    online: key.online, canShowYAML: canShowYAML,
+                    canBrowse: { item in s.currentCustomDefinition(name: item.name, uid: item.uid) != nil },
+                    browse: { id in
+                        guard request == key else { return }
+                        showInstances(id)
+                    },
+                    copy: { id in
+                        guard request == key, store.selection == s.id, s.isOnline, s.currentDocument == nil,
+                            let item = page.filtered.first(where: { $0.id == id })
+                        else { return }
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(
+                            item.namespace.isEmpty ? item.name : "\(item.namespace)/\(item.name)", forType: .string)
+                    },
                     open: { id in
                         guard request == key else { return }
                         showYAML(id)
@@ -133,13 +158,30 @@ struct CatalogBrowser: View {
                         .help("此页每 30 秒更新一次。采样时间由 metrics-server 提供。")
                 }
             } else {
-                Button {
-                    if let id = listing.selected { showYAML(id) }
-                } label: {
-                    Label("YAML", systemImage: "doc.text").labelStyle(.titleAndIcon)
+                if definitions {
+                    Button {
+                        if let id = listing.selected { showInstances(id) }
+                    } label: {
+                        Label("浏览实例", systemImage: "list.bullet.rectangle")
+                    }
+                    .controlSize(.small).disabled(
+                        listing.filtered.first(where: { $0.id == listing.selected }).flatMap {
+                            s.currentCustomDefinition(name: $0.name, uid: $0.uid)
+                        } == nil
+                    )
+                    .accessibilityIdentifier("custom.definition.instances")
+                    .help("选择已就绪的定义后浏览实例，也可双击定义行")
                 }
-                .controlSize(.small).disabled(restricted || !s.isOnline || listing.selected == nil)
-                .help(s.isOnline ? "选择资源后查看 YAML，也可双击列表行" : "恢复连接后可读取 YAML")
+                if canShowYAML {
+                    Button {
+                        if let id = listing.selected { showYAML(id) }
+                    } label: {
+                        Label("YAML", systemImage: "doc.text").labelStyle(.titleAndIcon)
+                    }
+                    .controlSize(.small).disabled(restricted || !s.isOnline || listing.selected == nil)
+                    .accessibilityIdentifier("catalog.yaml")
+                    .help(s.isOnline ? "选择资源后查看 YAML，也可双击列表行" : "恢复连接后可读取 YAML")
+                }
             }
             if loading != nil {
                 ProgressView().controlSize(.mini).frame(width: 22, height: 22)
@@ -245,12 +287,21 @@ struct CatalogBrowser: View {
     }
 
     private func showYAML(_ id: String) {
-        guard s.route != .podmetrics, !restricted, s.isOnline, store.selection == s.id,
+        guard s.route != .podmetrics, !restricted, canShowYAML, s.isOnline, store.selection == s.id,
             s.currentDocument == nil,
             let item = page.filtered.first(where: { $0.id == id })
         else { return }
         binding(\.selected).wrappedValue = id
         open(item)
+    }
+
+    private func showInstances(_ id: String) {
+        guard definitions, store.selection == s.id, s.currentDocument == nil, s.customResources == nil,
+            let item = page.filtered.first(where: { $0.id == id }),
+            let definition = s.currentCustomDefinition(name: item.name, uid: item.uid)
+        else { return }
+        binding(\.selected).wrappedValue = id
+        s.openCustomResources(definition)
     }
 
     @MainActor
@@ -274,7 +325,10 @@ struct CatalogBrowser: View {
         guard !Task.isCancelled, loading == token, request == key, store.selection == key.id,
             s.currentDocument == nil, s.profile == profile, store.rpc === rpc
         else { return }
-        if response.stage == "auth" { s.clearSensitiveSnapshots() }
+        if response.stage == "auth" {
+            s.clearSensitiveSnapshots()
+            return
+        }
         var next = page
         next.selectNamespace(key.namespace)
         next.accept(response)
@@ -287,6 +341,10 @@ private struct CatalogTable: View {
     let rows: [CatalogItem]
     @Binding var selected: String?
     let online: Bool
+    let canShowYAML: Bool
+    let canBrowse: (CatalogItem) -> Bool
+    let browse: (String) -> Void
+    let copy: (String) -> Void
     let open: (String) -> Void
 
     private var headings: (status: String, ready: String, detail: String) {
@@ -341,11 +399,23 @@ private struct CatalogTable: View {
         .tableStyle(.inset(alternatesRowBackgrounds: false))
         .font(.system(size: 12)).lineLimit(1).environment(\.defaultMinListRowHeight, 24)
         .contextMenu(forSelectionType: String.self) { ids in
-            if route != .podmetrics, let id = ids.first {
-                Button("查看 YAML") { open(id) }.disabled(!online)
+            if let id = ids.first, let item = rows.first(where: { $0.id == id }) {
+                if route == .customresourcedefinitions {
+                    Button("浏览实例") { browse(id) }.disabled(!canBrowse(item))
+                }
+                if route != .podmetrics && canShowYAML {
+                    Button("查看 YAML") { open(id) }.disabled(!online)
+                }
+                Button(item.namespace.isEmpty ? "复制名称" : "复制命名空间和名称") { copy(id) }.disabled(!online)
             }
         } primaryAction: { ids in
-            if online, route != .podmetrics, let id = ids.first { open(id) }
+            if online, let id = ids.first {
+                if route == .customresourcedefinitions {
+                    browse(id)
+                } else if route != .podmetrics && canShowYAML {
+                    open(id)
+                }
+            }
         }
     }
 

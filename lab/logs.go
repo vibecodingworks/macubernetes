@@ -52,6 +52,11 @@ func (l *lab) podLog(id string, pod obj, w http.ResponseWriter, r *http.Request,
 	}
 	if mode == "large-log" {
 		lines[len(lines)-1] = "INFO  " + strings.Repeat("x", (1<<20)+256)
+		if follow {
+			// A valid line large enough to fill an unread gRPC window.
+			// The oversized line above is discarded by the streaming parser.
+			lines[len(lines)-2] = "INFO  " + strings.Repeat("x", 256<<10)
+		}
 	}
 	tail := len(lines)
 	// The protocol smoke client asks for follow without a tail count.

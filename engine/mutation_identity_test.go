@@ -187,6 +187,112 @@ func TestHTTP2LostResponseAndGeneration(t *testing.T) {
 		})
 	}
 }
+
+func TestDeleteStatusIdentity(t *testing.T) {
+	for _, target := range []struct{ group, resource, kind string }{
+		{"apps", "deployments", "Deployment"}, {"apps", "statefulsets", "StatefulSet"},
+		{"apps", "daemonsets", "DaemonSet"}, {"", "secrets", "Secret"},
+	} {
+		t.Run(target.resource, func(t *testing.T) {
+			valid := mutationStatus{APIVersion: "v1", Kind: "Status", Status: "Success"}
+			valid.Details.Name, valid.Details.UID = "web", "u1"
+			valid.Details.Group, valid.Details.Kind = target.group, target.resource
+			check := func(s mutationStatus, want bool) {
+				t.Helper()
+				if got := s.confirmsDelete(target.group, target.resource, target.kind, "web", "u1"); got != want {
+					t.Errorf("unexpected delete status match %t for %+v", got, s)
+				}
+			}
+			check(valid, true)
+			s := valid
+			s.Details.UID = ""
+			s.Details.Kind = target.kind
+			s.Code = http.StatusAccepted
+			check(s, true)
+			s = valid
+			s.Details.Group, s.Details.Kind = "", ""
+			check(s, true)
+			s.Details.UID = ""
+			check(s, false)
+			for _, change := range []func(*mutationStatus){
+				func(s *mutationStatus) { s.APIVersion = "other/v1" },
+				func(s *mutationStatus) { s.Kind = "Other" },
+				func(s *mutationStatus) { s.Status = "Failure" },
+				func(s *mutationStatus) { s.Reason = "Conflict" },
+				func(s *mutationStatus) { s.Code = http.StatusForbidden },
+				func(s *mutationStatus) { s.Details.Group = "batch" },
+				func(s *mutationStatus) { s.Details.Kind = "Job" },
+				func(s *mutationStatus) { s.Details.Name = "other" },
+				func(s *mutationStatus) { s.Details.UID = "replaced" },
+			} {
+				s = valid
+				change(&s)
+				check(s, false)
+			}
+		})
+	}
+}
+
+func writeOriginalDeleteTarget(w io.Writer, resource string) {
+	if resource == "deployments" {
+		io.WriteString(w, strings.ReplaceAll(sampleWorkload, "development", "demo"))
+	} else {
+		io.WriteString(w, `{"apiVersion":"v1","kind":"Secret","type":"Opaque","metadata":{"name":"web","namespace":"demo","uid":"u1","resourceVersion":"42"},"data":{"k":"eA=="}}`)
+	}
+}
+
+func TestMismatchedDeleteSuccess(t *testing.T) {
+	for _, resource := range []string{"deployments", "secrets"} {
+		t.Run(resource, func(t *testing.T) {
+			var previews, writes atomic.Int32
+			s, p, _ := identityFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == "GET" {
+					writeOriginalDeleteTarget(w, resource)
+					return
+				}
+				if r.Method != "DELETE" {
+					t.Error("unexpected method")
+					return
+				}
+				if r.URL.Query().Get("dryRun") == "All" {
+					if previews.Add(1) == 2 {
+						io.WriteString(w, `{"apiVersion":"v1","kind":"Status","status":"Success","details":{"name":"web","uid":"u1"}}`)
+						return
+					}
+				} else {
+					writes.Add(1)
+				}
+				// The gateway returned another resource's successful response.
+				io.WriteString(w, `{"apiVersion":"v1","kind":"Status","status":"Success","code":200,"details":{"group":"batch","kind":"Job","name":"web"}}`)
+			})
+			call := func(command, token string) (string, string) {
+				t.Helper()
+				if resource == "deployments" {
+					q := mutationRequest{Profile: p, Resource: resource, Namespace: "demo", Name: "web", UID: "u1", Action: "delete", Token: token, Confirmation: "demo/web"}
+					r := callMutation(t, s, command+"Mutation", q)
+					return r.State, r.Token
+				}
+				q := secretRequest{Profile: p, Namespace: "demo", Name: "web", UID: "u1", ResourceVersion: "42", Action: "delete", Token: token, Confirmation: "demo/web"}
+				r := opaqueCall(t, s, command+"Secret", q)
+				return r.State, r.Token
+			}
+			if state, token := call("preview", ""); state != "error" || token != "" {
+				t.Fatal("mismatched preview authorized a delete")
+			}
+			state, token := call("preview", "")
+			if state != "preview" || token == "" || writes.Load() != 0 {
+				t.Fatal("expected a valid preview without a write")
+			}
+			commit, _ := call("commit", token)
+			replay, _ := call("commit", token)
+			check, _ := call("check", token)
+			if commit != "ambiguous" || replay != "error" || check != "unverified" || writes.Load() != 1 {
+				t.Fatal("unexpected delete outcome", commit, replay, check, writes.Load())
+			}
+		})
+	}
+}
+
 func TestGateway404AfterLostDelete(t *testing.T) {
 	for _, resource := range []string{"deployments", "secrets"} {
 		t.Run(resource, func(t *testing.T) {
@@ -200,11 +306,7 @@ func TestGateway404AfterLostDelete(t *testing.T) {
 					return
 				}
 				if r.Method == "GET" {
-					if resource == "deployments" {
-						io.WriteString(w, strings.ReplaceAll(sampleWorkload, "development", "demo"))
-					} else {
-						io.WriteString(w, `{"apiVersion":"v1","kind":"Secret","type":"Opaque","metadata":{"name":"web","namespace":"demo","uid":"u1","resourceVersion":"42"},"data":{"k":"eA=="}}`)
-					}
+					writeOriginalDeleteTarget(w, resource)
 					return
 				}
 				if r.URL.Query().Get("dryRun") == "All" {

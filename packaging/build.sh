@@ -44,13 +44,25 @@ case "$arch" in
     x86_64) goarch=amd64 ;;
     *) echo "Unsupported macOS architecture: $arch" >&2; exit 1 ;;
 esac
+# Swift Build compiles SwiftTerm's build-time generator for the destination.
+# On an ARM Mac without Rosetta it cannot run an Intel host tool. SwiftPM's
+# native builder keeps the generator on the host and cross-compiles the app.
+if [[ "$arch" = x86_64 && "$(uname -m)" = arm64 ]] &&
+   ! /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
+    explicit_builder=0
+    for arg in "$@"; do
+        case "$arg" in --build-system|--build-system=*) explicit_builder=1 ;; esac
+    done
+    if [[ "$explicit_builder" = 0 ]]; then set -- "$@" --build-system native; fi
+fi
 build_args=("$@" --arch "$arch" --sdk "$sdk" -c release
     -Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "$sdk_version")
 if [[ "$arch" == x86_64 ]]; then
     # SwiftPM dependencies targeting pre-15 macOS may request Swift 5.6
     # back-deployment libraries. CLT 27 ships those only for ARM, and the
     # app's minimum OS already includes the corresponding runtime.
-    build_args+=(-Xswiftc -disable-autolinking-runtime-compatibility)
+    # Native SwiftPM also needs the C++ runtime for the gRPC dependencies.
+    build_args+=(-Xswiftc -disable-autolinking-runtime-compatibility -Xlinker -lc++)
 fi
 for map in "$scratch=SwiftPM" "$(pwd -P)=Macubernetes"; do
     build_args+=(-Xcc "-ffile-prefix-map=$map" -Xcxx "-ffile-prefix-map=$map"

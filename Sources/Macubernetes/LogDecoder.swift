@@ -32,9 +32,22 @@ struct LogLine: Sendable {
 }
 
 enum LogDecoder {
+    static let styleBudget = 8192
+
     static func decode(_ raw: String) -> [LogLine] {
+        let bytes = Array(raw.utf8)
         var parser = Parser()
-        return parser.decode(Array(raw.utf8))
+        var lines = parser.decode(bytes)
+        // Keep sparse styling intact. On overflow, a stable allowance per row
+        // keeps the tail colored and overlapping rows identical as the log rolls.
+        if parser.exhausted && !Task.isCancelled {
+            let share = max(1, styleBudget / lines.count)
+            lines.removeAll()
+            parser = Parser()
+            parser.runLimit = min(parser.runLimit, share)
+            lines = parser.decode(bytes)
+        }
+        return lines
     }
 }
 
@@ -47,7 +60,9 @@ private struct Parser {
     private var style = LogStyle()
     private var parameters = [Int]()
     private var knownStyles = Set<LogStyle>()
-    private var remaining = 8192
+    private var remaining = LogDecoder.styleBudget
+    var runLimit = 256
+    private(set) var exhausted = false
     private var text = [UInt8]()
 
     mutating func decode(_ source: [UInt8]) -> [LogLine] {
@@ -80,11 +95,13 @@ private struct Parser {
             }
             if i > first {
                 text.append(contentsOf: bytes[first..<i])
-                if remaining > 0, runs.count < 256, style != LogStyle() {
+                if !exhausted, runs.count < runLimit, style != LogStyle() {
                     if let last = runs.last, last.range.upperBound == offset, last.style == style {
                         let start = last.range.location
                         runs[runs.count - 1] = LogRun(
                             range: NSRange(location: start, length: length - start), style: style)
+                    } else if remaining == 0 {
+                        exhausted = true
                     } else if knownStyles.count < 512 || knownStyles.contains(style) {
                         // Bound both the number of attributed ranges and the renderer's style cache.
                         // Excess styling is ignored, but no log text is discarded.

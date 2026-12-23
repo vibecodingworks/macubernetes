@@ -231,3 +231,31 @@ func TestEngineFollowOutage(t *testing.T) {
 	l.waitLogFollowers(t, 0)
 	t.Log("SSH failure stopped its stream, direct remained online and explicit re-open succeeded")
 }
+
+func TestStalledFollowersReleaseCapacity(t *testing.T) {
+	l, c, ssh, direct, watch := followSetup(t)
+	l.setMode(t, "large-log")
+	// All sixteen readers stay connected without ever calling Recv. Keep
+	// the ordinary active limit, then stall the second full rolling frame.
+	for range 16 {
+		c.follow(t, ssh)
+	}
+	l.waitLogFollowers(t, 16)
+	c.follow(t, direct).stopped(t, false, "session")
+	time.Sleep(logInterval + 500*time.Millisecond)
+	l.setMode(t, "forbidden")
+	watch.wait(t, "blocked", 6*time.Second)
+	l.waitSessions(t, 0)
+	l.waitLogFollowers(t, 0)
+
+	// The old gRPC handlers can still be waiting for their clients. Beta
+	// must be able to open a log, terminal and forward concurrently.
+	b := c.follow(t, direct)
+	b.until(t, "GET /readyz")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	gateway := pod{UID: direct["uid"].(string), Name: direct["name"].(string), Namespace: direct["namespace"].(string)}
+	c.openDemo(t, ctx, direct["profile"].(obj), []pod{gateway})
+	b.cancel()
+	l.waitLogFollowers(t, 0)
+}

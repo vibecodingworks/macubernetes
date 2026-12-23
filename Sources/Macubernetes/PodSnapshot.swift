@@ -8,6 +8,8 @@ final class PodSnapshot: Sendable {
     let namespaces: [String]
     let byNamespace: [String: Int]
     let byNode: [String: Int]
+    let runningCount: Int
+    let runningByNamespace: [String: Int]
     let terms: [String]
     let changes: [String]
     static let empty = PodSnapshot([], previous: nil)
@@ -19,6 +21,8 @@ final class PodSnapshot: Sendable {
         var index = [String: Int]()
         var spaces = [String: Int]()
         var nodes = [String: Int]()
+        var running = 0
+        var runningSpaces = [String: Int]()
         terms.reserveCapacity(rows.count)
         index.reserveCapacity(rows.count)
         var updates = [String]()
@@ -26,6 +30,11 @@ final class PodSnapshot: Sendable {
             index[p.uid] = i
             if !p.namespace.isEmpty { spaces[p.namespace, default: 0] += 1 }
             if !p.node.isEmpty { nodes[p.node, default: 0] += 1 }
+            // Overview counts the literal phase. The table also colors completed Pods green.
+            if p.phase == "Running" {
+                running += 1
+                if !p.namespace.isEmpty { runningSpaces[p.namespace, default: 0] += 1 }
+            }
             let prior = previous?.index[p.uid]
             if let old = previous, let pos = prior, old.rows[pos] == p {
                 terms.append(old.terms[pos])
@@ -56,16 +65,18 @@ final class PodSnapshot: Sendable {
         self.terms = terms
         self.byNamespace = spaces
         self.byNode = nodes
+        self.runningCount = running
+        self.runningByNamespace = runningSpaces
         self.namespaces = spaces.keys.sorted()
         self.changes = updates.reversed()
     }
 
-    func filter(namespace: String, node: String, query: String) -> [Pod] {
-        guard !namespace.isEmpty || !node.isEmpty || !query.isEmpty else { return rows }
+    func filter(namespaces: Set<String>, node: String, query: String) -> [Pod] {
+        guard !namespaces.isEmpty || !node.isEmpty || !query.isEmpty else { return rows }
         let term = query.lowercased()
         var result = [Pod]()
         for (i, p) in rows.enumerated() {
-            if !namespace.isEmpty && p.namespace != namespace { continue }
+            if !namespaces.isEmpty && !namespaces.contains(p.namespace) { continue }
             if !node.isEmpty && p.node != node { continue }
             if term.isEmpty || terms[i].contains(term) { result.append(p) }
         }

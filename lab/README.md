@@ -8,7 +8,7 @@
 
 实验 API 提供 Deployment、StatefulSet、DaemonSet、ReplicaSet、Job、CronJob、Service、Ingress 和 Event 的列表与详情。切换到 `platform` 可检查范围筛选，切换到 `sandbox` 可检查空结果。各资源类型使用独立的固定样例。实验服务没有控制器，不能根据副本数推断实际 Pod 数量。
 
-还可查看 ConfigMap、PersistentVolumeClaim、PersistentVolume、StorageClass、Role、RoleBinding、ClusterRole、ClusterRoleBinding 与 CustomResourceDefinition 的列表和单项预览。ConfigMap 包含 3 个文本键和 1 个二进制键，预览仅展示键名并遮盖值。CRD 仅提供定义。Pod 指标按容器求和，默认列表中的 api-gateway 约为 75m CPU、96 MiB 内存。指标为合成的 15 秒快照，无单项 YAML。
+还可查看 ConfigMap、PersistentVolumeClaim、PersistentVolume、StorageClass、Role、RoleBinding、ClusterRole、ClusterRoleBinding 与 CustomResourceDefinition 的列表和单项预览。ConfigMap 包含文本键和二进制键。预览显示键名，编辑器会开放普通文本值。CRD 包含命名空间级和集群级的自定义资源实例及只读 YAML。Pod 指标按容器求和，默认列表中的 api-gateway 约为 75m CPU、96 MiB 内存。指标为合成的 15 秒快照，无单项 YAML。
 
 如需查看 Secret 元数据或 Helm 版本，请打开 `default`。合成的 `demo` 版本 1 已被替代，版本 2 已部署。列表仅支持 Kubernetes `PartialObjectMetadataList`，Helm 记录不存储发布包。普通 Secret `demo-settings` 含 UTF-8 文本与二进制示例。列表不取值，单项显示需要确认。管理时引擎读取该对象以核对类型、键名和前置条件，预览与管理响应不包含值。切换到 `platform` 可看到独立的 `image-pull` 和 `ingress` 样例。
 
@@ -18,13 +18,13 @@
 
 也可在 Lab Alpha 或 Lab Beta 选择 `default` 下的 `api-gateway` Pod，在可编辑的 YAML 中把 `team: platform` 改为 `team: console`，或修改第一个容器的 `image`。预览、确认并保存后重新打开检查，随后可以再改回原值。Pod 只开放标签和镜像，容器顺序、端口与未显示的环境变量保持原样。模拟重启次数仍约每 5 秒变化，只有实际保存才会改变可编辑对象的版本。真实 Kubernetes 中的对象版本仍可能随控制器更新而改变。
 
-Service、Ingress、ReplicaSet、Job、CronJob 和 PersistentVolumeClaim 支持编辑标签与可见的 spec 字段，ConfigMap 仅开放标签。可尝试将 Service 的 `targetPort` 改为 9090，改为 65536 则应在预览时被拒绝。上述资源和 Pod 使用 JSON Merge Patch，在服务端校验 UID 与 resourceVersion。
+Service、Ingress、ReplicaSet、Job、CronJob 和 PersistentVolumeClaim 支持编辑标签与可见的 spec 字段。打开 `default/api-gateway-settings` ConfigMap 的编辑器，可将 `region: local` 改为 `region: staging`，也可增删普通文本键。疑似凭据和 `binaryData` 保持原样。可尝试将 Service 的 `targetPort` 改为 9090，改为 65536 则应在预览时被拒绝。YAML 编辑使用 JSON Merge Patch，在服务端校验 UID 与 resourceVersion。
 
-**写入范围**　实验 API 的变更仅存在于当前实验进程中，支持预置资源和普通 Opaque Secret。预览执行 `dryRun=All`，提交按 UID 和 resourceVersion 进行条件更新，两个集群互不影响。实验服务只模拟部分字段校验，不包含调度、镜像拉取、容器执行、级联删除或控制器调谐。修改副本数不会改变已就绪副本数或示例 Pod 数量。模拟的 Apply 对字段做合并，不推算字段所有权。在同一进程中切回 `normal` 不会还原修改，重新启动实验服务会重置所有内容。
+**写入范围**　实验 API 的变更仅存在于当前实验进程中，支持预置资源和普通 Opaque Secret。预览执行 `dryRun=All`，提交按 UID 和 resourceVersion 进行条件更新，两个集群互不影响。实验服务只模拟部分字段校验，不包含调度、镜像拉取、容器执行、级联删除或控制器调谐。修改副本数不会改变已就绪副本数或示例 Pod 数量。在同一进程中切回 `normal` 不会还原修改，重新启动实验服务会重置所有内容。
 
 选择运行中的 Pod 试用终端。连接后会显示 `Macubernetes Lab`。可输入 `help`、`hello`、`pwd`、`whoami`、`exit`，支持退格、Ctrl+C 和 Ctrl+D。所有回答均固定，既不调用本机 Shell，也不运行用户输入。端口转发选择远端 `8080`、本机自动分配。用浏览器访问界面显示的本机地址可看到 `Macubernetes Lab`，发送四字节 `ping` 可收到 `pong`。实验服务只在流内响应，不会连接其他端口。
 
-两个 HTTPS 服务和一个 SSH 服务均监听随机 IPv4 回环端口。每次运行生成临时证书、SSH 密钥、known_hosts、SSH 配置及 kubeconfig，退出时清理。SSH 服务只接受本次生成的测试密钥，只允许向固定的实验 API 转发，拒绝 Shell、远程转发和其他目标。无需启动系统 sshd，无需读取个人集群。
+两个 HTTPS 服务和一个 SSH 服务均监听随机 IPv4 回环端口。每次运行生成临时证书、SSH 密钥、known_hosts、SSH 配置及 kubeconfig，退出时清理。SSH 服务只接受本次生成的测试密钥。隧道账号只允许向固定的实验 API 转发。节点终端账号只提供模拟交互，使用实验配置中的 `kh-node-lab` 可连接，`kh-node-lab-wrong` 用于验证主机密钥错误被拒绝。无需启动系统 sshd，无需读取个人集群。
 
 ## 复现
 
@@ -36,6 +36,16 @@ KH_LONG=1 KH_SCALE=1 ./lab/check.sh
 ```
 
 第一条运行常规回归。第二条额外维持至少 60 秒的 API 无响应，并测试 1,000 和 10,000 个 Pod 的首批快照与后续更新。脚本将普通版与流协议测试版实验服务分别编译到临时目录。引擎测试会启动独立的测试进程，并在崩溃场景中强制结束该进程。
+
+单独运行 `python3 lab/check_vault.py` 可以验证登录钥匙串的跨进程读写。这个可选检查在临时目录编译 ConfigVault 的隔离副本，使用独立的随机服务名，在登录钥匙串中创建一条测试密钥。新进程验证合成配置可解密、密文文件权限为 0600。随后只删除该服务的测试项，确认缺失密钥时拒绝读取且不自动补建。检查不读取已有连接，不调用 Kubernetes，也不改变默认钥匙串。需要已解锁的登录钥匙串，禁止交互式授权。
+
+已构建应用后，可在 macOS 图形会话单独运行强制退出短测。将下面的路径替换为本次构建的应用路径，避免与其他界面自检同时运行。
+
+```bash
+python3 lab/check_crash.py ../Macubernetes-local.app
+```
+
+脚本使用独立的 `HOME`、`TMPDIR` 和 `KH_QA_ROOT` 启动内置 Lab 自检。确认两个实例终端、两条端口转发和 HTTP 请求均已就绪后，只向自己启动的 `--self-check` 子进程发送 SIGKILL。随后检查引擎、SSH 守护进程、OpenSSH、Lab 和两个 zsh 都已退出，临时 kubeconfig、终端主目录、Unix socket 和运行目录已删除，并同时重新绑定全部 8 个回环端口。计时从强制退出开始，到端口重新绑定成功为止。
 
 本机终端的上下文测试默认用 Go 客户端检查回环 HTTPS、临时凭据和 Pod 列表与监听。若要同时用本机安装的原生 `kubectl` 验证，请将下例中的路径替换为该程序的绝对路径。
 
@@ -73,6 +83,7 @@ KH_KUBECTL=/usr/local/bin/kubectl ./lab/check.sh
 | `secret-immutable` / `secret-owned` / `secret-managed` | 模拟不可变对象、带 ownerReferences 或由控制器管理的对象 |
 | `secret-protected` / `secret-finalizer` / `secret-nonopaque` / `secret-helm` | 模拟受保护标记、finalizer、其他类型及 Helm 归属 |
 | `secret-mutated` | 让创建或编辑预览返回未经确认的标签，检查预览被拒绝且没有对象落地 |
+| `secret-postflight-unauthorized` | 新建 Secret 正式提交成功后，仅让下一次核对该命名空间的 GET 返回 401。Pod Watch 与 Lab Beta 继续工作 |
 | `write-forbidden` | 预览和提交均返回 403 |
 | `write-invalid` | 预览和提交均模拟服务端校验失败，返回 422 |
 | `write-conflict` / `write-missing` | 提交返回 409 或 404，模拟冲突和目标丢失 |
@@ -80,6 +91,18 @@ KH_KUBECTL=/usr/local/bin/kubectl ./lab/check.sh
 | `write-unknown` | 先让正式变更生效，再丢弃响应。可用只读核对确认结果 |
 | `gone` | 下一次 Watch 返回 410，随后恢复正常 |
 | `exit` 或 stdin EOF | 在 `-stdio` 模式下停止整个实验服务，清理临时凭据 |
+
+## 身份轮换与权限收回
+
+原生自检会在隔离目录创建 `tokenFile`，使用经过 SSH 的合成连接预演 Pod 标签变更，随后以另一个有效的实验令牌替换文件。自检要求订阅重新在线、旧文档和预览失效、旧确认在引擎侧被拒绝、Pod 标签保持原值、Beta 继续在线。另一个用例在 Pod 的 GET 被拒绝后向旧日志页交付迟到帧，检查同一命名空间的日志不会恢复，并保留其他命名空间和实例可访问的数据。
+
+在 `engine` 目录执行 `go test -race -count=1 -run 'Credential|ExecExpiration|FoundationEscapedJSON' .` 可单测临时凭据、证书握手、插件凭据到期、预演过期与 Foundation JSON 的转义路径。外部文件每秒检查元数据，约每分钟复核文件内容。替换保持同一 inode、大小和时间戳时，检测可能需要等到下一次内容复核。连接会继续使用本次已加载的凭据，任何请求都不会自行切换到另一个文件版本。
+
+## 接收方停止读取时的隔离
+
+`subscription_order_test.go` 使用两个各 10,000 Pod 的实例。让一条 SSH 订阅停止接收快照，分别验证手动替换、旧请求迟到和权限撤销后的隧道回收。`TestStalledFollowersReleaseCapacity` 让 16 个日志接收方保持连接但不读取，撤销 Alpha 权限后验证 Beta 可同时使用日志、终端和转发。
+
+向应用交付单次快照或流事件阻塞超过 3 秒时，引擎取消对应的上游连接或流。gRPC 的发送调用仍需接收方恢复读取或取消才能返回。每个引擎最多允许 16 条活动的日志、容器终端和转发流，包含正在结束的调用在内最多 32 条此类 RPC。达到总上限时新请求会明确报错，避免持续堆积。
 
 ## 协议覆盖
 
@@ -125,7 +148,7 @@ KH_KUBECTL=/usr/local/bin/kubectl ./lab/check.sh
 
 `workload_test.go` 对三种工作负载分别验证预览前后版本、提交后读回、删除与再次列举。模拟服务端记录写请求数量，检查两个预览竞争、预览重复使用及写请求失败。另行在 Lab Alpha 对四种写操作分别模拟提交后丢失响应，每次仅有一次正式写请求，随后调用 `checkMutation` 只读核对结果。
 
-`yaml_edit_test.go` 通过直连和 SSH 两条链路验证八类资源的 YAML 预览、提交、重新读取与只读核对。测试会检查 Pod 双容器、未显示的环境变量、ConfigMap 的数据和注解均保持原样，并验证 Watch 收到镜像变化及恢复。Lab Alpha 还覆盖无权限、服务端拒绝、版本冲突、旧身份、预览竞争以及提交后的响应丢失。设置 `KH_LONG=1` 时，先打开 Pod 编辑内容并等到三次周期性 Watch 更新，再以原版本预览并提交。
+`yaml_edit_test.go` 通过直连和 SSH 两条链路验证八类资源的 YAML 预览、提交、重新读取与只读核对。测试会检查 Pod 双容器、隐藏的环境变量，以及 ConfigMap 的普通文本改动和受保护的文本、二进制和注解，并验证 Watch 收到镜像变化及恢复。Lab Alpha 还覆盖无权限、服务端拒绝、版本冲突、旧身份、预览竞争以及提交后的响应丢失。设置 `KH_LONG=1` 时，先打开 Pod 编辑内容并等到三次周期性 Watch 更新，再以原版本预览并提交。
 
 `platform_test.go` 验证 ConfigMap 内容遮盖、存储、RBAC、CRD 定义和多容器指标，另有 403 及不可用分支。`stream_rpc_test.go` 在跨进程测试中同时打开两个终端及两条端口转发。Lab Alpha 不再应答 API 时，Lab Beta 的终端和 HTTP 请求仍能响应。确认 API 超时后，Lab Alpha 的终端报错，本地端口停止监听。
 
@@ -137,7 +160,7 @@ KH_KUBECTL=/usr/local/bin/kubectl ./lab/check.sh
 
 `real_controlplane_test.go` 在本机并行启动两套独立的 kube-apiserver 和 etcd。它们仅监听随机回环端口，各用独立的临时目录、证书和测试凭据。测试程序只操作自己启动的 API，普通测试和应用都不会触发这个流程。运行时无需个人 kubeconfig、个人 SSH 密钥或系统 sshd。
 
-已在 kube-apiserver v1.23.5 和 etcd v3.5.5 上验证。两套独立引擎分别经直连和 OpenSSH 隧道同步 Pod，测试程序通过 gRPC 与 Unix Socket 读取引擎事件。两边均收到空的初始列表以及创建、修改镜像、删除 Pod 的变更。测试还向临时 API 注册一个模拟工作节点并写入就绪状态，创建一个空命名空间。即使将 Pod 订阅限制在 `default`，仍然能在相同会话上查询完整的节点和命名空间列表。SSH 测试中，程序还在切断隧道之后向临时 API 创建 Pod，确认自动重连后重新列举能看到新对象，并能继续接收删除事件、查询节点和命名空间。
+控制面测试可分别使用 kube-apiserver v1.23.5 与 etcd v3.5.5，或 kube-apiserver v1.36.2 与 etcd v3.6.8。两套独立引擎分别经直连和 OpenSSH 隧道同步 Pod，测试程序通过 gRPC 与 Unix Socket 读取引擎事件。两边均收到空的初始列表以及创建、修改镜像、删除 Pod 的变更。测试还向临时 API 注册一个模拟工作节点并写入就绪状态，创建一个空命名空间。即使将 Pod 订阅限制在 `default`，仍然能在相同会话上查询完整的节点和命名空间列表。SSH 测试中，程序还在切断隧道之后向临时 API 创建 Pod，确认自动重连后重新列举能看到新对象，并能继续接收删除事件、查询节点和命名空间。
 
 测试程序还向两个临时 API 分别提交上述十八类对象，验证列表、单个对象的 YAML 预览、UID 不匹配及 Pod 详情读取。独立 API 没有部署 metrics-server，验证指标服务不可用的提示。未调度的 Pod 没有关联的 kubelet，因此真实控制面在此处只验证读取日志的失败处理。
 

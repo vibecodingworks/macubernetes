@@ -93,23 +93,24 @@ Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Node
 | 已有资源 | 可编辑内容 |
 | --- | --- |
 | Pod | 标签、普通容器和初始化容器的镜像。控制器重建 Pod 后可能还原改动，长期调整请修改工作负载模板。 |
-| [Deployment](docs/screenshots/deployments.png)、StatefulSet、DaemonSet | 标签和 `spec`，使用 Server-Side Apply。含有需隐藏内容的清单会限制编辑。 |
+| [Deployment](docs/screenshots/deployments.png)、StatefulSet、DaemonSet | 标签和可见的 `spec` 字段，包括镜像。含有隐藏字段的容器组需保留容器名称、数量和顺序。补丁会保留隐藏字段。 |
 | Service、Ingress、ReplicaSet、Job、CronJob、PVC | 标签和可安全显示的 `spec` 字段。不可变字段由 Kubernetes API 校验。 |
-| ConfigMap | 仅标签，保留原有 `data` 和 `binaryData`。 |
+| ConfigMap | 标签和 `data` 中的普通文本。疑似凭据和 `binaryData` 保持原样。不可变的 ConfigMap 只能编辑标签。 |
 
 只读 YAML 预览最多 2 MiB，部分字段会遮盖，请勿直接用于部署。编辑内容最多 512 KiB。权限、版本和准入策略仍由 API Server 校验。
 
-### 实例终端与容器终端
+### 实例终端、容器终端和节点 SSH
 
 - **在 Mac 上运行命令**时，选中在线实例，按 ⌘T 打开[本机 zsh](docs/screenshots/context-terminal.png)。需要自行安装 `kubectl`。终端使用临时 HOME 和单独的 kubeconfig，复用当前直连或 SSH 隧道。切换侧栏不会改变已有终端的目标。关闭或断线后清理临时目录，要保留的文件请另存。命令使用本机用户及当前集群身份的权限，写操作不会经过图形界面确认。
-- **在容器内运行命令**时，在 Pod 检查器点[终端图标](docs/screenshots/terminal.png)，选择容器和 Shell 后连接。需要容器有对应 Shell，且身份可创建 `pods/exec`。实验容器终端支持 `help`。目标容器可能保留历史记录。
+- **在容器内运行命令**时，点击 Pod 检查器的[终端图标](docs/screenshots/terminal.png)，或使用 Pod 行右键菜单，即可进入默认运行容器。旁边的菜单可选其他容器。确认某种 Shell 未安装时，应用会继续尝试其他 Shell。需要创建 `pods/exec` 的权限。实验容器终端支持 `help`。
+- **登录节点 Shell**时，选择节点的 SSH 操作，填写已获授权的 OpenSSH Host 别名，并事先将核验过的主机密钥加入 `known_hosts`。应用核对节点 UID，OpenSSH 严格校验主机密钥。更新并保存集群配置后需重新确认节点的 SSH 目标。
 - **转发端口**时，点双向箭头打开[端口转发](docs/screenshots/forward.png)，本地端口留空可自动分配。实验环境可试远端端口 8080。需要创建 `pods/portforward` 的权限。只监听 `127.0.0.1`，其他本地进程也能访问该端口。
 
 容器终端和端口转发绑定实例、命名空间和 Pod UID，代理须支持 SPDY 升级。断线、目标被替换或关闭窗口时客户端停止流，不会自动重发输入。远端进程能否继续运行取决于容器和命令。
 
 ### 指标、配置与权限
 
-[Pod Metrics](docs/screenshots/metrics.png) 汇总容器 CPU 和内存，需要 `metrics.k8s.io`。还可查看 Events、PVC、PV、StorageClasses、角色和角色绑定、CRD 定义及服务版本。[Helm](docs/screenshots/helm.png) 支持查看基于 Secret 存储的发布状态与修订历史。
+Pods 表格可以选择多个命名空间，按 CPU 和内存用量排序。[Pod Metrics](docs/screenshots/metrics.png) 同样展示容器用量总和，需要 `metrics.k8s.io`。从 CRD 页面可打开自定义资源实例列表和只读 YAML。还可查看 Events、PVC、PV、StorageClasses、角色和角色绑定及服务版本。[Helm](docs/screenshots/helm.png) 支持查看基于 Secret 存储的发布状态与修订历史。
 
 [Secrets 列表](docs/screenshots/metadata.png)只请求元数据。选中普通 Secret 并主动选择「显示内容 15 秒」才读取该对象，切换选择、失焦或断线时隐藏。普通可变 Opaque Secret 支持创建、管理键和删除，具体限制见[试用指南](docs/M3.md)。
 

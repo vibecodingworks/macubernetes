@@ -91,23 +91,24 @@ Press ⇧⌘E in a [YAML snapshot](docs/screenshots/yaml.png) to open the [edito
 | Existing resource | Editable fields |
 | --- | --- |
 | Pod | Labels and image references for regular and init containers. A controller may revert these changes when it recreates a Pod. Edit the workload template for lasting changes. |
-| [Deployment](docs/screenshots/deployments.png), StatefulSet, DaemonSet | Labels and `spec` via Server-Side Apply. Editing is restricted when a manifest contains fields that need redaction. |
+| [Deployment](docs/screenshots/deployments.png), StatefulSet, DaemonSet | Labels and visible `spec` fields, including images. Containers with protected fields retain their names, count and order. The patch preserves hidden fields. |
 | Service, Ingress, ReplicaSet, Job, CronJob, PVC | Labels and the fields of `spec` that can be safely displayed. The API enforces immutability rules. |
-| ConfigMap | Labels only. Existing `data` and `binaryData` are preserved. |
+| ConfigMap | Labels and ordinary text entries in `data`. Suspected credentials and `binaryData` retain their values. Immutable ConfigMaps allow label edits. |
 
 Read-only YAML previews are limited to 2 MiB and may contain redactions. Avoid using them as deployment manifests. Edits are limited to 512 KiB. The API server enforces permissions, version checks and admission policies.
 
-### Cluster terminals, container shells and port forwarding
+### Cluster terminals, container shells, node SSH and port forwarding
 
 - **Run commands on your Mac.** Select a connected cluster and press ⌘T to open a [local zsh session](docs/screenshots/context-terminal.png). Install `kubectl` separately. The shell uses a temporary HOME, a dedicated kubeconfig and the selected cluster’s direct connection or SSH tunnel. Switching clusters in the sidebar leaves the shell on its original target. Closing or disconnecting removes the temporary directory, so save files elsewhere. Commands have your local user and cluster identity permissions. Writes bypass the app’s confirmation dialog.
-- **Run commands in a container.** Click the [terminal icon](docs/screenshots/terminal.png) in the Pod inspector and choose a container and shell. The shell must be installed in that container, and your identity needs permission to create `pods/exec` requests. Try `help` in the simulated container. The target container may retain shell history.
+- **Run commands in a container.** Click the [terminal icon](docs/screenshots/terminal.png) in the Pod inspector or use the Pod row’s context menu. The terminal immediately opens the default running container. The adjacent menu lets you choose a different container. The app tries another shell when the runtime confirms the executable is missing. Your identity needs permission to create `pods/exec` requests. Try `help` in the simulated container.
+- **Open a node shell.** Select a node and choose its SSH action. Provide a trusted OpenSSH host alias and verify its key in `known_hosts` before connecting. The app checks the Kubernetes Node UID and uses strict OpenSSH host key verification. Saving a replacement cluster configuration requires confirming the node target again.
 - **Forward a port.** Click the double arrow to open [port forwarding](docs/screenshots/forward.png). Leave the local port blank to allocate one automatically. Try remote port 8080 in the lab. You need permission to create `pods/portforward` requests. The listener binds to `127.0.0.1` and is accessible to other local processes.
 
 Container shells and port forwards are tied to the cluster, namespace and Pod UID. Proxies must support SPDY upgrades. Disconnecting, replacing the target or closing the window ends the client stream. Input is never replayed. Whether a remote process continues to run depends on the container and command.
 
 ### Metrics, configuration and access
 
-[Pod Metrics](docs/screenshots/metrics.png) aggregates CPU and memory usage across containers and requires `metrics.k8s.io`. You can also inspect Events, PVCs, PVs, StorageClasses, roles and bindings, CRD definitions and server versions. The [Helm view](docs/screenshots/helm.png) shows release status and revision history for releases stored in Secrets.
+The Pods table supports selecting several namespaces and sorting by total CPU or memory usage. [Pod Metrics](docs/screenshots/metrics.png) also shows usage totals and requires `metrics.k8s.io`. The CRD view opens custom resource instance lists and their read-only YAML. You can also inspect Events, PVCs, PVs, StorageClasses, roles and bindings, and server versions. The [Helm view](docs/screenshots/helm.png) shows release status and revision history for releases stored in Secrets.
 
 The [Secrets list](docs/screenshots/metadata.png) requests metadata only. To read a Secret, select it and choose the option to reveal its contents for 15 seconds. Changing selection, losing focus or disconnecting hides the contents. You can create and delete ordinary mutable Opaque Secrets and manage their keys. See the [user guide (Chinese)](docs/M3.md) for restrictions.
 

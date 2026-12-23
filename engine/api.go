@@ -10,17 +10,21 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"time"
 )
 
 // Decode only fields used by the table and inspector. In particular the cache
-// must not retain environment variables, volumes, annotations or pod specs.
+// must not retain environment variables, volumes or arbitrary Pod metadata.
 type podJSON struct {
 	Metadata struct {
 		UID, Name, Namespace, ResourceVersion string
 		CreationTimestamp                     time.Time
 		DeletionTimestamp                     *time.Time
+		Annotations                           struct {
+			DefaultContainer string `json:"kubectl.kubernetes.io/default-container"`
+		}
 	}
 	Spec struct {
 		NodeName   string
@@ -29,9 +33,13 @@ type podJSON struct {
 	Status struct {
 		Phase, PodIP, Reason string
 		ContainerStatuses    []struct {
+			Name         string
 			Ready        bool
 			RestartCount int
-			State        struct{ Waiting *struct{ Reason string } }
+			State        struct {
+				Waiting *struct{ Reason string }
+				Running *struct{}
+			}
 		}
 		InitContainerStatuses []struct{ RestartCount int }
 	}
@@ -45,11 +53,13 @@ func (in podJSON) row() Pod {
 		p.Images = append(p.Images, c.Image)
 	}
 	ready := 0
+	running := make(map[string]bool, len(s.ContainerStatuses))
 	for _, c := range s.ContainerStatuses {
 		if c.Ready {
 			ready++
 		}
 		p.Restarts += c.RestartCount
+		running[c.Name] = c.State.Running != nil
 		if w := c.State.Waiting; w != nil && w.Reason != "" {
 			p.Phase = w.Reason
 		}
@@ -62,6 +72,16 @@ func (in podJSON) row() Pod {
 	}
 	if m.DeletionTimestamp != nil {
 		p.Phase = "Terminating"
+	} else if s.Phase == "Running" {
+		preferred := m.Annotations.DefaultContainer
+		if running[preferred] && slices.Contains(p.Containers, preferred) {
+			p.ShellContainers = append(p.ShellContainers, preferred)
+		}
+		for _, name := range p.Containers {
+			if running[name] && name != preferred {
+				p.ShellContainers = append(p.ShellContainers, name)
+			}
+		}
 	}
 	p.Ready = fmt.Sprintf("%d/%d", ready, len(p.Containers))
 	return p
@@ -160,6 +180,9 @@ func (k *kube) read(ctx context.Context, endpoint string, d time.Duration, dst a
 }
 func (k *kube) list(ctx context.Context) (podCache, string, *problem) {
 	data := make(podCache)
+	names := make(map[[2]string]bool)
+	tokens := make(map[string]bool)
+	var version string
 	query := url.Values{"limit": {"300"}}
 	for n := 0; n < 100; n++ {
 		var result struct {
@@ -170,19 +193,34 @@ func (k *kube) list(ctx context.Context) (podCache, string, *problem) {
 		if bad := k.read(ctx, k.endpoint+"?"+query.Encode(), 9*time.Second, &result); bad != nil {
 			return nil, "", bad
 		}
-		if result.Kind != "PodList" || result.Metadata.ResourceVersion == "" {
+		if result.Kind != "PodList" || result.Metadata.ResourceVersion == "" || result.Items == nil {
 			return nil, "", blocked("api", "服务响应不是有效的 Kubernetes PodList。")
 		}
+		// A watch resumed from a newer page's version would miss changes
+		// (including deletions) to objects already read on earlier pages.
+		if n > 0 && result.Metadata.ResourceVersion != version {
+			return nil, "", transient("api", "Pod 分页版本不一致，正在重新同步。")
+		}
+		version = result.Metadata.ResourceVersion
 		for _, r := range result.Items {
 			p := r.row()
+			name := [2]string{p.Namespace, p.Name}
+			if _, duplicate := data[p.UID]; duplicate || names[name] || p.UID == "" || p.Namespace == "" || p.Name == "" {
+				return nil, "", transient("api", "Pod 列表中的对象标识缺失或重复，正在重新同步。")
+			}
+			names[name] = true
 			data[p.UID] = p
 		}
 		if len(data) > 20000 {
 			return nil, "", blocked("api", "当前列表超过 20,000 个 Pod，请缩小到单个命名空间。")
 		}
 		if result.Metadata.Continue == "" {
-			return data, result.Metadata.ResourceVersion, nil
+			return data, version, nil
 		}
+		if tokens[result.Metadata.Continue] {
+			return nil, "", transient("api", "Pod 分页标记重复，正在重新同步。")
+		}
+		tokens[result.Metadata.Continue] = true
 		query.Set("continue", result.Metadata.Continue)
 	}
 	return nil, "", blocked("api", "分页过多，请指定命名空间后重试。")
@@ -235,11 +273,29 @@ func (k *kube) watch(parent context.Context, rv string, out chan<- change) *prob
 		if json.Unmarshal(obj.Object, &raw) != nil {
 			return transient("watch", "Pod 变更解析失败。")
 		}
+		// Never advance the resume cursor or activate a new subscription for
+		// an incomplete change. A bookmark carries only a resourceVersion.
+		m := raw.Metadata
+		valid := m.ResourceVersion != ""
+		switch obj.Type {
+		case "ADDED", "MODIFIED":
+			valid = valid && m.UID != "" && m.Name != "" && m.Namespace != ""
+		case "DELETED":
+			valid = valid && m.UID != ""
+		case "BOOKMARK":
+		default:
+			return transient("watch", "订阅事件类型无效。")
+		}
+		if !valid {
+			return transient("watch", "Pod 变更缺少对象标识或版本，正在重新同步。")
+		}
 		if !sendChange(ctx, out, change{kind: obj.Type, pod: raw.row(), rv: raw.Metadata.ResourceVersion}) {
 			break
 		}
 	}
-	if time.Since(t) >= 50*time.Second {
+	// A broken response near the lease boundary still invalidates the
+	// subscription. Only normal EOF or our own lease deadline can renew it.
+	if time.Since(t) >= 50*time.Second && (scan.Err() == nil || ctx.Err() == context.DeadlineExceeded) {
 		return streamExpired
 	}
 	return transient("watch", "Watch 提前结束，正在恢复资源订阅。")

@@ -10,12 +10,12 @@ struct ContextSurface: NSViewRepresentable {
     func updateNSView(_ view: TerminalView, context: Context) {}
 }
 
-/// One local terminal per leased kubeconfig. The engine owns the lease and its file.
+/// A local PTY for a leased kubeconfig or an explicitly configured SSH destination.
 @MainActor final class ContextShell: ObservableObject, TerminalViewDelegate, @preconcurrency LocalProcessDelegate {
     let view: TerminalView
     var onExit: (() -> Void)?
-    private var session: ContextPTY?
-    var temporaryHome: URL? { session?.home }
+    private var process: LocalProcess?
+    private(set) var temporaryHome: URL?
     private var ended = false
 
     init() {
@@ -27,40 +27,90 @@ struct ContextSurface: NSViewRepresentable {
         view.terminalDelegate = self
     }
 
-    func start(kubeconfig: String, id: UUID = UUID()) throws {
-        guard !ended, session == nil, kubeconfig.hasPrefix("/"), !kubeconfig.contains(":"),
+    // The lease ID must match openContext so the engine can reclaim this shell's HOME.
+    func start(kubeconfig: String, id: UUID) throws {
+        guard !ended, process == nil, kubeconfig.hasPrefix("/"), !kubeconfig.contains(":"),
             !kubeconfig.utf8.contains(0)
         else { throw Failure("本机终端的临时配置路径无效，或会话已经结束。") }
-        let pty = try ContextPTY(delegate: self, kubeconfig: kubeconfig, id: id)
-        try pty.launch(kubeconfig: kubeconfig)
-        session = pty
+        let root = URL(fileURLWithPath: kubeconfig).deletingLastPathComponent()
+        let home = root.appendingPathComponent("home-" + id.uuidString, isDirectory: true)
+        guard mkdir(home.path, 0o700) == 0 else { throw Failure("无法创建本机终端临时目录。") }
+        let orb = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".orbstack/bin").path
+        var path = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        if !orb.contains(":") { path += ":" + orb }
+        // Replace, never merge, the application environment. No login shell,
+        // user rc files, history file, inherited credentials or shell source interpolation.
+        let env = [
+            "HOME=" + home.path, "ZDOTDIR=" + home.path, "TMPDIR=" + home.path + "/",
+            "KUBECONFIG=" + kubeconfig, "KUBERNETES_MASTER=https://127.0.0.1:0",
+            "PATH=" + path, "SHELL=/bin/zsh",
+            "TERM=xterm-256color", "COLORTERM=truecolor", "LANG=en_US.UTF-8", "PROMPT=macubernetes %% ",
+        ]
+        try launch("/bin/zsh", ["-f", "-i"], env, home.path)
+        temporaryHome = home
+    }
+
+    func startSSH(_ target: NodeSSHTarget) throws {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let args = try target.arguments()
+        var env = [
+            "HOME=" + home, "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+            "TERM=xterm-256color", "LANG=en_US.UTF-8", "SSH_ASKPASS_REQUIRE=never",
+        ]
+        if let agent = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"], !agent.isEmpty {
+            env.append("SSH_AUTH_SOCK=" + agent)
+        }
+        try launch("/usr/bin/ssh", args, env, home)
+    }
+
+    private func launch(_ executable: String, _ args: [String], _ environment: [String], _ directory: String) throws
+    {
+        guard !ended, process == nil else { throw Failure("终端会话已经结束。") }
+        let local = LocalProcess(delegate: self, dispatchQueue: .main)
+        guard
+            case .success = local.startProcessChecked(
+                executable: executable, args: args, environment: environment, currentDirectory: directory)
+        else { throw Failure("无法启动终端进程。") }
+        process = local
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.session != nil else { return }
+            guard let self, self.process != nil else { return }
             self.view.window?.makeFirstResponder(self.view)
         }
     }
 
-    func stop() {
+    func stop(clear: Bool = true) {
         guard !ended else { return }
         ended = true
         onExit = nil
-        session?.close()
-        session = nil
+        let process = self.process
+        self.process = nil
+        temporaryHome = nil
         view.terminalDelegate = nil
-        view.resetToInitialState()
-        view.clearScrollback()
+        if clear { clearOutput() }
+        guard let process else { return }
+        // TIOCSIG targets only this PTY's current foreground process group. Never
+        // signal a remembered PID. SwiftTerm serializes shell termination against
+        // reaping and escalates to SIGKILL on release for a nonresponsive child.
+        if case .success(let fd?) = process.duplicatePrimaryDescriptor() {
+            _ = ioctl(fd, TIOCSIG, SIGHUP)
+            _ = Darwin.close(fd)
+        }
+        process.terminate()
+        // The engine removes HOME through its open directory handle on lease release
+        // or disconnect. Walking kubectl caches here would block the main actor and
+        // race that cleanup. Workspace handles abandoned leases after an engine crash.
     }
 
     // LocalProcess is configured for serial delivery on the main queue.
     func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
-        guard source === session?.process else { return }
+        guard source === process else { return }
         let completion = onExit
-        stop()
         completion?()
+        stop()
     }
 
     func dataReceived(slice: ArraySlice<UInt8>) {
-        if session != nil { view.feed(byteArray: slice) }
+        if process != nil { view.feed(byteArray: slice) }
     }
 
     func getWindowSize() -> winsize {
@@ -73,7 +123,7 @@ struct ContextSurface: NSViewRepresentable {
     }
 
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
-        guard newCols > 0, newRows > 0, let process = session?.process else { return }
+        guard newCols > 0, newRows > 0, let process else { return }
         var size = getWindowSize()
         size.ws_row = UInt16(clamping: newRows)
         size.ws_col = UInt16(clamping: newCols)
@@ -82,7 +132,7 @@ struct ContextSurface: NSViewRepresentable {
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) {
         guard !data.isEmpty else { return }
-        session?.process?.send(data: data) { _ in }
+        process?.send(data: data) { _ in }
     }
 
     // No transcript, logging or automatic clipboard access. Only user-initiated
@@ -100,55 +150,15 @@ struct ContextSurface: NSViewRepresentable {
     func bell(source: TerminalView) {}
 
     // In-process checks use the real PTY and current visible rows, never a shadow output buffer.
+    func clearOutput() {
+        view.resetToInitialState()
+        view.clearScrollback()
+    }
+
+    var testProcessID: pid_t? { qaMode ? process?.shellPid : nil }
+
     func sendInput(_ text: String) { send(source: view, data: Array(text.utf8)[...]) }
     func screenContains(_ marker: String) -> Bool {
         view.terminalStateSnapshot().visibleRows.contains { $0.text.contains(marker) }
     }
-}
-
-private final class ContextPTY {
-    let home: URL
-    private(set) var process: LocalProcess?
-
-    init(delegate: LocalProcessDelegate, kubeconfig: String, id: UUID) throws {
-        let root = URL(fileURLWithPath: kubeconfig).deletingLastPathComponent()
-        let directory = root.appendingPathComponent("home-" + id.uuidString, isDirectory: true)
-        guard mkdir(directory.path, 0o700) == 0 else { throw Failure("无法创建本机终端临时目录。") }
-        home = directory
-        process = LocalProcess(delegate: delegate, dispatchQueue: .main)
-    }
-
-    func launch(kubeconfig: String) throws {
-        let orb = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".orbstack/bin").path
-        var path = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-        if !orb.contains(":") { path += ":" + orb }
-        // Replace, never merge, the application environment. No login shell,
-        // user rc files, history file, inherited credentials or shell source interpolation.
-        let env = [
-            "HOME=" + home.path, "ZDOTDIR=" + home.path, "TMPDIR=" + home.path + "/",
-            "KUBECONFIG=" + kubeconfig, "KUBERNETES_MASTER=https://127.0.0.1:0",
-            "PATH=" + path, "SHELL=/bin/zsh",
-            "TERM=xterm-256color", "COLORTERM=truecolor", "LANG=en_US.UTF-8", "PROMPT=macubernetes %% ",
-        ]
-        guard let process,
-            case .success = process.startProcessChecked(
-                executable: "/bin/zsh", args: ["-f", "-i"], environment: env, currentDirectory: home.path)
-        else { throw Failure("无法启动本机 zsh 终端。") }
-    }
-
-    func close() {
-        guard let process else { return }
-        self.process = nil
-        // TIOCSIG targets only this PTY's current foreground process group. Never
-        // signal a remembered PID. SwiftTerm serializes shell termination against
-        // reaping and escalates to SIGKILL on release for a nonresponsive child.
-        if case .success(let fd?) = process.duplicatePrimaryDescriptor() {
-            _ = ioctl(fd, TIOCSIG, SIGHUP)
-            _ = Darwin.close(fd)
-        }
-        process.terminate()
-        try? FileManager.default.removeItem(at: home)
-    }
-
-    deinit { close() }
 }

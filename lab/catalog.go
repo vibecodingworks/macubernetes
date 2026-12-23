@@ -122,6 +122,10 @@ func (l *lab) catalog(id, path string, watch bool, send func(any), status func(i
 				return true
 			}
 		}
+		if mode == "document-unauthorized" && name != "" {
+			status(http.StatusUnauthorized, "Unauthorized")
+			return true
+		}
 		if (mode == "catalog-forbidden" && name == "") || (mode == "document-forbidden" && name != "") {
 			status(http.StatusForbidden, "Forbidden")
 			return true
@@ -148,6 +152,9 @@ func (l *lab) catalog(id, path string, watch bool, send func(any), status func(i
 				continue
 			}
 			if item["metadata"].(obj)["name"] == name {
+				if r.kind == "CustomResourceDefinition" && mode == "custom-crd-replaced" {
+					item = mergeFields(item, obj{"metadata": obj{"uid": "replacement-" + name}})
+				}
 				if (r.mutable() || r.editable()) && mode == "write-stale" {
 					item = mergeFields(item, obj{"metadata": obj{"resourceVersion": "999999"}})
 				}
@@ -187,6 +194,9 @@ func (l *lab) sampleResource(id string, r catalogKind, i int) obj {
 	meta := obj{"name": name, "namespace": ns, "uid": id + "-" + r.resource + "-" + name, "resourceVersion": "100", "creationTimestamp": created.Format(time.RFC3339), "labels": labels}
 	item := obj{"kind": r.kind, "apiVersion": r.version, "metadata": meta}
 	container := obj{"name": app, "image": podImage(app, i)}
+	if r.kind == "Deployment" && i == 0 {
+		container["env"] = []obj{{"name": "DEPLOYMENT_PRIVATE_FIXTURE", "value": "synthetic-deployment-env-canary"}}
+	}
 	podSpec := obj{"containers": []obj{container}}
 	template := obj{"metadata": obj{"labels": labels}, "spec": podSpec}
 	selector := obj{"matchLabels": labels}

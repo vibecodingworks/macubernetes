@@ -114,6 +114,9 @@ func TestFollowStatusAndIdentity(t *testing.T) {
 				t.Fatal("unverified log data")
 			}
 			end := out[len(out)-1]
+			if end.ReadDenied != (mode == "forbidden" || mode == "denied-after") {
+				t.Fatal("wrong Pod GET denial scope", mode)
+			}
 			if end.Stage != stage || end.Text != "" || end.Error == "" || strings.Contains(end.Error, "do-not-display") {
 				t.Fatal("missing sanitized error", end.Stage)
 			}

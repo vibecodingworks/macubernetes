@@ -204,7 +204,7 @@ func (l *lab) applyLabChange(id string, r catalogKind, index int, patch obj, dry
 		}
 	} else if !deleting {
 		spec, ok := patch["spec"].(obj)
-		if !ok || patch["status"] != nil {
+		if hasField(patch, "spec") && !ok || patch["status"] != nil {
 			return nil, 422
 		}
 		if replicas, found := spec["replicas"]; found {

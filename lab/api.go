@@ -139,7 +139,10 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 		status(421, "WrongServerName")
 		return
 	}
-	if mode == "unauthorized" || r.Header.Get("Authorization") != "Bearer synthetic-lab-token" {
+	// Both synthetic credentials are valid so rotation tests cannot pass
+	// simply because the server rejects the replacement identity.
+	auth := r.Header.Get("Authorization")
+	if mode == "unauthorized" || (auth != "Bearer synthetic-lab-token" && auth != "Bearer synthetic-lab-rotated") {
 		status(401, "Unauthorized")
 		return
 	}
@@ -176,6 +179,9 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 	}
 	if d := discovery(path); d != nil {
 		send(d)
+		return
+	}
+	if l.customResources(id, path, watch, send, status) {
 		return
 	}
 	if l.catalog(id, path, watch, send, status) {
@@ -216,8 +222,8 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rev := l.rev()
-	cursor := l.workloads.cursor()
 	if watch {
+		cursor := l.workloads.cursor()
 		// Trigger one expired-version cycle. A new LIST followed by a watch works.
 		if mode == "gone" {
 			os.WriteFile(l.files.Mode, []byte("normal"), 0600)
@@ -290,6 +296,8 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 			pod := l.pod(id, i, rev)
 			if len(parts) == 7 {
 				l.podLog(id, pod, w, r, status)
+			} else if mode == "document-unauthorized" {
+				status(http.StatusUnauthorized, "Unauthorized")
 			} else if mode == "document-forbidden" {
 				status(http.StatusForbidden, "Forbidden")
 			} else {
@@ -308,11 +316,56 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 		status(http.StatusNotFound, "NotFound")
 		return
 	}
+	// Honour the health probe's limit=1 without building a 10,000-row list.
+	// Pin the synthetic status clock while paging. If an edit changed the
+	// fixture, expire the cursor rather than combining two snapshots.
+	q := r.URL.Query()
+	limit, err := strconv.Atoi(q.Get("limit"))
+	if q.Has("limit") && (err != nil || limit < 0) {
+		status(http.StatusBadRequest, "Invalid")
+		return
+	}
+	start := 0
+	cursor := l.podPageVersion(id, ns)
+	prefix := fmt.Sprintf("%s:%s:%d:%t:", id, ns, cursor, mode == "logs-deleted")
+	if token := q.Get("continue"); token != "" {
+		tail, ok := strings.CutPrefix(token, prefix)
+		var tick int64
+		if n, err := fmt.Sscanf(tail, "%d:%d", &tick, &start); !ok || err != nil || n != 2 ||
+			tick < 100 || tick > rev || start <= 0 || start >= l.n || tail != fmt.Sprintf("%d:%d", tick, start) {
+			status(http.StatusGone, "Expired")
+			return
+		}
+		rev = tick
+	}
+	metadata := obj{"resourceVersion": strconv.Itoa(cursor)}
 	items := []obj{}
-	for i := 0; i < l.n; i++ {
-		if (i != 0 || mode != "logs-deleted") && (ns == "" || podNamespace(i) == ns) {
-			items = append(items, l.pod(id, i, rev))
+	for i := start; i < l.n; i++ {
+		if (i == 0 && mode == "logs-deleted") || (ns != "" && podNamespace(i) != ns) {
+			continue
+		}
+		if limit > 0 && len(items) == limit {
+			metadata["continue"] = fmt.Sprintf("%s%d:%d", prefix, rev, i)
+			break
+		}
+		items = append(items, l.pod(id, i, rev))
+	}
+	if cursor != l.podPageVersion(id, ns) {
+		status(http.StatusGone, "Expired")
+		return
+	}
+	send(obj{"kind": "PodList", "apiVersion": "v1", "metadata": metadata, "items": items})
+}
+
+// An edit in a different cluster or namespace cannot invalidate this page.
+func (l *lab) podPageVersion(id, ns string) int {
+	l.workloads.mu.Lock()
+	defer l.workloads.mu.Unlock()
+	cursor := firstWriteVersion
+	for i, v := range l.workloads.podWrites[id] {
+		if ns == "" || podNamespace(i) == ns {
+			cursor = max(cursor, v)
 		}
 	}
-	send(obj{"kind": "PodList", "apiVersion": "v1", "metadata": obj{"resourceVersion": strconv.Itoa(cursor)}, "items": items})
+	return cursor
 }

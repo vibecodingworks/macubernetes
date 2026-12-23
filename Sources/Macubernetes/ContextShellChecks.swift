@@ -12,7 +12,7 @@ import AppKit
     defer { shell.stop() }
     var exits = 0
     shell.onExit = { exits += 1 }
-    try shell.start(kubeconfig: fixture.path)
+    try shell.start(kubeconfig: fixture.path, id: UUID())
     guard let home = shell.temporaryHome,
         let permissions = try fm.attributesOfItem(atPath: home.path)[.posixPermissions] as? NSNumber,
         permissions.intValue == 0o700
@@ -42,18 +42,24 @@ import AppKit
         if exits > 0 { break }
         try await Task.sleep(nanoseconds: 20_000_000)
     }
-    guard exits == 1, !fm.fileExists(atPath: home.path), !shell.screenContains("MACUENVOK") else {
+    guard exits == 1, shell.temporaryHome == nil, !shell.screenContains("MACUENVOK") else {
         throw Failure("退出终端后未清除本次会话")
     }
 
     let other = ContextShell()
     defer { other.stop() }
     other.onExit = { exits += 1 }
-    try other.start(kubeconfig: fixture.path)
+    try other.start(kubeconfig: fixture.path, id: UUID())
     guard let second = other.temporaryHome, second != home else { throw Failure("终端临时目录复用") }
+    // This fixture owns both directories in place of the engine. A PTY stop must
+    // release its references without traversing or deleting the lease's files.
+    let marker = second.appendingPathComponent("cache-entry")
+    try Data().write(to: marker)
     other.stop()
     other.stop()
-    guard exits == 1, !fm.fileExists(atPath: second.path), fm.fileExists(atPath: fixture.path) else {
+    guard exits == 1, other.temporaryHome == nil, fm.fileExists(atPath: home.path),
+        fm.fileExists(atPath: marker.path), fm.fileExists(atPath: fixture.path)
+    else {
         throw Failure("终端主动关闭未正确释放资源")
     }
 }
@@ -108,12 +114,25 @@ extension AppDelegate {
             try snapshot("context-terminal", panel, terminalBackground: a.shell.view.nativeBackgroundColor)
             print("PASS native kubectl over SSH in the instance terminal after switching sidebar")
         }
+        // Exercise actual closeContext with a populated HOME while Beta is active.
+        try await Task.detached(priority: .utility) {
+            let cache = home.appendingPathComponent("lab-cache", isDirectory: true)
+            try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: false)
+            for i in 0..<512 {
+                try Data().write(to: cache.appendingPathComponent(String(i)), options: .withoutOverwriting)
+            }
+        }.value
+        let start = ProcessInfo.processInfo.systemUptime
         a.window?.close()
+        let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+        guard a.phase == .ended, a.shell.temporaryHome == nil, w.current?.id == "direct",
+            w.current?.isOnline == true
+        else { throw Failure("closing cached terminal affected active session") }
         try await wait("cleanup") {
-            !FileManager.default.fileExists(atPath: config.path)
-                && !FileManager.default.fileExists(atPath: home.path)
+            !FileManager.default.fileExists(atPath: home.deletingLastPathComponent().path)
         }
         guard w.terminals.isEmpty else { throw Failure("terminal retained") }
+        print("SAMPLE terminal window close ms", elapsed, "with 512 cache files, full lease cleanup verified")
         print("PASS local shell, resize, context isolation and terminal cleanup")
     }
 }

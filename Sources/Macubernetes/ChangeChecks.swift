@@ -1,6 +1,132 @@
 import AppKit
 
 extension AppDelegate {
+    private func checkConfigMapEditing() async throws {
+        let w = workspace
+        guard qaMode, w.selection == "tunnel", w.sessions.count == 2,
+            w.sessions.allSatisfy({ $0.profile.demo && $0.isOnline }), let rpc = w.rpc,
+            let item = w.sessions[0].catalog[.configmaps]?.items.first(where: { $0.name == "api-gateway-settings" })
+        else { throw Failure("ConfigMap Lab fixture") }
+        func until(_ condition: () -> Bool) async throws {
+            for _ in 0..<120 {
+                if condition() { return }
+                try await Task.sleep(for: .milliseconds(65))
+            }
+            throw Failure("ConfigMap edit timed out")
+        }
+        let route = w.sessions[0].route
+        let selected = w.sessions[0].selectedTab
+        w.sessions[0].route = .configmaps
+        w.sessions[0].open(item)
+        guard let tab = w.sessions[0].currentDocument, tab.uid == item.uid else { throw Failure("ConfigMap tab") }
+        defer {
+            w.simulate(.normal)
+            w.selection = "tunnel"
+            w.sessions[0].closeTab(tab.id)
+            w.sessions[0].selectedTab = selected
+            w.sessions[0].route = route
+        }
+        try await until { w.sessions[0].currentDocument?.canEditYAML == true }
+        let beta = w.sessions[1].profile
+        let listing = try await CatalogResponse.fetch(
+            rpc, profile: beta, resource: "configmaps", namespace: item.namespace)
+        guard let betaItem = listing.snapshot?.items.first(where: { $0.name == item.name }),
+            betaItem.uid != item.uid
+        else { throw Failure("ConfigMap Beta fixture") }
+        let betaRoute = w.sessions[1].route
+        let betaSelected = w.sessions[1].selectedTab
+        w.sessions[1].route = .configmaps
+        w.sessions[1].open(betaItem)
+        guard let betaTab = w.sessions[1].currentDocument, betaTab.uid == betaItem.uid
+        else { throw Failure("ConfigMap Beta tab") }
+        defer {
+            w.sessions[1].closeTab(betaTab.id)
+            w.sessions[1].selectedTab = betaSelected
+            w.sessions[1].route = betaRoute
+        }
+        let betaDocument = try await betaTab.read(beta, via: rpc)
+        w.sessions[1].received(betaDocument, for: betaTab)
+        guard let betaEditor = w.changeWindow(w.sessions[1], betaTab, .apply)
+        else { throw Failure("ConfigMap Beta edit command") }
+        defer { betaEditor.window?.close() }
+        try await until { betaEditor.phase == "draft" }
+        let betaYAML = betaEditor.yaml
+
+        func readEditable(_ profile: Profile, _ document: ResourceDocument) async throws -> ChangeReply {
+            let payload = try await profile.scopedPayload([
+                "resource": "configmaps", "namespace": document.namespace, "name": document.name,
+                "uid": document.uid,
+            ])
+            let reply = try await rpc.call("editDocument", payload, timeout: 12)
+            return try JSONDecoder().decode(ChangeReply.self, from: Data(reply.utf8))
+        }
+        let alpha = w.sessions[0].profile
+        let betaBefore = try await readEditable(beta, betaTab)
+        guard betaBefore.state == "loaded", betaYAML == betaBefore.before, betaYAML.contains("region: local")
+        else { throw Failure("ConfigMap Beta editor initial state") }
+        for restore in [false, true] {
+            w.selection = "tunnel"
+            let from = restore ? "region: staging" : "region: local"
+            let to = restore ? "region: local" : "region: staging"
+            guard let m = w.changeWindow(w.sessions[0], tab, .apply), let panel = m.window else {
+                throw Failure("ConfigMap edit command")
+            }
+            defer { m.window?.close() }
+            try await until { m.phase == "draft" && YAMLTextView.inWindow(panel) != nil }
+            guard let editor = YAMLTextView.inWindow(panel), editor.isEditable,
+                m.yaml.contains("data:"), m.yaml.contains(from), m.yaml.contains("#   lab-token"),
+                m.yaml.contains("#   sample.bin"), !m.yaml.contains("synthetic-data-canary"),
+                !m.yaml.contains("c3ludGhldGljLWJpbmFyeS1jYW5hcnk=")
+            else { throw Failure("ConfigMap editor omitted text or exposed protected data") }
+            editor.insertText(to, replacementRange: (editor.string as NSString).range(of: from))
+            guard m.hasDraft, m.canPreview, m.yaml.contains(to) else { throw Failure("ConfigMap typing") }
+            if !restore {
+                try await Task.sleep(for: .milliseconds(240))
+                try snapshot("configmap-edit", panel.contentView)
+            }
+            w.selection = "direct"
+            if !restore {
+                try w.simulateForCheck("write-invalid")
+                try await Task.sleep(for: .milliseconds(180))
+                prepareSave(in: panel)
+                try await until { m.phase == "draft" && !m.info.isEmpty }
+                guard m.hasDraft, m.canPreview, m.yaml.contains(to), betaEditor.yaml == betaYAML,
+                    m.preview == nil, !m.canSubmit
+                else { throw Failure("ConfigMap validation rejected or changed the wrong draft") }
+                w.simulate(.normal)
+                try await Task.sleep(for: .milliseconds(180))
+            }
+            prepareSave(in: panel)
+            try await until { m.phase == "preview" && m.previewVisible }
+            let before = try await readEditable(alpha, tab)
+            guard before.state == "loaded", before.before.contains(from), m.preview?.after.contains(to) == true,
+                m.preview?.after.contains("synthetic-data-canary") == false, !m.canSubmit
+            else { throw Failure("ConfigMap preview wrote data or skipped confirmation") }
+            if !restore {
+                try await Task.sleep(for: .milliseconds(210))
+                try snapshot("configmap-save", panel.contentView)
+            }
+            m.confirmation = m.target
+            m.submit()
+            try await until { m.phase == "committed" }
+            let after = try await readEditable(alpha, tab)
+            guard after.state == "loaded", after.resourceVersion != before.resourceVersion,
+                after.before.contains(to),
+                !after.before.contains(from), after.before.contains("#   lab-token"),
+                after.before.contains("#   sample.bin")
+            else { throw Failure("ConfigMap save readback") }
+            let betaAfter = try await readEditable(beta, betaTab)
+            guard betaEditor.phase == "draft", betaEditor.yaml == betaYAML,
+                betaAfter.resourceVersion == betaBefore.resourceVersion, betaAfter.before == betaBefore.before
+            else { throw Failure("ConfigMap edit crossed instances or windows") }
+            w.selection = "tunnel"
+            try await until { w.sessions[0].documents.first(where: { $0.id == tab.id })?.canEditYAML == true }
+        }
+        print(
+            "PASS ConfigMap native text edit, protected keys, rejected patch, dry run, cross-instance confirmation, readback and restore"
+        )
+    }
+
     func checkChanges() async throws {
         let w = workspace
         guard qaMode, w.sessions.count == 2, w.sessions.allSatisfy({ $0.profile.demo }),
@@ -8,6 +134,7 @@ extension AppDelegate {
             let doc = w.sessions[0].documents.first(where: { $0.resource == "deployments" }),
             doc.name == "api-gateway", doc.namespace == "default"
         else { throw Failure("isolated mutation lab") }
+        try await checkConfigMapEditing()
         let p = w.sessions[0].profile
         w.sessions[0].route = .helm
         let helm = try await ExtraListing.read(client, profile: p, namespace: "default", helm: true)
@@ -48,6 +175,14 @@ extension AppDelegate {
             }
             return m
         }
+        func refresh(_ index: Int, _ id: UUID) async throws {
+            guard let source = w.sessions[index].documents.first(where: { $0.id == id }) else {
+                throw Failure("change source tab missing")
+            }
+            let reply = try await source.read(w.sessions[index].profile, via: client)
+            guard reply.error.isEmpty else { throw Failure("change source readback") }
+            w.sessions[index].received(reply, for: source)
+        }
         let first = try open(.scale)
         guard w.changeWindow(w.sessions[0], doc, .delete) == nil, w.alertText != nil else {
             throw Failure("competing actions")
@@ -68,16 +203,42 @@ extension AppDelegate {
         try await Task.sleep(for: .milliseconds(300))
         try snapshot("change", first.window?.contentView)
         w.selection = "direct"
+        // Hold a real pre-write GET until the commit has lost its response.
+        guard let tabIndex = w.sessions[0].documents.firstIndex(where: { $0.id == doc.id }) else {
+            throw Failure("missing Deployment before refresh")
+        }
+        w.sessions[0].documents[tabIndex].request()
+        let earlier = w.sessions[0].documents[tabIndex]
+        let delayed = try await earlier.read(p, via: client)
+        guard delayed.error.isEmpty, !delayed.text.isEmpty else { throw Failure("pre-write GET") }
         w.simulate(.unknown)
         try await Task.sleep(for: .milliseconds(160))
         guard !w.needsQuitConfirmation else { throw Failure("draft blocked quit") }
         first.submit()
         first.submit()
-        guard applicationShouldTerminate(NSApp) == .terminateCancel else {
+        let generation = w.sessions[0].generation
+        w.requestConnection("tunnel")
+        guard let firstPanel = first.window, !first.windowShouldClose(firstPanel),
+            w.sessions[0].generation == generation,
+            w.connectionWarning("重新连接", affecting: { $0.id == "tunnel" })?.buttons.count == 1,
+            applicationShouldTerminate(NSApp) == .terminateCancel
+        else {
             throw Failure("quit during workload submission")
         }
         try await wait(first, "ambiguous")
-        guard !first.canSubmit, w.needsQuitConfirmation else { throw Failure("unsafe replay or quit") }
+        w.sessions[0].received(delayed, for: earlier)
+        guard let frozen = w.sessions[0].documents.first(where: { $0.id == doc.id }),
+            frozen.revision != earlier.revision, frozen.fromEarlierConnection, !frozen.requestPending,
+            !frozen.canEditYAML, frozen.loaded == earlier.loaded, frozen.body == earlier.body
+        else { throw Failure("late GET re-enabled a document with an uncertain write") }
+        print("PASS pre-write GET discarded after lost response, YAML frozen pending explicit review")
+        w.pause("tunnel")
+        guard !first.canSubmit, w.needsQuitConfirmation, !first.windowShouldClose(firstPanel),
+            w.sessions[0].generation == generation, first.preview != nil,
+            w.connectionWarning("断开连接", affecting: { $0.id == "tunnel" })?.buttons.count == 2
+        else {
+            throw Failure("unsafe replay or quit")
+        }
         try await Task.sleep(for: .milliseconds(180))
         try snapshot("unknown", first.window?.contentView)
         guard let height = first.window?.contentView?.bounds.height, height <= 640 else {
@@ -87,26 +248,39 @@ extension AppDelegate {
         first.check()
         try await wait(first, "verified")
         guard !w.needsQuitConfirmation else { throw Failure("workload verification blocked quit") }
+        first.validate([])
+        guard first.phase == "verified", first.preview == nil, first.initial.isEmpty, !first.awaitingResult,
+            first.confirmation.isEmpty, !first.canSubmit, !w.needsQuitConfirmation
+        else { throw Failure("lost outcome or retained contents after verification") }
+        try await Task.sleep(for: .milliseconds(160))
+        try snapshot("verified-disconnected", first.window?.contentView)
+        print("PASS verified write retained its status after disconnection, diff and receipt purged")
         first.window?.close()
         let other = try await doc.read(w.sessions[1].profile, via: client)
         guard !other.error.isEmpty else { throw Failure("UID separation") }
         w.selection = "tunnel"
+        try await refresh(0, doc.id)
         let apply = try open(.apply)
         try await wait(apply, "draft")
         guard apply.yaml.contains("replicas: 4") else { throw Failure("scale readback") }
         try await Task.sleep(for: .milliseconds(500))
         guard let editorWindow = apply.window, let editor = YAMLTextView.inWindow(editorWindow), editor.isEditable
         else { throw Failure("workload YAML editor") }
+        guard apply.yaml.contains("image:"), !apply.yaml.contains("DEPLOYMENT_PRIVATE_FIXTURE"),
+            !apply.yaml.contains("synthetic-deployment-env-canary")
+        else { throw Failure("Deployment projection leaked env or omitted image") }
         try snapshot("yaml-edit", editorWindow.contentView)
+        try snapshot("deployment-edit", editorWindow.contentView)
         let invalid = try await YAMLDiagnostic.check("kind: Pod\nkind: Service\n", via: client)
         let valid = try await YAMLDiagnostic.check(apply.yaml, via: client)
         guard invalid.line > 0, !invalid.message.isEmpty, valid.message.isEmpty else {
             throw Failure("local syntax feedback")
         }
         print("PASS local YAML lint and duplicate key feedback")
-        apply.yaml = apply.yaml.replacingOccurrences(of: "replicas: 4", with: "replicas: 2")
-        apply.prepare()
+        editor.insertText("replicas: 2", replacementRange: (editor.string as NSString).range(of: "replicas: 4"))
+        prepareSave(in: editorWindow)
         try await wait(apply, "preview")
+        try snapshot("deployment-save", editorWindow.contentView)
         w.sessions[0].route = .deployments
         w.sessions[0].catalog[.deployments, default: CatalogListing()].search = "api-gateway"
         let oldRevision = w.sessions[0].catalog[.deployments]?.revision
@@ -124,6 +298,7 @@ extension AppDelegate {
         else { throw Failure("catalog reload preserving filter") }
         w.sessions[0].catalog[.deployments]?.search = ""
         w.sessions[0].route = .pods
+        try await refresh(0, doc.id)
         let restart = try open(.restart)
         restart.prepare()
         try await wait(restart, "preview")
@@ -154,5 +329,84 @@ extension AppDelegate {
         print(
             "PASS scale, diff, lost response, explicit readback, no replay, cross-instance UID, apply, 409 and protected deletion UI"
         )
+
+        // The Go session can reconnect without a new Swift subscription generation.
+        // An interrupted receipt must keep its warning without touching a replacement tab.
+        let interrupted = try open(.restart)
+        interrupted.prepare()
+        try await wait(interrupted, "preview")
+        interrupted.confirmation = interrupted.target
+        w.simulate(.unknown)
+        try await Task.sleep(for: .milliseconds(180))
+        interrupted.submit()
+        try await wait(interrupted, "ambiguous")
+        w.simulate(.normal)
+        let revision = w.sessions[0].catalog[.deployments]?.revision
+        var reconnected = w.sessions[0]
+        reconnected.state = "retrying"
+        reconnected.state = "online"
+        interrupted.check()
+        interrupted.validate([reconnected])
+        await Task.yield()
+        guard let panel = interrupted.window, interrupted.phase == "invalid", interrupted.preview == nil,
+            interrupted.awaitingResult, !interrupted.windowShouldClose(panel),
+            applicationShouldTerminate(NSApp) == .terminateCancel,
+            w.sessions[0].catalog[.deployments]?.revision == revision
+        else { throw Failure("pending outcome lost on reconnect") }
+        try await Task.sleep(for: .milliseconds(160))
+        try snapshot("manual-check", panel.contentView)
+        panel.close()
+        try await refresh(0, doc.id)
+        print("PASS workload close and quit guards survive connection replacement and receipt removal")
+
+        // Both editors target default/api-gateway. Only Alpha loses GET access.
+        let beta = try await CatalogResponse.fetch(
+            client, profile: w.sessions[1].profile, resource: doc.resource, namespace: doc.namespace)
+        guard let item = beta.snapshot?.items.first(where: { $0.name == doc.name }) else {
+            throw Failure("missing Beta Deployment")
+        }
+        let tab = ResourceDocument(
+            resource: doc.resource, namespace: item.namespace, name: item.name, uid: item.uid, isLog: false)
+        w.sessions[1].documents.append(tab)
+        defer { w.sessions[1].closeTab(tab.id) }
+        try await refresh(1, tab.id)
+        guard w.changeWindow(w.sessions[1], doc, .apply) == nil,
+            let betaDoc = w.sessions[1].documents.first(where: { $0.id == tab.id }),
+            let healthy = w.changeWindow(w.sessions[1], betaDoc, .apply)
+        else { throw Failure("cross-instance editor routing") }
+        w.alertText = nil
+        defer { healthy.window?.close() }
+        try await wait(healthy, "draft")
+        let alpha = try open(.apply)
+        defer {
+            alpha.window?.close()
+            w.simulate(.normal)
+            w.selection = "tunnel"
+        }
+        try await wait(alpha, "draft")
+        alpha.yaml = alpha.yaml.replacingOccurrences(of: "replicas: 2", with: "replicas: 3")
+        guard alpha.canPreview else { throw Failure("missing scoped YAML draft") }
+        w.selection = "direct"
+        try w.simulateForCheck("write-forbidden")
+        try await Task.sleep(for: .milliseconds(180))
+        alpha.prepare()
+        try await wait(alpha, "draft")
+        guard alpha.hasDraft, alpha.canPreview, alpha.info.contains("403") else {
+            throw Failure("PATCH denial cleared readable YAML")
+        }
+        try w.simulateForCheck("document-forbidden")
+        try await Task.sleep(for: .milliseconds(180))
+        alpha.prepare()
+        try await wait(alpha, "invalid")
+        guard !alpha.canPreview, !alpha.hasDraft, alpha.yaml.isEmpty, alpha.initial.isEmpty,
+            alpha.preview == nil, !w.needsQuitConfirmation, w.sessions[0].isOnline,
+            w.sessions[0].documents.contains(where: { $0.id == doc.id && $0.stage == "rbac" && $0.body.isEmpty }),
+            w.sessions[0].documents.contains(where: { $0.isLog && !$0.body.isEmpty }),
+            healthy.phase == "draft", !healthy.yaml.isEmpty, healthy.profile.id == "direct"
+        else { throw Failure("scoped YAML read revocation") }
+        try await Task.sleep(for: .milliseconds(160))
+        try snapshot("access-revoked", alpha.window?.contentView)
+        print(
+            "PASS simultaneous Alpha/Beta editors, stale tab rejection, PATCH vs GET denial and scoped YAML purge")
     }
 }

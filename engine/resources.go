@@ -2,11 +2,15 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"sort"
 	"strings"
 	"time"
+
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 // This handle exists only while the matching subscription is online. It
@@ -19,6 +23,7 @@ type activeClient struct {
 
 type resourceItem struct {
 	Name    string `json:"name"`
+	UID     string `json:"uid,omitempty"`
 	Status  string `json:"status"`
 	IP      string `json:"ip"`
 	Version string `json:"version"`
@@ -93,6 +98,7 @@ func readOnline[T any](parent context.Context, s *server, p Profile, read func(c
 type clusterObject struct {
 	Metadata struct {
 		Name              string
+		UID               string
 		Labels            map[string]string
 		CreationTimestamp time.Time
 		DeletionTimestamp *time.Time
@@ -118,6 +124,7 @@ func (r clusterObject) item(resource string) resourceItem {
 		}
 		return out
 	}
+	out.UID = r.Metadata.UID
 	out.Status = "Unknown"
 	for _, c := range r.Status.Conditions {
 		if c.Type == "Ready" {
@@ -165,6 +172,35 @@ func (r clusterObject) item(resource string) resourceItem {
 	sort.Strings(roles)
 	out.Roles = strings.Join(roles, ", ")
 	return out
+}
+
+func (s *server) nodeIdentity(ctx context.Context, q readQuery) textResult {
+	_, bad := readOnline(ctx, s, q.Profile, func(ctx context.Context, k *kube) (bool, *problem) {
+		if q.Namespace != "" || q.UID == "" || len(q.UID) > 128 || len(validation.IsDNS1123Subdomain(q.Name)) != 0 {
+			return false, blocked("config", "请从节点列表重新选择。")
+		}
+		var node struct {
+			Kind     string
+			Metadata objectMeta
+		}
+		body, bad := k.getAs(ctx, k.base+"/api/v1/nodes/"+q.Name, "application/json", readStatus("nodes"))
+		if bad != nil {
+			return false, bad
+		}
+		defer body.Close()
+		if err := json.NewDecoder(io.LimitReader(body, maxObjectBytes)).Decode(&node); err != nil {
+			return false, transient("api", "API 未返回完整的节点身份。")
+		}
+		if node.Kind != "Node" || node.Metadata.Name != q.Name || node.Metadata.UID != q.UID ||
+			node.Metadata.Namespace != "" || node.Metadata.DeletionTimestamp != nil {
+			return false, blocked("stale", "节点已被替换或删除，请刷新列表后重新选择。")
+		}
+		return true, nil
+	})
+	if bad != nil {
+		return textResult{Stage: bad.stage, Error: bad.message}
+	}
+	return textResult{}
 }
 
 func (k *kube) resourceList(ctx context.Context, resource string) ([]resourceItem, *problem) {

@@ -82,7 +82,6 @@ func (w workloadTarget) allowed(obj workload) *problem {
 // annotations and finalizers are not part of an Apply request. In particular,
 // never convert the read-only redacted YAML preview into a write payload.
 func (w workloadTarget) projection(obj workload) workload {
-	m := obj.meta()
 	meta := map[string]any{"namespace": w.Namespace, "name": w.Name, "uid": w.UID, "resourceVersion": obj.version()}
 	value := workload{"apiVersion": w.apiVersion(), "kind": readRoutes[w.Resource].kind, "metadata": meta}
 	if w.mergeEdit() {
@@ -90,11 +89,6 @@ func (w workloadTarget) projection(obj workload) workload {
 		return value
 	}
 	switch w.Action {
-	case "apply":
-		if labels, ok := m["labels"]; ok {
-			meta["labels"] = labels
-		}
-		value["spec"] = obj.spec()
 	case "scale":
 		value["spec"] = map[string]any{"replicas": obj.spec()["replicas"]}
 	case "restart":
@@ -145,6 +139,9 @@ func (w workloadTarget) fingerprint(obj workload) [32]byte {
 		if labels, ok := meta["labels"].(map[string]any); ok && len(labels) == 0 {
 			delete(meta, "labels")
 		}
+		if w.Resource == "configmaps" && len(fields(obj["data"])) == 0 {
+			delete(content, "data")
+		}
 		content["metadata"] = meta
 	}
 	raw, _ := json.Marshal(content)
@@ -185,24 +182,29 @@ func (w workloadTarget) accepted(obj workload, want [32]byte) bool {
 	return w.matches(obj) && w.fingerprint(obj) == want
 }
 
-// For Apply, fail closed if the normal display policy would replace or omit
-// any field. Allow the one known, validated timestamp used by rollout restart.
-func cleanManifest(obj workload) bool {
+// Recheck the completed editor projection against the generic display policy.
+// ConfigMap text has an explicit per-key policy since the generic reader
+// intentionally scrubs every data value.
+func (w workloadTarget) cleanProjection(obj workload) bool {
+	if w.Resource == "configmaps" {
+		for key, value := range fields(obj["data"]) {
+			if !ordinaryConfigMapValue(key, value) {
+				return false
+			}
+		}
+		obj = maps.Clone(obj)
+		delete(obj, "data")
+	}
 	raw, err := json.Marshal(obj)
 	if err != nil || len(raw) > maxMutationBytes || bytes.Contains(raw, []byte(redacted)) {
 		return false
 	}
 	check := decodeWorkload(raw)
-	if check.restartTime() != "" {
-		annotations := fields(fields(fields(check.spec()["template"])["metadata"])["annotations"])
-		delete(annotations, restartAnnotation)
-	}
-	before, _ := json.Marshal(check)
 	if !scrubObject(map[string]any(check), 0) {
 		return false
 	}
 	after, _ := json.Marshal(check)
-	return bytes.Equal(before, after)
+	return bytes.Equal(raw, after)
 }
 
 func maskedWorkload() *problem {
@@ -218,7 +220,7 @@ func (w workloadTarget) display(obj workload) (string, *problem) {
 		}
 	}
 	projected := w.projection(obj)
-	if w.Action == "apply" && !cleanManifest(projected) {
+	if w.Action == "apply" && !w.cleanProjection(projected) {
 		return "", maskedWorkload()
 	}
 	raw, err := json.Marshal(projected)
@@ -226,6 +228,9 @@ func (w workloadTarget) display(obj workload) (string, *problem) {
 		return "", blocked("api", "无法生成工作负载预览。")
 	}
 	text, err := yaml.JSONToYAML(raw)
+	if w.Resource == "configmaps" && w.mergeEdit() {
+		text = append([]byte(configMapProtectedKeys(obj, projected)), text...)
+	}
 	if err != nil || len(text) > maxMutationBytes {
 		return "", blocked("config", "预览无法编码或超过 512 KiB。")
 	}
@@ -251,53 +256,14 @@ func checkApplyPolicy(original, edited workload) *problem {
 	return nil
 }
 
-func (w workloadTarget) applyBody(original workload) ([]byte, *problem) {
-	invalid := blocked("validation", "请提供一份有效的 apps/v1 YAML 清单，不能重复字段或包含多个文档。")
-	text := strings.TrimSpace(w.YAML)
-	if text == "" || len(text) > maxMutationBytes || strings.Contains(text, redacted) {
-		return nil, invalid
-	}
-	for i, line := range strings.Split(text, "\n") {
-		if (i != 0 && strings.HasPrefix(line, "---")) || strings.HasPrefix(line, "...") {
-			return nil, invalid
-		}
-	}
-	raw, err := yaml.YAMLToJSONStrict([]byte(text))
-	if err != nil || len(raw) > maxMutationBytes {
-		return nil, invalid
-	}
-	edited := decodeWorkload(raw)
-	if !w.matches(edited) || edited.version() != original.version() {
-		return nil, staleMutation()
-	}
-	if bad := checkApplyPolicy(original, edited); bad != nil {
-		return nil, bad
-	}
-	projected := w.projection(edited)
-	if !reflect.DeepEqual(projected, edited) {
-		return nil, blocked("validation", "只允许编辑 spec 和 metadata.labels，不能修改其他元数据或 status。")
-	}
-	if !cleanManifest(projected) {
-		return nil, blocked("validation", "清单包含不能安全写入的敏感值或遮盖字段，请删除这些更改后重新预览。")
-	}
-	if _, ok := edited.spec()["template"].(map[string]any); !ok {
-		return nil, invalid
-	}
-	return raw, nil
-}
-
 func (w workloadTarget) build(obj workload) ([]byte, string, *problem) {
 	pre := map[string]any{"uid": w.UID, "resourceVersion": obj.version()}
 	payload := map[string]any{"metadata": pre}
 	var hint string
 	switch w.Action {
 	case "apply":
-		if w.mergeEdit() {
-			body, bad := w.mergeBody(obj)
-			return body, w.editHint(), bad
-		}
-		body, bad := w.applyBody(obj)
-		return body, "服务端 Apply 不强制夺取字段所有权。若需回滚，请以最新版本重新预览原始配置。", bad
+		body, bad := w.mergeBody(obj)
+		return body, w.editHint(), bad
 	case "scale":
 		if w.Replicas == nil || *w.Replicas < 0 || *w.Replicas > maxReplicas {
 			return nil, "", blocked("validation", "副本数须为 0 到 10,000 的整数。")

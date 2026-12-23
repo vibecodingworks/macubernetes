@@ -49,7 +49,7 @@ struct MainWindow: View {
             isPresented: Binding(get: { store.removal != nil }, set: { if !$0 { store.removal = nil } }),
             presenting: store.removal
         ) { p in
-            Button("移除", role: .destructive) { store.remove(p) }
+            Button("移除", role: .destructive) { Task { await store.remove(p) } }
             Button("取消", role: .cancel) {}
         } message: { p in
             Text(
@@ -95,9 +95,9 @@ struct MainWindow: View {
             if let i = store.index, let s = store.current {
                 HStack(spacing: 4) {
                     if s.active {
-                        IconAction("arrow.clockwise", "重新连接") { store.connect(s.id) }
+                        IconAction("arrow.clockwise", "重新连接") { store.requestConnection(s.id) }
                     } else {
-                        IconAction("play.fill", "连接集群") { store.connect(s.id) }
+                        IconAction("play.fill", "连接集群") { store.requestConnection(s.id) }
                     }
                     Divider().frame(height: 14)
                     Button {

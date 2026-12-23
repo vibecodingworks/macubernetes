@@ -351,6 +351,29 @@ func TestEngineOpaqueFailures(t *testing.T) {
 	a.find(t, ssh, "lost-create", true)
 }
 
+func TestEngineOpaquePostflightAuth(t *testing.T) {
+	l, a, ssh, direct := opaqueSetup(t)
+	const name = "postflight-auth"
+	l.setMode(t, "secret-postflight-unauthorized")
+	create := a.confirm(t, a.create(ssh, name))
+	a.find(t, ssh, name, false)
+	result := a.call(t, "commitSecret", create, "ambiguous", "auth")
+	if result.Token != "" || len(result.Keys)+len(result.Added)+len(result.Removed)+len(result.Updated) != 0 {
+		t.Fatal("authentication failure exposed a preview")
+	}
+	a.find(t, ssh, name, true)
+	a.find(t, direct, name, false)
+	a.call(t, "commitSecret", create, "error", "stale")
+	check := maps.Clone(create)
+	delete(check, "confirmation")
+	delete(check, "edits")
+	// A later GET sees the created name, but cannot prove who created it.
+	a.call(t, "checkSecret", check, "unverified", "")
+	if l.opaque.previews.Load() != 1 || l.opaque.commits.Load() != 1 {
+		t.Fatal("unexpected Secret write after postflight failure")
+	}
+}
+
 func TestEngineOpaqueReplace(t *testing.T) {
 	l, a, ssh, _ := opaqueSetup(t)
 	const name = "recycled-name"

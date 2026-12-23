@@ -59,6 +59,8 @@ struct LogFormat: Equatable, Sendable {
 
 // Fully immutable after rendering. No view or layout manager crosses threads.
 final class ConsoleFrame: @unchecked Sendable {
+    static let highlightBudget = 3500
+
     let content: NSAttributedString
     let offsets: [Int]
     let total: Int
@@ -100,7 +102,7 @@ final class ConsoleFrame: @unchecked Sendable {
         var counts = [LogLevel: Int]()
         var offsets = [Int]()
         let needle = format.query
-        var budget = 3500
+        var firstMatches = [NSRange]()
         var attributes = [LogStyle: [NSAttributedString.Key: Any]]()
         let hit: [NSAttributedString.Key: Any] = [
             .backgroundColor: format.color(0x705729, 0xffdf8c), .foregroundColor: format.color(0xfff4bc, 0x221902),
@@ -111,13 +113,16 @@ final class ConsoleFrame: @unchecked Sendable {
             guard format.level == nil || line.level == format.level else { continue }
             let timestamp = format.timestamps ? ((line.timestamp ?? "            ") + "  ") : ""
             let row = (timestamp + line.text) as NSString
-            var match =
+            let match =
                 needle.isEmpty
                 ? NSRange(location: NSNotFound, length: 0) : row.range(of: needle, options: .caseInsensitive)
             guard needle.isEmpty || match.location != NSNotFound else { continue }
             if !offsets.isEmpty { text.append(NSAttributedString(string: "\n", attributes: base)) }
             let start = text.length
             offsets.append(start)
+            if match.location != NSNotFound {
+                firstMatches.append(NSRange(location: start + match.location, length: match.length))
+            }
             text.append(NSAttributedString(string: row as String, attributes: base))
             let prefix = timestamp.utf16.count
             if prefix > 0 {
@@ -145,17 +150,45 @@ final class ConsoleFrame: @unchecked Sendable {
                     text.addAttribute(.foregroundColor, value: format.tint(level), range: span(range))
                 }
             }
-            while budget > 0, match.location != NSNotFound, match.length > 0 {
-                text.addAttributes(hit, range: NSRange(location: start + match.location, length: match.length))
-                budget -= 1
-                let next = NSMaxRange(match)
-                guard next < row.length else { break }
-                match = row.range(
-                    of: needle, options: .caseInsensitive, range: NSRange(location: next, length: row.length - next)
-                )
+        }
+        if !firstMatches.isEmpty {
+            let ranges = try highlights(needle, in: text.string as NSString, offsets: offsets, first: firstMatches)
+            for range in ranges {
+                text.addAttributes(hit, range: range)
             }
         }
         return ConsoleFrame(
             NSAttributedString(attributedString: text), offsets, lines.count, format, height, counts)
+    }
+
+    // Keep every match when possible. A noisy line must not monopolize the
+    // highlight budget or change its neighbors' styles as the buffer slides.
+    private static func highlights(
+        _ needle: String, in text: NSString, offsets: [Int], first: [NSRange]
+    ) throws -> [NSRange] {
+        guard first.count < highlightBudget else { return Array(first.prefix(highlightBudget)) }
+        var hits = [NSRange]()
+        func collect(perLine limit: Int) throws -> Bool {
+            for (i, start) in first.enumerated() {
+                try Task.checkCancellation()
+                let end = i + 1 < offsets.count ? offsets[i + 1] - 1 : text.length
+                var match = start
+                for n in 0..<limit {
+                    if match.location == NSNotFound || match.length == 0 { break }
+                    guard hits.count < highlightBudget else { return false }
+                    hits.append(match)
+                    let next = NSMaxRange(match)
+                    guard n + 1 < limit, next < end else { break }
+                    match = text.range(
+                        of: needle, options: .caseInsensitive, range: NSRange(location: next, length: end - next))
+                }
+            }
+            return true
+        }
+        if try !collect(perLine: Int.max) {
+            hits.removeAll(keepingCapacity: true)
+            _ = try collect(perLine: highlightBudget / first.count)
+        }
+        return hits
     }
 }

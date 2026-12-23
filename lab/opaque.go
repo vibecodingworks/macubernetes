@@ -24,6 +24,7 @@ type opaqueStore struct {
 	mu                sync.Mutex
 	clusters          map[string]*opaqueCluster
 	previews, commits atomic.Int64
+	denyNamespace     atomic.Pointer[string]
 }
 
 type opaqueCluster struct {
@@ -166,6 +167,11 @@ func (l *lab) writeSecret(id, ns, name, mode string, r *http.Request, w http.Res
 	}
 	if mode == "write-unknown" && !dry {
 		panic(http.ErrAbortHandler)
+	}
+	if mode == "secret-postflight-unauthorized" && !dry && code == http.StatusCreated {
+		// Fail only the next identity check after a real, accepted Lab POST.
+		// The Pod watch and the other cluster remain authenticated.
+		l.opaque.denyNamespace.Store(&ns)
 	}
 	if mode == "secret-mutated" && dry && r.Method != "DELETE" {
 		// Simulate admission modifying an unreviewed field, with no

@@ -18,11 +18,14 @@ type secretTarget struct {
 }
 
 type opaqueObject struct {
-	APIVersion, Kind, Type string
-	Immutable              bool
-	Data                   map[string][]byte
-	StringData             rejectSecretData
-	Metadata               struct {
+	// A DELETE reply can be a Status instead of a Secret. Decode the shared
+	// type metadata and status fields without copying any Secret values.
+	mutationStatus
+	Type       string
+	Immutable  bool
+	Data       map[string][]byte
+	StringData rejectSecretData
+	Metadata   struct {
 		UID, ResourceVersion, Name, Namespace string
 		OwnerReferences                       []json.RawMessage
 		Finalizers                            []string
@@ -30,9 +33,6 @@ type opaqueObject struct {
 		ManagedFields                         []struct{ Manager string }
 		Labels, Annotations                   map[string]string
 	}
-	// DELETE can return Status rather than the deleted resource.
-	Status  string
-	Details struct{ Name, UID string }
 }
 
 func (o opaqueObject) wipe() {

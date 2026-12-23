@@ -7,6 +7,32 @@ import (
 	"time"
 )
 
+type mutationStatus struct {
+	APIVersion, Kind, Status, Reason string
+	Code                             int
+	Details                          struct{ Group, Kind, Name, UID string }
+}
+
+// DELETE can return the deleted object or a v1 Status. Some servers use the
+// resource name in details.kind, others the Kind. Require the exact name and
+// either its UID or a matching group and resource. Never accept contradictory
+// details, even with HTTP 200 and status Success.
+func (s mutationStatus) confirmsDelete(group, resource, kind, name, uid string) bool {
+	if s.APIVersion != "v1" || s.Kind != "Status" || s.Status != "Success" || s.Reason != "" ||
+		(s.Code != 0 && s.Code != http.StatusOK && s.Code != http.StatusAccepted) {
+		return false
+	}
+	d := s.Details
+	if d.Name != name || (d.Group != "" && d.Group != group) ||
+		(d.Kind != "" && d.Kind != resource && d.Kind != kind) {
+		return false
+	}
+	if d.UID != "" {
+		return d.UID == uid
+	}
+	return d.Group == group && d.Kind != ""
+}
+
 // A gateway's bare 404 is not evidence Kubernetes no longer has the object.
 // Only a v1 Status for the exact group/resource/name can confirm absence.
 // In StatusDetails, kind is the plural resource (for example deployments).
@@ -24,11 +50,7 @@ func (k *kube) getMutationObject(ctx context.Context, path, group, resource, nam
 	case http.StatusOK:
 		return resp.Body, nil
 	case http.StatusNotFound:
-		var status struct {
-			APIVersion, Kind, Status, Reason string
-			Code                             int
-			Details                          struct{ Group, Kind, Name, UID string }
-		}
+		var status mutationStatus
 		if decodeExtra(resp.Body, 64<<10, &status) && status.APIVersion == "v1" && status.Kind == "Status" &&
 			status.Status == "Failure" && status.Code == http.StatusNotFound && status.Reason == "NotFound" &&
 			status.Details.Group == group && status.Details.Kind == resource && status.Details.Name == name &&

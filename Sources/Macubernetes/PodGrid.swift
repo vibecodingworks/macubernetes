@@ -1,6 +1,34 @@
 import AppKit
 import SwiftUI
 
+enum PodRowAction: CaseIterable {
+    case yaml, logs, terminal, forward, copyName, copyPath
+
+    var title: String {
+        switch self {
+        case .yaml: return "查看 YAML"
+        case .logs: return "查看日志"
+        case .terminal: return "容器终端…"
+        case .forward: return "端口转发…"
+        case .copyName: return "复制名称"
+        case .copyPath: return "复制命名空间和名称"
+        }
+    }
+}
+
+@MainActor private final class PodTableView: NSTableView {
+    var menuAtRow: ((Int) -> NSMenu?)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let point = convert(event.locationInWindow, from: nil)
+        guard visibleRect.contains(point), column(at: point) >= 0 else { return nil }
+        if let header = headerView, header.bounds.contains(header.convert(event.locationInWindow, from: nil)) {
+            return nil
+        }
+        return menuAtRow?(row(at: point))
+    }
+}
+
 /// Bind only visible AppKit cells. A cluster switch replaces the data source in
 /// one step. AppKit selection notifications during a reload never mutate SwiftUI.
 struct PodGrid: NSViewRepresentable {
@@ -8,9 +36,12 @@ struct PodGrid: NSViewRepresentable {
     let connection: String
     let revision: Date?
     let filters: [String]
+    let usage: [String: PodUsage]
     let selected: String?
     let width: CGFloat
     let openLogs: (Pod) -> Void
+    let canRunMenu: (Pod, PodRowAction) -> Bool
+    let runMenu: (Pod, PodRowAction) -> Void
     let pick: (String) -> Void
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -20,7 +51,7 @@ struct PodGrid: NSViewRepresentable {
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
-        let table = NSTableView()
+        let table = PodTableView()
         table.style = .fullWidth
         table.usesAlternatingRowBackgroundColors = false
         table.rowHeight = 26
@@ -32,11 +63,14 @@ struct PodGrid: NSViewRepresentable {
         table.allowsColumnResizing = true
         table.focusRingType = .none
         table.setAccessibilityLabel("Pods")
-        for label in ["Name", "Namespace", "Ready", "Status", "Restarts", "Node", "Pod IP", "Age"] {
+        for label in ["Name", "Namespace", "CPU", "Memory", "Ready", "Status", "Restarts", "Node", "Pod IP", "Age"]
+        {
             let column = NSTableColumn(identifier: .init(label))
             column.title = label
             column.minWidth = label == "Name" ? 122 : 42
             column.sortDescriptorPrototype = NSSortDescriptor(key: label, ascending: true)
+            if label == "CPU" { column.headerToolTip = "Pod 各容器的 CPU 用量之和（毫核）" }
+            if label == "Memory" { column.headerToolTip = "Pod 各容器的内存用量之和（MiB）" }
             table.addTableColumn(column)
         }
         table.dataSource = context.coordinator
@@ -44,6 +78,7 @@ struct PodGrid: NSViewRepresentable {
         table.target = context.coordinator
         table.action = #selector(Coordinator.click(_:))
         table.doubleAction = #selector(Coordinator.doubleClick(_:))
+        table.menuAtRow = { [weak coordinator = context.coordinator] row in coordinator?.menu(at: row) }
         scroll.documentView = table
         return scroll
     }
@@ -54,11 +89,14 @@ struct PodGrid: NSViewRepresentable {
     }
     @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         private var source: [Pod] = [], rows: [Pod] = []
+        private var usage = [String: PodUsage]()
         private var active = "", lastUpdate: Date?, filters = [String](), selected: String?
         private var silent = false
         private var lastWidth: CGFloat = 0
         private var pick: ((String) -> Void)?
         private var openLogs: ((Pod) -> Void)?
+        private var canRunMenu: ((Pod, PodRowAction) -> Bool)?
+        private var runMenu: ((Pod, PodRowAction) -> Void)?
         private var positions = [String: CGFloat]()
 
         func update(_ table: NSTableView, _ input: PodGrid) {
@@ -66,25 +104,42 @@ struct PodGrid: NSViewRepresentable {
             defer { silent = false }
             pick = input.pick
             openLogs = input.openLogs
+            canRunMenu = input.canRunMenu
+            runMenu = input.runMenu
             let switching = active != input.connection
             let filtering = filters != input.filters
-            let changed = switching || filtering || input.revision != lastUpdate || input.rows.count != source.count
-            if switching && !active.isEmpty { positions[active] = table.visibleRect.minY }
+            let rowsChanged =
+                switching || filtering || input.revision != lastUpdate || input.rows.count != source.count
+            let usageChanged = usage != input.usage
+            let sortKey = table.sortDescriptors.first?.key
+            let sortChanged = usageChanged && (sortKey == "CPU" || sortKey == "Memory")
+            // NSTableView's floating header overlays the clip view. Zero in document
+            // coordinates puts the first row behind it. Save distance from the usable top.
+            let top = table.enclosingScrollView?.contentView.contentInsets.top ?? 0
+            if switching && !active.isEmpty { positions[active] = max(0, table.visibleRect.minY + top) }
             if abs(input.width - lastWidth) > 1 {
                 lastWidth = input.width
-                let width = input.width
-                let widths: [CGFloat] = [
-                    0, width < 570 ? 84 : 100, 51, width < 570 ? 87 : 115,
-                    width > 616 ? 64 : 0, width > 714 ? 112 : 0, width > 865 ? 102 : 0, 67,
+                let compact = input.width < 670
+                let spacing = table.intercellSpacing.width
+                var widths: [CGFloat] = [
+                    122, compact ? 84 : 100, 68, 76, 51, compact ? 87 : 115, 0, 0, 0, 0,
                 ]
-                let count = widths.dropFirst().filter { $0 > 0 }.count + 1
-                let nameWidth = width - widths.reduce(0, +) - CGFloat(count) * 10 - 15
+                let requiredColumns = widths.count(where: { $0 > 0 })
+                var remaining = input.width - widths.reduce(0, +) - CGFloat(requiredColumns) * spacing - 15
+                // Fit Age, Restarts, Node and Pod IP after the identifying and usage columns.
+                let optional: [(index: Int, width: CGFloat)] = [(9, 67), (6, 64), (7, 112), (8, 102)]
+                for (index, width) in optional where remaining >= width + spacing {
+                    widths[index] = width
+                    remaining -= width + spacing
+                }
+                widths[0] += max(0, remaining)
                 for (i, col) in table.tableColumns.enumerated() {
-                    col.isHidden = (i > 0 && widths[i] == 0)
-                    if !col.isHidden { col.width = i == 0 ? max(122, nameWidth) : widths[i] }
+                    col.isHidden = widths[i] == 0
+                    if !col.isHidden { col.width = widths[i] }
                 }
             }
-            if changed {
+            if usageChanged { usage = input.usage }
+            if rowsChanged || sortChanged {
                 let countChanged = source.count != input.rows.count
                 source = input.rows
                 active = input.connection
@@ -92,14 +147,16 @@ struct PodGrid: NSViewRepresentable {
                 filters = input.filters
                 reorder(table)
                 if countChanged { table.reloadData() } else { refreshCells(table) }
+            } else if usageChanged {
+                refreshCells(table)
             }
-            if changed || input.selected != selected {
+            if rowsChanged || sortChanged || input.selected != selected {
                 selected = input.selected
                 select(table)
             }
             if switching || filtering {
                 let y = switching ? (positions[active] ?? 0) : 0
-                table.scroll(NSPoint(x: 0, y: y))
+                table.scroll(NSPoint(x: 0, y: y - top))
             }
         }
         // An unchanged row count leaves AppKit's row views and selection in place.
@@ -134,6 +191,24 @@ struct PodGrid: NSViewRepresentable {
                 return
             }
             let ascending = desc.ascending
+            if key == "CPU" || key == "Memory" {
+                let cpu = key == "CPU"
+                func sample(_ pod: Pod) -> Double? {
+                    guard let stat = usage[pod.uid], let value = cpu ? stat.cpuMillis : stat.memoryMiB,
+                        value.isFinite
+                    else { return nil }
+                    return value
+                }
+                rows = source.sorted {
+                    // Keep the original name order for ties and unsampled rows.
+                    switch (sample($0), sample($1)) {
+                    case (.some(let a), .some(let b)): return ascending ? a < b : a > b
+                    case (.some, .none): return true
+                    default: return false
+                    }
+                }
+                return
+            }
             rows = source.sorted { left, right in
                 let a = ascending ? left : right
                 let b = ascending ? right : left
@@ -165,6 +240,24 @@ struct PodGrid: NSViewRepresentable {
         @objc func click(_ table: NSTableView) {
             guard !silent, rows.indices.contains(table.clickedRow) else { return }
             pick?(rows[table.clickedRow].uid)
+        }
+        fileprivate func menu(at index: Int) -> NSMenu? {
+            guard !silent, rows.indices.contains(index), let canRunMenu, let runMenu else { return nil }
+            let pod = rows[index]
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            menu.allowsContextMenuPlugIns = false
+            for action in PodRowAction.allCases {
+                if action == .terminal || action == .copyName { menu.addItem(.separator()) }
+                let target = PodMenuTarget { runMenu(pod, action) }
+                let item = NSMenuItem(
+                    title: action.title, action: #selector(PodMenuTarget.invoke), keyEquivalent: "")
+                item.representedObject = target
+                item.target = target
+                item.isEnabled = canRunMenu(pod, action)
+                menu.addItem(item)
+            }
+            return menu
         }
         func tableViewSelectionDidChange(_ notification: Notification) {
             guard !silent, let view = notification.object as? NSTableView, rows.indices.contains(view.selectedRow)
@@ -200,6 +293,11 @@ struct PodGrid: NSViewRepresentable {
             let label: String
             switch id.rawValue {
             case "Namespace": label = p.namespace
+            case "CPU", "Memory":
+                let sample = usage[p.uid]
+                let text = id.rawValue == "CPU" ? sample?.cpuText : sample?.memoryText
+                label = text.flatMap { $0.isEmpty ? nil : $0 } ?? "—"
+                if label == "—" { color = .secondaryLabelColor }
             case "Ready": label = p.ready
             case "Status":
                 label = p.phase
@@ -214,9 +312,15 @@ struct PodGrid: NSViewRepresentable {
             }
             if field.stringValue != label {
                 field.stringValue = label
-                cell.toolTip = label
+                cell.toolTip = label == "—" && ["CPU", "Memory"].contains(id.rawValue) ? "暂无此 Pod 的采样" : label
             }
             if field.textColor != color { field.textColor = color }
         }
     }
+}
+
+@MainActor private final class PodMenuTarget: NSObject {
+    private let run: () -> Void
+    init(_ run: @escaping () -> Void) { self.run = run }
+    @objc func invoke() { run() }
 }
