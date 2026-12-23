@@ -1,0 +1,195 @@
+import AppKit
+import Darwin
+
+extension AppDelegate {
+    // Render this application's own view only. No screen capture permission or user data.
+    func snapshot(_ name: String, _ source: NSView? = nil) throws {
+        guard let folder = ProcessInfo.processInfo.environment["KH_TEST_IMAGES"],
+            let view = source ?? window.contentView
+        else { return }
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw Failure("bitmap") }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let data = bitmap.representation(using: .png, properties: [:])
+        try data?.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
+    }
+    func runQA() async {
+        let w = workspace
+        func until(_ name: String, _ seconds: Double = 16, _ condition: () -> Bool) async throws {
+            let t = Date()
+            while !condition() {
+                if Date().timeIntervalSince(t) > seconds {
+                    throw Failure("timeout " + name + " " + w.status + " " + w.labStatus)
+                }
+                try await Task.sleep(for: .milliseconds(80))
+            }
+            print("PASS", name, Int(Date().timeIntervalSince(t) * 1000), "ms")
+        }
+        do {
+            try await until("dual cluster") {
+                w.sessions.count == 2 && w.sessions.allSatisfy { $0.isOnline && !$0.pods.isEmpty }
+            }
+            try await Task.sleep(for: .milliseconds(700))
+            window.appearance = NSAppearance(named: .aqua)
+            try await Task.sleep(for: .milliseconds(400))
+            try snapshot("online")
+            let ids = w.sessions.map(\.id)
+            guard ids.count == 2, w.folders.folders.isEmpty else { throw Failure("flat default") }
+            let group = try w.folders.create("Test")
+            for id in ids { w.folders.move(id, to: group) }
+            try w.folders.rename(group, to: "Development")
+            try await Task.sleep(for: .milliseconds(250))
+            try snapshot("folder")
+            guard ids.allSatisfy({ w.folders.folderID(for: $0) == group }) else { throw Failure("folder move") }
+            w.folders.remove(group)
+            guard ids == w.sessions.map(\.id), ids.allSatisfy({ w.folders.folderID(for: $0) == nil }),
+                w.sessions.allSatisfy({ $0.isOnline })
+            else { throw Failure("folder removal") }
+            print("PASS flat list, custom folder with both instances, rename and ungroup")
+            window.appearance = NSAppearance(named: .darkAqua)
+            try await Task.sleep(for: .milliseconds(450))
+            try snapshot("dark")
+            w.sessions[0].showInspector = false
+            w.sessions[0].showDock = true
+            try await Task.sleep(for: .milliseconds(250))
+            try snapshot("console")
+            w.sessions[0].showInspector = true
+            w.sessions[0].showDock = false
+            window.appearance = NSAppearance(named: .aqua)
+            w.sessions[0].route = .nodes
+            try await until("independent nodes") { w.current?.directory[.nodes]?.items.count == 5 }
+            try await Task.sleep(for: .milliseconds(200))
+            try snapshot("nodes")
+            w.sessions[0].route = .groups
+            try await until("independent namespaces") {
+                w.current?.directory[.groups]?.items.contains(where: { $0.name == "sandbox" }) == true
+            }
+            w.sessions[0].route = .pods
+            let tunnel = w.sessions[0].profile
+            guard let client = w.rpc else { throw Failure("rpc") }
+            let contexts = try await client.call("inspect", tunnel.payload, timeout: 5)
+            let list = try JSONDecoder().decode([ClusterInfo].self, from: Data(contexts.utf8))
+            guard list.count == 2 else { throw Failure("expected two contexts") }
+            let result = try await client.call("test", tunnel.payload, timeout: 26)
+            let verdict = try JSONDecoder().decode(Event.self, from: Data(result.utf8))
+            guard verdict.state == "online" else { throw Failure("test connection") }
+            print("PASS inspect + independent test", verdict.version)
+            var imported = tunnel
+            imported.id = UUID().uuidString
+            imported.demo = false
+            imported.name = "Isolated"
+            imported.namespace = "default"
+            guard let sandbox = SelfCheckPaths.sandbox else { throw Failure("disposable HOME") }
+            let localFile = sandbox.appendingPathComponent(".kube/config")
+            let bytes = try Data(contentsOf: URL(fileURLWithPath: tunnel.file))
+            try bytes.write(to: localFile)
+            let localText = String(decoding: bytes, as: UTF8.self)
+            let detected = try await client.call("discover", "{}", timeout: 6)
+            let files = try JSONDecoder().decode([DiscoveredFile].self, from: Data(detected.utf8))
+            guard files.count == 1, files.first?.contexts == 2, files.first?.file == localFile.path else {
+                throw Failure("discovery or HOME isolation")
+            }
+            print("PASS read-only discovery")
+            imported.file = "managed://draft"
+            try await w.saveDraft(imported, contents: localText)
+            guard let active = w.current?.profile, let id = active.managedID,
+                try await ConfigVault.shared.read(id) == localText,
+                !active.payload.contains("synthetic-lab-token")
+            else { throw Failure("vault or profile isolation") }
+            try await until("profile import and single namespace") {
+                w.current?.id == imported.id && w.current?.isOnline == true
+                    && w.current?.pods.allSatisfy { $0.namespace == "default" } == true
+                    && w.current?.pods.isEmpty == false
+            }
+            let nsReply = try await client.call("namespaces", try await active.runtimePayload(), timeout: 12)
+            guard nsReply.contains("sandbox") else { throw Failure("managed namespace read") }
+            var modified = active
+            modified.name = "Private copy"
+            let changed = localText + "\n"
+            try await w.saveDraft(modified, contents: changed)
+            try await until("managed config update") { w.current?.id == modified.id && w.current?.isOnline == true }
+            guard let replacement = w.current?.profile, let newID = replacement.managedID, newID != id,
+                try await ConfigVault.shared.read(newID) == changed
+            else { throw Failure("vault update") }
+            w.remove(replacement)
+            try await Task.sleep(for: .milliseconds(180))
+            guard (try? await ConfigVault.shared.read(id)) == nil,
+                (try? await ConfigVault.shared.read(newID)) == nil, try Data(contentsOf: localFile) == bytes
+            else { throw Failure("managed delete or config changed") }
+            print("PASS independent encrypted copy, edit, deletion and original config preserved")
+            w.selection = "tunnel"
+            w.editing = Profile()
+            try await Task.sleep(for: .milliseconds(550))
+            if let sheet = window.attachedSheet?.contentView { try snapshot("add", sheet) }
+            w.editing = nil
+            try await Task.sleep(for: .milliseconds(450))
+            w.editing = tunnel
+            try await Task.sleep(for: .milliseconds(750))
+            if let sheet = window.attachedSheet?.contentView { try snapshot("settings", sheet) }
+            w.editing = nil
+            try await Task.sleep(for: .milliseconds(350))
+            w.simulate(.blackhole)
+            try await until("stale within 15s", 15) { w.sessions[0].stale && w.sessions[0].offline }
+            try await Task.sleep(for: .milliseconds(150))
+            try snapshot("offline")
+            w.sessions[0].search = "api-gateway"
+            guard !w.sessions[0].filtered.isEmpty && w.sessions[0].filtered.count < w.sessions[0].pods.count else {
+                throw Failure("offline filtering")
+            }
+            w.sessions[0].search = ""
+            print("PASS offline filtering")
+            let directStamp = w.sessions[1].updated
+            try await until("other live while API hangs", 8) {
+                w.sessions[1].isOnline && w.sessions[1].updated != directStamp
+            }
+            var timings = [Double]()
+            for _ in 0..<30 {
+                w.selection = "tunnel"
+                try await Task.sleep(for: .milliseconds(22))
+                let start = ProcessInfo.processInfo.systemUptime
+                w.selection = "direct"
+                window.contentView?.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                await Task.yield()
+                timings.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+                try await Task.sleep(for: .milliseconds(24))
+                guard w.current?.profile.id == "direct", w.current?.isOnline == true else {
+                    throw Failure("switch")
+                }
+            }
+            print("PASS 30 warm selections + layout, not physical frame time, p95", Int(timings.sorted()[28]), "ms")
+            w.simulate(.normal)
+            try await until("API automatic recovery", 42) { w.sessions[0].isOnline }
+            w.selection = "tunnel"
+            w.simulate(.down)
+            try await until("SSH outage", 15) { w.sessions[0].stale && w.sessions[0].offline }
+            for _ in 0..<3 { w.connect("tunnel") }
+            try await Task.sleep(for: .milliseconds(550))
+            w.simulate(.normal)
+            try await until("SSH recovery", 38) { w.sessions[0].isOnline }
+            w.pause("tunnel")
+            guard w.sessions[0].stale, !w.sessions[0].active else { throw Failure("manual pause") }
+            w.connect("tunnel")
+            try await until("manual reconnect") { w.sessions[0].isOnline }
+            for sig in [SIGKILL, SIGSTOP] {
+                guard let old = w.pid, old > 1 else { throw Failure("no pid") }
+                guard kill(old, sig) == 0 else { throw Failure("child signal") }
+                try await until("engine recovery signal \(sig)", 22) {
+                    w.pid != nil && w.pid != old && w.sessions.allSatisfy { $0.isOnline }
+                }
+            }
+            print("PASS Macubernetes 0.1.0")
+            w.shutdown()
+            if let dir = SelfCheckPaths.sandbox { try? FileManager.default.removeItem(at: dir) }
+            try? await Task.sleep(for: .milliseconds(900))
+            exit(0)
+        } catch {
+            print("FAIL", error.localizedDescription)
+            w.shutdown()
+            if let dir = SelfCheckPaths.sandbox { try? FileManager.default.removeItem(at: dir) }
+            try? await Task.sleep(for: .milliseconds(900))
+            exit(1)
+        }
+    }
+}

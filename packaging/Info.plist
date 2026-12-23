@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Macubernetes</string>
+<key>CFBundleDisplayName</key><string>Macubernetes</string>
+<key>CFBundleIdentifier</key><string>com.vibecodingworks.macubernetes</string>
+<key>CFBundleExecutable</key><string>Macubernetes</string>
+<key>CFBundleIconFile</key><string>Macubernetes</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>NSLocalNetworkUsageDescription</key><string>连接你选择的 Kubernetes API 和 SSH 跳板机。</string>
+</dict></plist>

@@ -1,0 +1,16 @@
+syntax = "proto3";
+package macubernetes.v1;
+option go_package = "github.com/vibecodingworks/macubernetes/engine/pb";
+service Engine {
+  rpc Call (Request) returns (Response);
+  rpc Subscribe (Request) returns (stream Response);
+}
+message Request {
+  string token = 1;
+  string command = 2;
+  string payload = 3;
+}
+message Response {
+  string payload = 1;
+  string error = 2;
+}

@@ -1,0 +1,215 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/vibecodingworks/macubernetes/engine/pb"
+)
+
+const localConfigText = `apiVersion: v1
+kind: Config
+current-context: one
+clusters:
+- name: local
+  cluster:
+    server: https://local.invalid
+contexts:
+- name: one
+  context: {cluster: local, user: local}
+- name: empty
+  context: {cluster: local, user: local, namespace: sandbox}
+users:
+- name: local
+  user:
+`
+
+func writeTestSource(t *testing.T, name, text string, mode os.FileMode) {
+	t.Helper()
+	if err := os.WriteFile(name, []byte(text), mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDiscoverUsesOnlyHomeReadOnly(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".kube")
+	// This valid source outside ~/.kube must be ignored, even if requested over
+	// RPC, present in KUBECONFIG or linked from inside the discovery directory.
+	outside := filepath.Join(home, "unrelated")
+	config := localConfigText + "    token: test-token-never-returned\n"
+	writeTestSource(t, outside, config, 0600)
+	t.Setenv("KUBECONFIG", outside)
+	srv := server{token: "test"}
+	payload, _ := json.Marshal(Profile{File: home, BaseDir: home})
+	scan := func() []configSource {
+		t.Helper()
+		r, err := srv.Call(t.Context(), &pb.Request{Token: "test", Command: "discover", Payload: string(payload)})
+		if err != nil || r.Error != "" || strings.Contains(r.Payload, "test-token-never-returned") {
+			t.Fatalf("discovery error: %v", err)
+		}
+		var out []configSource
+		if err := json.Unmarshal([]byte(r.Payload), &out); err != nil || out == nil {
+			t.Fatal("expected array", err)
+		}
+		return out
+	}
+	if got := scan(); len(got) != 0 {
+		t.Fatal("scanned payload or KUBECONFIG")
+	}
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Fatal("created missing .kube directory")
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "cache"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := func(name string) string { return filepath.Join(dir, name) }
+	writeTestSource(t, path("config"), config, 0400)
+	writeTestSource(t, path("cache/nested"), config, 0400)
+	writeTestSource(t, path(".hidden"), config, 0400)
+	writeTestSource(t, path("not-a-config"), "unrelated yaml", 0400)
+	writeTestSource(t, path("large"), config+strings.Repeat(" ", maxManagedBytes), 0400)
+	writeTestSource(t, path("zz-test"), config, 0400)
+	execConfig := localConfigText + `    exec:
+      apiVersion: client.authentication.k8s.io/v1
+      command: ./probe
+      interactiveMode: Never
+`
+	writeTestSource(t, path("a.yaml"), execConfig, 0400)
+	marker := filepath.Join(home, "invoked")
+	writeTestSource(t, path("probe"), "#!/bin/sh\ntouch \""+marker+"\"\n", 0700)
+	if err := os.Symlink(outside, path("link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(path("pipe"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.Stat(path("config"))
+	want := []configSource{{path("config"), 2}, {path("a.yaml"), 2}, {path("zz-test"), 2}}
+	for range 2 {
+		if got := scan(); !reflect.DeepEqual(got, want) {
+			t.Fatalf("invalid discovery: %+v", got)
+		}
+	}
+	after, _ := os.Stat(path("config"))
+	original, _ := os.ReadFile(path("config"))
+	if before.Mode() != after.Mode() || before.ModTime() != after.ModTime() || string(original) != config {
+		t.Fatal("discovery wrote kubeconfig")
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("discovery executed a plugin")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := discoverDirectory(ctx, dir); err == nil {
+		t.Fatal("ignored cancellation")
+	}
+	// No symlink traversal at the root either.
+	if err := os.Rename(dir, filepath.Join(home, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, "moved"), dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := scan(); len(got) != 0 {
+		t.Fatal("followed symlinked .kube root")
+	}
+}
+
+func TestManagedNeverFallsBackToDisk(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.Mkdir(filepath.Join(home, ".kube"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	local := localConfigText + "    token: unrelated-default\n"
+	file := filepath.Join(home, ".kube", "config")
+	writeTestSource(t, file, local, 0400)
+	t.Setenv("KUBECONFIG", file)
+	p := Profile{File: "managed://isolated", Context: "one"}
+	for _, text := range []string{"", " ", local + strings.Repeat(" ", maxManagedBytes), localConfigText + "    tokenFile: token.example\n", strings.Replace(local, "server:", "certificate-authority: ca.pem\n    server:", 1)} {
+		p.ConfigText = text
+		if _, err := Inspect(p); err == nil {
+			t.Fatal("ambiguous, missing or oversized managed source accepted")
+		}
+	}
+	p.ConfigText = localConfigText + "    token: managed-exclusive\n"
+	p.BaseDir = "relative"
+	if _, err := Inspect(p); err == nil {
+		t.Fatal("relative base accepted")
+	}
+	p.BaseDir = ""
+	c, bad := resolve(t.Context(), p)
+	if bad != nil || c.cfg.BearerToken != "managed-exclusive" {
+		t.Fatal("wrong managed credential", bad)
+	}
+	req, _ := json.Marshal(p)
+	reply, err := (&server{token: "test"}).Call(t.Context(), &pb.Request{Token: "test", Command: "inspect", Payload: string(req)})
+	if err != nil || reply.Error != "" || strings.Contains(reply.Payload, "managed-exclusive") {
+		t.Fatal("inspection disclosed config text")
+	}
+	dir := t.TempDir()
+	writeTestSource(t, filepath.Join(dir, "token"), "from-file", 0400)
+	p.BaseDir = dir
+	p.ConfigText = localConfigText + "    tokenFile: token\n"
+	c, bad = resolve(t.Context(), p)
+	if bad != nil || c.cfg.BearerToken != "from-file" || c.cfg.BearerTokenFile != filepath.Join(dir, "token") {
+		t.Fatal("relative token path failed", bad)
+	}
+	files, _ := os.ReadDir(dir)
+	if len(files) != 1 {
+		t.Fatal("managed kubeconfig persisted unexpectedly")
+	}
+}
+
+func TestManagedReferencesAndConsent(t *testing.T) {
+	d := t.TempDir()
+	text := strings.Replace(localConfigText, "server:", "certificate-authority: ca.pem\n    server:", 1) + `    exec:
+      apiVersion: client.authentication.k8s.io/v1
+      command: ./credential
+      args: ["--test"]
+      interactiveMode: Never
+`
+	p := Profile{File: "managed://copy", ConfigText: text}
+	if _, err := Inspect(p); err == nil {
+		t.Fatal("relative references without base")
+	}
+	p.BaseDir = d
+	infos, err := Inspect(p)
+	if err != nil || len(infos) != 2 || infos[0].Exec != filepath.Join(d, "credential") || infos[0].ExecDigest == "" {
+		t.Fatal("missing resolved plugin", err)
+	}
+	actual := filepath.Join(d, "source")
+	writeTestSource(t, actual, text, 0400)
+	fileInfo, err := Inspect(Profile{File: actual})
+	if err != nil || fileInfo[0].ExecDigest != infos[0].ExecDigest {
+		t.Fatal("different consent for identical sources", err)
+	}
+	cfg, bad := loadProfile(p)
+	if bad != nil || cfg.Clusters["local"].CertificateAuthority != filepath.Join(d, "ca.pem") {
+		t.Fatal("wrong managed CA")
+	}
+	p.TrustExec = true
+	p.ExecDigest = infos[0].ExecDigest
+	p.BaseDir = t.TempDir()
+	writeTestSource(t, filepath.Join(p.BaseDir, "ca.pem"), "test", 0400)
+	if _, bad := resolve(t.Context(), p); bad == nil || bad.stage != "auth" || !strings.Contains(bad.message, "受信任") {
+		t.Fatal("trust carried over to different base", bad)
+	}
+	p.BaseDir = ""
+	p.ConfigText = strings.Replace(strings.Replace(text, "certificate-authority: ca.pem\n    ", "", 1), "./credential", "credential", 1)
+	if _, err = Inspect(p); err != nil {
+		t.Fatal("PATH-based plugin should be inspectable", err)
+	}
+	p.ConfigText = strings.Replace(p.ConfigText, "command: credential", "command: ./credential", 1)
+	if _, err = Inspect(p); err == nil {
+		t.Fatal("relative exec with no base allowed")
+	}
+}

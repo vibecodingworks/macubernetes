@@ -1,0 +1,96 @@
+import Foundation
+
+struct DiscoveredFile: Decodable, Identifiable {
+    let file: String
+    let contexts: Int
+    var id: String { file }
+    var label: String { (file as NSString).lastPathComponent }
+}
+
+enum SelfCheckPaths {
+    static let sandbox: URL? = {
+        guard qaMode else { return nil }
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "macubernetes-test-" + UUID().uuidString)
+        do {
+            try FileManager.default.createDirectory(
+                at: d.appendingPathComponent(".kube"), withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
+            return d
+        } catch { return nil }
+    }()
+}
+
+extension Profile {
+    // These fields go into connections.json in plain text. The separate
+    // managed YAML is deliberately excluded: it may contain embedded keys.
+    static func containsKeyMaterial(_ value: String) -> Bool {
+        if value.rangeOfCharacter(from: .newlines) != nil || value.contains("\0") { return true }
+        let upper = value.uppercased()
+        return upper.contains("PRIVATE KEY-----") || upper.contains("PRIVATE KEY BLOCK-----")
+            || upper.contains("PUTTY-USER-KEY-FILE-") || upper.contains("OPENSSH-KEY-V1")
+            || value.contains("b3BlbnNzaC1rZXktdjE") || value.contains("LS0tLS1CRUdJTi")
+    }
+    var metadataIssue: String? {
+        // Include inactive SSH fields: switching to direct access keeps the previous options.
+        let fields = [
+            name, file, context, namespace, sshConfig, sshKnownHosts, host, user, port, key,
+            target, tlsName, baseDir ?? "",
+        ]
+        if fields.contains(where: Self.containsKeyMaterial) {
+            return "连接信息中不能包含密钥正文或多行内容。SSH 私钥请通过文件选择。"
+        }
+        if !key.isEmpty && (!(key.hasPrefix("/") || key.hasPrefix("~/")) || key.utf8.count > 1024) {
+            return "SSH 私钥只接受绝对文件路径或 ~/ 开头的路径。请勿粘贴私钥内容。"
+        }
+        // Keep user@alias and IPv6, but never persist a password in userinfo.
+        let login = host.lastIndex(of: "@").map { host[..<$0] } ?? ""
+        if user.contains(":") || user.contains("@") || target.contains("@")
+            || host.contains("://") || login.contains(":") || login.contains("@")
+        {
+            return "SSH 不接收密码或登录链接。请分别填写主机名、用户名和私钥文件路径。"
+        }
+        return nil
+    }
+    func validateMetadata() throws {
+        if let issue = metadataIssue { throw Failure(issue) }
+    }
+    var managedID: String? {
+        guard file.hasPrefix("managed://") else { return nil }
+        return String(file.dropFirst("managed://".count))
+    }
+    // Raw kubeconfig is injected only into ephemeral IPC requests, never into Profile's Codable form.
+    func requestPayload(contents: String?) throws -> String {
+        try validateMetadata()
+        guard let text = contents else { return payload }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 2 << 20 else {
+            throw Failure("请提供非空的 kubeconfig，最大 2 MiB。")
+        }
+        let data = try JSONEncoder().encode(self)
+        guard var obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw Failure("连接数据无效。")
+        }
+        obj["configText"] = text
+        return String(decoding: try JSONSerialization.data(withJSONObject: obj), as: UTF8.self)
+    }
+    func runtimePayload() async throws -> String {
+        if let id = managedID { return try requestPayload(contents: await ConfigVault.shared.read(id)) }
+        return try requestPayload(contents: nil)
+    }
+    static func importFile(_ url: URL) async throws -> String {
+        try await Task.detached {
+            guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                throw Failure("请选择普通文件。")
+            }
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            let max = 2 << 20
+            guard let data = try handle.read(upToCount: max + 1), !data.isEmpty, data.count <= max,
+                let text = String(data: data, encoding: .utf8)
+            else {
+                throw Failure("需要 UTF-8 文本，最大 2 MiB。")
+            }
+            return text
+        }.value
+    }
+}
