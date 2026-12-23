@@ -24,10 +24,7 @@ func opaqueFailure(code int, verb string) *problem {
 }
 
 func (t secretTarget) get(ctx context.Context) (opaqueObject, *problem) {
-	body, bad := t.live.client.getAs(ctx, t.path+"/"+t.Name, "application/json", func(code int) *problem {
-		if code == http.StatusNotFound {
-			return blocked("missing", "指定的 Secret 不存在。")
-		}
+	body, bad := t.live.client.getMutationObject(ctx, t.path+"/"+t.Name, "", "secrets", t.Name, t.UID, func(code int) *problem {
 		return opaqueFailure(code, "get")
 	})
 	var o opaqueObject

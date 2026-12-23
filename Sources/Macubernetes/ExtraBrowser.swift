@@ -10,9 +10,14 @@ private struct ExtraPageKey: Hashable {
     let engine: ObjectIdentifier?
 }
 
-private struct RevealID: Hashable {
+struct RevealID: Hashable {
     let uid: String
+    let accessEpoch: UUID
     let request = UUID()
+
+    func matches(_ selection: String?, epoch: UUID) -> Bool {
+        selection == uid && epoch == accessEpoch
+    }
 }
 
 struct ExtraBrowser: View {
@@ -44,6 +49,7 @@ private struct ExtraPage: View {
     @Binding var editor: OpaqueEditor?
     let reloadID: UUID
     @LocalState private var listing = ExtraListing()
+    @LocalState private var listingEpoch: UUID?
     @LocalState private var namespace = ""
     @LocalState private var search = ""
     @LocalState private var selection: String?
@@ -62,13 +68,13 @@ private struct ExtraPage: View {
             && store.rpc.map(ObjectIdentifier.init) == identity.engine
     }
     private var selected: ExtraMetadata? {
-        guard let selection else { return nil }
+        guard listingEpoch == s.accessEpoch, let selection else { return nil }
         return listing.latest.first { $0.uid == selection }
     }
 
     var body: some View {
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let rows = listing.latest.filter { $0.matches(term) }
+        let rows = listingEpoch == s.accessEpoch ? listing.latest.filter { $0.matches(term) } : []
         let token = refresh
         VStack(spacing: 0) {
             toolbar(rows.count)
@@ -85,12 +91,15 @@ private struct ExtraPage: View {
                 if let item = selected {
                     if helm {
                         history(item)
-                    } else if let id = revealID, id.uid == item.uid, !item.helm, let rpc = store.rpc {
+                    } else if let id = revealID, id.matches(item.uid, epoch: s.accessEpoch), !item.helm,
+                        let rpc = store.rpc
+                    {
                         Divider()
                         SecretPanel(
                             item: item, client: rpc, profile: s.profile,
                             authorized: {
-                                current && selection == item.uid && revealID == id && NSApp.isActive
+                                current && id.matches(selection, epoch: s.accessEpoch) && revealID == id
+                                    && NSApp.isActive
                                     && NSApp.keyWindow != nil
                             },
                             close: { if revealID == id { hide() } },
@@ -112,10 +121,22 @@ private struct ExtraPage: View {
             }
         }
         .task(id: token) { await fetch(token) }
+        .onChange(of: s.accessEpoch) { _, _ in
+            // A single request can lose authentication while the Pod watch stays online.
+            // Invalidate locally without restarting the list task on another 401.
+            hide()
+            selection = nil
+            loading = false
+            listingEpoch = nil
+            let message = listing.stage == "auth" ? listing.error : "访问权限已变化，请刷新列表。"
+            listing = ExtraListing(error: message, stage: "auth")
+        }
         .onChange(of: reloadID) { _, _ in reload() }
         .onChange(of: selection) { _, next in
             hide()
-            if let editor, editor.action != .create, editor.uid != next { editor.invalidate() }
+            if let editor, editor.phase != .invalid, editor.action != .create, editor.uid != next {
+                editor.invalidate()
+            }
         }
         .onChange(of: search) { _, _ in
             hide()
@@ -202,6 +223,7 @@ private struct ExtraPage: View {
     private func reload() {
         hide()
         selection = nil
+        listingEpoch = nil
         listing = ExtraListing()
         refresh = UUID()
     }
@@ -210,6 +232,7 @@ private struct ExtraPage: View {
     private func fetch(_ token: UUID) async {
         guard current, let client = store.rpc else { return }
         let profile = s.profile
+        let epoch = s.accessEpoch
         let scope = namespace
         loading = true
         defer { if refresh == token { loading = false } }
@@ -220,9 +243,11 @@ private struct ExtraPage: View {
             result = ExtraListing(error: "未能读取元数据，请稍后刷新。", stage: "rpc")
         }
         guard !Task.isCancelled, current, token == refresh, namespace == scope, s.profile == profile,
+            epoch == s.accessEpoch,
             store.rpc === client
         else { return }
         if result.stage == "auth" { s.clearSensitiveSnapshots() }
+        listingEpoch = epoch
         listing = result
     }
 
@@ -237,7 +262,8 @@ private struct ExtraPage: View {
         if !s.profile.namespace.isEmpty {
             Text(s.profile.namespace).foregroundStyle(.secondary).truncationMode(.middle)
         } else {
-            let spaces = Set(listing.latest.map(\.namespace)).union(s.snapshot.namespaces)
+            let known = listingEpoch == s.accessEpoch ? listing.latest.map(\.namespace) : []
+            let spaces = Set(known).union(s.snapshot.namespaces)
                 .union(s.directory[.groups]?.items.map(\.name) ?? []).union([namespace]).filter {
                     !$0.isEmpty
                 }
@@ -287,7 +313,7 @@ private struct ExtraPage: View {
                         hide()
                     } else if current, let item = selected, !item.helm, NSApp.isActive, NSApp.keyWindow != nil {
                         listing.error = ""
-                        revealID = RevealID(uid: item.uid)
+                        revealID = RevealID(uid: item.uid, accessEpoch: s.accessEpoch)
                     }
                 } label: {
                     Label(
@@ -417,31 +443,35 @@ private struct SecretPanel: View {
         .padding(.horizontal, 14).padding(.vertical, 9).privacySensitive()
         .onDisappear { fields = nil }
         .task {
-            guard authorized() else {
-                close()
+            await ExplicitReveal.display(
+                item, client: client, profile: profile,
+                authorized: authorized, publish: { fields = $0 }, denied: denied)
+            close()
+        }
+    }
+}
+
+extension ExplicitReveal {
+    /// The timer starts only when data becomes visible. Cancellation also clears the
+    /// panel, even when SwiftUI has already started removing its view hierarchy.
+    @MainActor static func display(
+        _ item: ExtraMetadata, client: EngineRPC, profile: Profile,
+        authorized: () -> Bool, publish: ([Field]?) -> Void, denied: (String, String) -> Void
+    ) async {
+        guard !Task.isCancelled, authorized() else { return }
+        do {
+            let result = try await request(item, client: client, profile: profile)
+            guard !Task.isCancelled, authorized() else { return }
+            guard result.error.isEmpty, result.stage.isEmpty else {
+                denied(result.stage, result.error)
                 return
             }
-            do {
-                let result = try await ExplicitReveal.request(item, client: client, profile: profile)
-                guard !Task.isCancelled, authorized() else {
-                    close()
-                    return
-                }
-                guard result.error.isEmpty, result.stage.isEmpty else {
-                    denied(result.stage, result.error)
-                    return
-                }
-                fields = result.values ?? []
-                try await Task.sleep(for: .seconds(15))
-                fields = nil
-                close()
-            } catch {
-                guard !Task.isCancelled, authorized() else {
-                    close()
-                    return
-                }
-                denied("rpc", "未能读取 Secret，请稍后重新选择。")
-            }
+            publish(result.values ?? [])
+            defer { publish(nil) }
+            try await Task.sleep(for: .seconds(15))
+        } catch {
+            guard !Task.isCancelled, authorized() else { return }
+            denied("rpc", "未能读取 Secret，请稍后重新选择。")
         }
     }
 }

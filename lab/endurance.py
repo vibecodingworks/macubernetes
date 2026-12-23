@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import statistics
 import subprocess
 import tempfile
 import time
@@ -56,6 +57,53 @@ def snapshot(root):
             "fd": sum(s["fd"] for s in app), "processes": samples}
 
 
+class Report:
+    """Forward only QA milestones. Keep lab request traffic out of the report."""
+
+    def __init__(self):
+        self.phase = "setup"
+        self.results = set()
+        self.samples = {"idle": [], "mixed": []}
+
+    def read(self, stream, final=False):
+        while True:
+            offset = stream.tell()
+            raw = stream.readline()
+            if not raw:
+                return
+            if not final and not raw.endswith(b"\n"):
+                stream.seek(offset)
+                return
+            row = raw.decode(errors="replace").rstrip()
+            if row.startswith(("BEGIN ", "FAIL ", "PASS endurance", "PASS Macubernetes", "SAMPLE ")):
+                print(row, flush=True)
+            if row.startswith("BEGIN ") and row.split()[1:2] in (["idle"], ["mixed"]):
+                self.phase = row.split()[1]
+            if row.startswith(("PASS endurance idle ", "PASS endurance mixed ")):
+                self.results.add(row.split()[2])
+                self.phase = "cleanup"
+            if row.startswith("PASS Macubernetes "):
+                self.results.add("app")
+
+    def observe(self, elapsed, root):
+        sample = {"elapsed": elapsed, "phase": self.phase, **snapshot(root)}
+        print(json.dumps(sample), flush=True)
+        if self.phase in self.samples:
+            self.samples[self.phase].append(sample)
+
+    def summarize(self):
+        for phase, samples in self.samples.items():
+            if not samples:
+                continue
+            out = {"phase": phase, "samples": len(samples)}
+            for name in ("rssKiB", "cpu", "fd"):
+                values = [sample[name] for sample in samples]
+                out[name] = {"min": min(values), "median": statistics.median(values), "max": max(values),
+                             "first10Median": statistics.median(values[:10]),
+                             "last10Median": statistics.median(values[-10:])}
+            print("SUMMARY", json.dumps(out), flush=True)
+
+
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path)
@@ -75,13 +123,15 @@ def run():
                "KH_QA_IDLE_SECONDS": str(args.idle), "KH_QA_MIXED_SECONDS": str(args.mixed)}
         start = time.monotonic()
         testlog = Path(folder) / "qa.log"
-        with testlog.open("wb") as f:
+        report = Report()
+        with testlog.open("wb") as f, testlog.open("rb") as reader:
             process = subprocess.Popen([bundle / "MacOS/Macubernetes", "--self-check"], env=env,
                                        stdout=f, stderr=subprocess.STDOUT)
             try:
                 while process.poll() is None:
                     elapsed = int(time.monotonic() - start)
-                    print(json.dumps({"elapsed": elapsed, **snapshot(process.pid)}), flush=True)
+                    report.read(reader)
+                    report.observe(elapsed, process.pid)
                     if elapsed > args.idle + args.mixed + 360:
                         raise TimeoutError("isolated endurance check timed out")
                     try:
@@ -96,14 +146,12 @@ def run():
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait()
-        output = testlog.read_text(errors="replace")
-        for row in output.splitlines():
-            if row.startswith(("BEGIN ", "FAIL ", "PASS endurance", "PASS Macubernetes", "SAMPLE ")):
-                print(row)
+                report.read(reader, final=True)
+                report.summarize()
         for label, seconds in (("mixed", args.mixed), ("idle", args.idle)):
-            if seconds and "PASS endurance " + label not in output:
+            if seconds and label not in report.results:
                 raise SystemExit("Missing endurance result for " + label)
-        if process.returncode != 0 or "PASS Macubernetes" not in output:
+        if process.returncode != 0 or "app" not in report.results:
             raise SystemExit("Self-check did not finish successfully")
 
 

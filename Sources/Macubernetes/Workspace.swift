@@ -44,6 +44,12 @@ final class Workspace: ObservableObject {
     }
     let folders = InstanceFolders()
     var changes = [UUID: ChangeWindow]()
+    // There is only one Secret sheet. Never retain its input or a copy of the request.
+    weak var secretWriter: OpaqueEditor?
+    var needsQuitConfirmation: Bool {
+        changes.values.contains { ["sending", "checking", "ambiguous", "unverified"].contains($0.phase) }
+            || secretWriter.map { [.sending, .checking, .ambiguous].contains($0.phase) } == true
+    }
     var streams = [String: PodStream]()
     @Published var sessions: [Session] = [] {
         didSet {

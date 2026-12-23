@@ -44,6 +44,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         resumeObserver.start(workspace)
         if qaMode { Task { await self.runQA() } }
     }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard workspace.needsQuitConfirmation else { return .terminateNow }
+        if qaMode { return .terminateCancel }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "仍有变更结果待确认，确定退出吗？"
+        alert.informativeText = "退出无法撤销已发送的请求，也会丢失本次核对所需的回执。建议先留在应用中核对结果，避免重复提交。"
+        alert.addButton(withTitle: "留在应用中").keyEquivalent = "\r"
+        alert.addButton(withTitle: "仍要退出").hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
     func applicationWillTerminate(_ notification: Notification) {
         resumeObserver.stop()
         workspace.shutdown()

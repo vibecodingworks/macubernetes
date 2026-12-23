@@ -70,10 +70,14 @@ extension AppDelegate {
         w.selection = "direct"
         w.simulate(.unknown)
         try await Task.sleep(for: .milliseconds(160))
+        guard !w.needsQuitConfirmation else { throw Failure("draft blocked quit") }
         first.submit()
         first.submit()
+        guard applicationShouldTerminate(NSApp) == .terminateCancel else {
+            throw Failure("quit during workload submission")
+        }
         try await wait(first, "ambiguous")
-        guard !first.canSubmit else { throw Failure("unsafe replay") }
+        guard !first.canSubmit, w.needsQuitConfirmation else { throw Failure("unsafe replay or quit") }
         try await Task.sleep(for: .milliseconds(180))
         try snapshot("unknown", first.window?.contentView)
         guard let height = first.window?.contentView?.bounds.height, height <= 640 else {
@@ -82,6 +86,7 @@ extension AppDelegate {
         w.simulate(.normal)
         first.check()
         try await wait(first, "verified")
+        guard !w.needsQuitConfirmation else { throw Failure("workload verification blocked quit") }
         first.window?.close()
         let other = try await doc.read(w.sessions[1].profile, via: client)
         guard !other.error.isEmpty else { throw Failure("UID separation") }

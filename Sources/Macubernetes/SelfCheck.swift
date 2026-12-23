@@ -103,6 +103,7 @@ extension AppDelegate {
             w.sessions[0].route = .pods
             try await checkReading()
             try await checkChanges()
+            try await checkSecretReveal()
             try await checkOpaque()
             let tunnel = w.sessions[0].profile
             guard let client = w.rpc else { throw Failure("rpc") }
@@ -230,7 +231,21 @@ extension AppDelegate {
                 w.editing = tunnel
                 try await Task.sleep(for: .milliseconds(600))
                 guard window.attachedSheet != nil else { throw Failure("offline settings") }
+                let closedAt = ProcessInfo.processInfo.systemUptime
                 w.editing = nil
+                // Measure dispatch to the main actor independently of timer coalescing.
+                // Include the first sample during sheet dismissal in overall percentiles.
+                let probe = Task.detached(priority: .userInitiated) { () -> [(Double, Double)] in
+                    var samples = [(Double, Double)]()
+                    while !Task.isCancelled && ProcessInfo.processInfo.systemUptime - stalledAt < 60 {
+                        let start = ProcessInfo.processInfo.systemUptime
+                        let end = await MainActor.run { ProcessInfo.processInfo.systemUptime }
+                        samples.append((start - closedAt, (end - start) * 1000))
+                        try? await Task.sleep(for: .milliseconds(100), tolerance: .milliseconds(2))
+                    }
+                    return samples
+                }
+                defer { probe.cancel() }
                 var gaps: [Double] = []
                 while ProcessInfo.processInfo.systemUptime - stalledAt < 60 {
                     let now = ProcessInfo.processInfo.systemUptime
@@ -241,6 +256,17 @@ extension AppDelegate {
                     }
                 }
                 guard w.sessions[1].updated != previous else { throw Failure("healthy watch silent") }
+                let samples = await probe.value
+                let delays = samples.map { $0.1 }.sorted()
+                guard delays.count >= 30, let peak = samples.max(by: { $0.1 < $1.1 }) else {
+                    throw Failure("insufficient main actor samples")
+                }
+                print(
+                    "SAMPLE main actor latency ms count", delays.count,
+                    "p95", delays[(delays.count * 95 - 1) / 100],
+                    "p99", delays[(delays.count * 99 - 1) / 100],
+                    "max", peak.1, "at seconds after closing settings", peak.0,
+                    "max after first second", samples.filter { $0.0 >= 1 }.map { $0.1 }.max() ?? 0)
                 print(
                     "PASS settings and 60s API stall, max 100ms task wake delay ms",
                     Int(max(0, (gaps.max() ?? 0) - 0.1) * 1000))

@@ -109,12 +109,21 @@ extension AppDelegate {
         try await Task.sleep(for: .milliseconds(180))
         edit.confirmation = edit.target
         edit.submit()
+        guard applicationShouldTerminate(NSApp) == .terminateCancel else {
+            throw Failure("quit during Secret submission")
+        }
         try await wait(edit, .ambiguous)
-        guard !edit.canSubmit, edit.entries.isEmpty else { throw Failure("Secret replay") }
+        guard !edit.canSubmit, edit.entries.isEmpty, w.needsQuitConfirmation else {
+            throw Failure("Secret replay or quit")
+        }
         w.simulate(.normal)
         try await Task.sleep(for: .milliseconds(180))
         edit.check()
         try await wait(edit, .verified)
+        guard applicationShouldTerminate(NSApp) == .terminateNow else {
+            throw Failure("Secret verification blocked quit")
+        }
+        print("PASS quit guard for pending workload and Secret changes, cleared after verification")
         let remove = try open(.delete, item)
         try await wait(remove, .draft)
         guard remove.entries.map(\.key) == ["first", "third"] else {

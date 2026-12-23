@@ -101,7 +101,23 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 	send := func(v any) { json.NewEncoder(w).Encode(v) }
 	status := func(code int, reason string) {
 		w.WriteHeader(code)
-		send(obj{"apiVersion": "v1", "kind": "Status", "status": "Failure", "code": code, "reason": reason, "message": "Simulated " + reason})
+		reply := obj{"apiVersion": "v1", "kind": "Status", "status": "Failure", "code": code, "reason": reason, "message": "Simulated " + reason}
+		// Match Kubernetes object-level StatusDetails for delete verification.
+		// Other route failures must not be treated as evidence of deletion.
+		if code == http.StatusNotFound && r.Method == http.MethodGet {
+			p := strings.Split(strings.Trim(path, "/"), "/")
+			switch {
+			case len(p) == 6 && p[0] == "api" && p[1] == "v1" && p[2] == "namespaces" && p[4] == "secrets":
+				reply["reason"] = "NotFound"
+				reply["details"] = obj{"name": p[5], "kind": "secrets"}
+			case len(p) == 7 && p[0] == "apis" && p[1] == "apps" && p[2] == "v1" && p[3] == "namespaces":
+				if _, _, ok := labTarget(path); ok {
+					reply["reason"] = "NotFound"
+					reply["details"] = obj{"name": p[6], "kind": p[5], "group": "apps"}
+				}
+			}
+		}
+		send(reply)
 	}
 	if id == "tunnel" && (r.TLS.ServerName != apiName || r.Host != apiName+":6443") {
 		status(421, "WrongServerName")

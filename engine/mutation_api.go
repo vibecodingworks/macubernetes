@@ -31,12 +31,7 @@ func readWorkload(body io.ReadCloser) (workload, *problem) {
 }
 
 func (w workloadTarget) get(ctx context.Context) (workload, *problem) {
-	body, bad := w.live.client.getAs(ctx, w.path, "application/json", func(code int) *problem {
-		if code == http.StatusNotFound {
-			return blocked("missing", "该对象已不存在。")
-		}
-		return readStatus(w.Resource)(code)
-	})
+	body, bad := w.live.client.getMutationObject(ctx, w.path, "apps", w.Resource, w.Name, w.UID, readStatus(w.Resource))
 	if bad != nil {
 		return nil, bad
 	}

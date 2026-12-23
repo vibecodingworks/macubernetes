@@ -227,7 +227,10 @@ struct OpaqueReply: Decodable {
         phase = sending ? .sending : checking ? .checking : loading ? .loading : .validating
         info = ""
         let typed = confirmation
-        if sending { clearInputs() }
+        if sending {
+            owner?.secretWriter = self
+            clearInputs()
+        }
         task = Task { [weak self] in
             guard let self else { return }
             var invoked = false

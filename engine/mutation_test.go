@@ -47,7 +47,9 @@ func (l *mutationLab) serve(w http.ResponseWriter, r *http.Request) {
 		l.reads++
 	}
 	if l.obj == nil {
-		http.NotFound(w, r)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		io.WriteString(w, `{"apiVersion":"v1","kind":"Status","status":"Failure","code":404,"reason":"NotFound","details":{"name":"web","kind":"deployments","group":"apps"}}`)
 		return
 	}
 	if r.Method == "GET" {

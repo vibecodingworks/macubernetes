@@ -141,10 +141,10 @@ func (q secretRequest) validate(command string) *problem {
 // Keyed fingerprints bind both the user's edit and the complete expected
 // result. A weak reference pins the generation without retaining credentials.
 type secretReceipt struct {
-	origin                  weak.Pointer[activeClient]
-	target, edits, expected [32]byte
-	expires                 time.Time
-	spent                   bool
+	origin                                weak.Pointer[activeClient]
+	target, edits, expected, namespaceUID [32]byte
+	expires                               time.Time
+	spent                                 bool
 }
 
 func (s *server) secretDigest(v any) [32]byte {
@@ -171,13 +171,13 @@ func (s *server) expireSecret(token string, deadline time.Time) {
 	})
 }
 
-func (s *server) saveSecret(live *activeClient, q secretRequest, expected [32]byte, out secretResult) secretResult {
+func (s *server) saveSecret(live *activeClient, q secretRequest, expected, namespaceUID [32]byte, out secretResult) secretResult {
 	var nonce [32]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return secretFailure(blocked("session", "无法建立预览。"))
 	}
 	token := hex.EncodeToString(nonce[:])
-	plan := secretReceipt{origin: weak.Make(live), target: s.secretBinding(q), edits: s.secretDigest(q.Edits), expected: expected, expires: time.Now().Add(previewTTL)}
+	plan := secretReceipt{origin: weak.Make(live), target: s.secretBinding(q), edits: s.secretDigest(q.Edits), expected: expected, namespaceUID: namespaceUID, expires: time.Now().Add(previewTTL)}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.active[live.profile.ID].live != live || live.lifetime.Err() != nil {
@@ -273,6 +273,18 @@ func (s *server) opaque(parent context.Context, command, payload string) secretR
 			return out
 		}
 		if check {
+			if q.Action == "create" {
+				id, problem := s.activeNamespace(ctx, target)
+				if problem == nil && id != plan.namespaceUID {
+					problem = namespaceChanged()
+				}
+				if problem != nil {
+					out := secretFailure(problem)
+					out.State = "unverified"
+					out.Hint = "创建结果仍未确认，请人工核对原命名空间。不要重复提交。"
+					return out
+				}
+			}
 			result := s.verifySecret(ctx, target, plan)
 			if s.currentClient(q.Profile) != live {
 				return secretFailure(streamOffline())
@@ -309,6 +321,16 @@ func (s *server) opaque(parent context.Context, command, payload string) secretR
 	}
 	defer update.wipe()
 	expected := s.secretDigest(update.desired)
+	var namespaceUID [32]byte
+	if q.Action == "create" {
+		namespaceUID, bad = s.activeNamespace(ctx, target)
+		if bad != nil {
+			return secretFailure(bad)
+		}
+		if commit && plan.namespaceUID != namespaceUID {
+			return secretFailure(namespaceChanged())
+		}
+	}
 	if commit && (!time.Now().Before(plan.expires) || !hmac.Equal(expected[:], plan.expected[:])) {
 		return secretFailure(secretStale())
 	}
@@ -317,6 +339,22 @@ func (s *server) opaque(parent context.Context, command, payload string) secretR
 	}
 	response, bad := target.send(ctx, update.patch, !commit)
 	defer response.wipe()
+	if bad == nil && q.Action == "create" {
+		current, problem := s.activeNamespace(ctx, target)
+		if problem == nil && current != namespaceUID {
+			problem = namespaceChanged()
+		}
+		if problem != nil {
+			if !commit {
+				return secretFailure(problem)
+			}
+			out := secretResponse("ambiguous")
+			out.Stage = "ambiguous"
+			out.Error = "服务端已接受创建请求，但无法再次确认命名空间身份。请手动核对原命名空间，不要重复提交。"
+			out.Hint = problem.message
+			return out
+		}
+	}
 	if bad == nil && q.Action != "delete" {
 		observed := s.secretDigest(response.state())
 		if !hmac.Equal(expected[:], observed[:]) {
@@ -330,7 +368,7 @@ func (s *server) opaque(parent context.Context, command, payload string) secretR
 		if bad != nil {
 			return secretFailure(bad)
 		}
-		return s.saveSecret(live, q, expected, update.result)
+		return s.saveSecret(live, q, expected, namespaceUID, update.result)
 	}
 	if bad != nil {
 		if bad.stage != "ambiguous" && bad.stage != "protected" {

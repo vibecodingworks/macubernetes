@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -149,17 +151,111 @@ Host *
  GlobalKnownHostsFile none
  StrictHostKeyChecking yes
 `, port, apiName, agentPath, pubFile, hostFile)))
-	c := startEngine(t, bin, l)
+	// Prove both hops can sign only through the private, in-memory
+	// agent. The sole private identity file belongs to this disposable lab.
+	clear(raw)
+	if err := os.Remove(l.files.Identity); err != nil {
+		t.Fatal("fixture identity removal failed")
+	}
+	verifyConfig := checkJumpConfig(t, l.files.Kubeconfig)
+	t.Cleanup(verifyConfig)
 	p := l.tunnelProfile("jump")
 	p["sshConfig"], p["sshKnownHosts"], p["host"] = config, hostFile, "kh-through-jump"
+	direct := obj{"id": "jump-direct", "file": l.files.Kubeconfig, "context": "direct-lab"}
+	prior := keyring.signatures.Load()
+	c := startEngine(t, bin, l)
+	live, closeStreams := context.WithTimeout(ctx, 42*time.Second)
+	defer closeStreams()
+	straight := c.subscribe(t, ctx, direct)
+	firstDirect := straight.wait(t, "online", 9*time.Second)
+	directRestarts := verifySnapshot(t, firstDirect, "10.54.")
+	directDemo := c.openDemo(t, live, direct, firstDirect.Pods)
+	checkLogs(t, c, direct, "direct", firstDirect.Pods)
+	l.waitSessions(t, 0)
+	jump.waitSessions(t, 0)
+	if keyring.signatures.Load() != prior {
+		t.Fatal("direct profile triggered agent signatures")
+	}
+	verifyConfig()
 	feed := c.subscribe(t, ctx, p)
-	verifySnapshot(t, feed.wait(t, "online", 10*time.Second), "10.32.")
-	if n := keyring.signatures.Load(); n < 2 {
-		t.Fatalf("expected both hops to authenticate with the test agent, got %d signatures", n)
+	firstEvent := feed.wait(t, "online", 10*time.Second)
+	restarts := verifySnapshot(t, firstEvent, "10.32.")
+	if n := keyring.signatures.Load() - prior; n < 2 {
+		t.Fatal("both hops must authenticate with the private agent")
+	} else {
+		t.Logf("agent signed %d times through kh-through-jump and kh-jump with no identity file", n)
 	}
 	l.waitSessions(t, 1)
 	jump.waitSessions(t, 1)
+	tty := c.openDemo(t, live, p, firstEvent.Pods)
+	checkLogs(t, c, p, "tunnel", firstEvent.Pods)
+	checkWatch := func(stream events, network string, previous int) int {
+		t.Helper()
+		current := verifySnapshot(t, stream.wait(t, "online", 9*time.Second), network)
+		if current == previous {
+			t.Fatal("watch did not modify test Pod")
+		}
+		return current
+	}
+	checkWatch(feed, "10.32.", restarts)
+	directRestarts = checkWatch(straight, "10.54.", directRestarts)
+	tty.exercise(t)
+	directDemo.exercise(t)
+	t.Log("direct+ProxyJump LIST=20 WATCH=MODIFIED logs=current+previous/two-containers Exec=SPDY-v4/pwd PortForward=SPDY/HTTP-200")
+	verifyConfig()
+	prior = keyring.signatures.Load()
+	l.setMode(t, "ssh-down")
+	feed.wait(t, "retrying", 12*time.Second)
+	tty.disconnected(t)
+	directDemo.exercise(t)
+	checkLogs(t, c, direct, "direct", firstDirect.Pods)
+	verifyConfig()
+	l.setMode(t, "normal")
+	recovered := feed.wait(t, "online", 15*time.Second)
+	current := verifySnapshot(t, recovered, "10.32.")
+	if n := keyring.signatures.Load() - prior; n < 2 {
+		t.Fatal("reconnect bypassed private agent")
+	}
+	l.waitSessions(t, 1)
+	jump.waitSessions(t, 1)
+	again := c.openDemo(t, live, p, recovered.Pods)
+	checkLogs(t, c, p, "tunnel", recovered.Pods)
+	checkWatch(feed, "10.32.", current)
+	checkWatch(straight, "10.54.", directRestarts)
+	again.exercise(t)
+	directDemo.exercise(t)
+	t.Log("SSH loss closed the old TTY and listener; direct remained responsive; fresh ProxyJump LIST+WATCH+logs+Exec+forward passed")
+	verifyConfig()
+	closeStreams()
 	cancel()
 	l.waitSessions(t, 0)
 	jump.waitSessions(t, 0)
+	t.Log("both SSH hop session counts returned to zero")
+}
+
+// Reading the fixture's JSON confirms current-context as well as all original
+// bytes, inode identity, last-modified timestamp and permissions after teardown.
+func checkJumpConfig(t *testing.T, name string) func() {
+	t.Helper()
+	src, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal("missing isolated kubeconfig")
+	}
+	info, err := os.Stat(name)
+	if err != nil {
+		t.Fatal("cannot stat isolated kubeconfig")
+	}
+	return func() {
+		t.Helper()
+		now, err := os.ReadFile(name)
+		latest, statErr := os.Stat(name)
+		var config struct {
+			Current string `json:"current-context"`
+		}
+		if err != nil || statErr != nil || !os.SameFile(info, latest) || !latest.ModTime().Equal(info.ModTime()) ||
+			info.Mode() != latest.Mode() || !bytes.Equal(src, now) || json.Unmarshal(now, &config) != nil || config.Current != "tunnel-lab" {
+			t.Fatal("isolated kubeconfig changed")
+		}
+		t.Log("kubeconfig bytes, inode, mtime, mode and current-context=tunnel-lab unchanged")
+	}
 }
