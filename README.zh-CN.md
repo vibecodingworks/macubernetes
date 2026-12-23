@@ -2,9 +2,9 @@
 
 [English](README.md) · **简体中文**
 
-Macubernetes 是原生 macOS Kubernetes 客户端。每个集群可以单独配置直连或 SSH 隧道。API 无响应时，你仍可筛选上一次同步的 Pod、查看已打开的 YAML 和日志，或切到其他集群继续工作。连接恢复后，应用会重新拉取数据。
+**Macubernetes 是一款适用于 macOS 15 及以上的原生 Kubernetes（K8s）图形客户端。** 你可以同时连接多个集群，为每个集群选择直连或独立的 SSH 隧道，同屏查看 Pod YAML 和容器日志，无需切换本机 kubectl 的当前 Context。某个集群的 API 无响应时，仍能筛选内存中上次同步的 Pod，查看已打开的 YAML 和已缓冲的日志，或切到其他在线集群继续工作。
 
-**0.4.0 RC5 预发布版** · macOS 15 及以上 · [官网与截图](https://vibecodingworks.github.io/macubernetes/) · [发行说明](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0-rc.5) · [试用指南](docs/M3.md) · [验收记录与 SHA-256](docs/ACCEPTANCE-M3.md)
+**0.4.0 RC5 预发布版** · [官网与截图](https://vibecodingworks.github.io/macubernetes/) · [发行说明](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0-rc.5) · [试用指南](docs/M3.md) · [验收记录与 SHA-256](docs/ACCEPTANCE-M3.md)
 
 [下载 Apple Silicon 版（arm64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-arm64.dmg)　·　[下载 Intel 版（x86_64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-x86_64.dmg)
 
@@ -13,20 +13,33 @@ Macubernetes 是原生 macOS Kubernetes 客户端。每个集群可以单独配�
   <img alt="Macubernetes 本机实验环境，左侧切换实例和资源，中间筛选 Pod，右侧查看容器和镜像" src="docs/screenshots/online.png">
 </picture>
 
+## Macubernetes 能做什么？
+
+| 场景 | 操作 |
+| --- | --- |
+| [通过 SSH 跳板机接入内网集群](https://vibecodingworks.github.io/macubernetes/#jump-host) | 导入可信的 kubeconfig，选择 SSH Tunnel，保留 TLS 校验并测试连接。 |
+| [排查 Pod 反复重启](https://vibecodingworks.github.io/macubernetes/#pod-logs) | 打开 Pod YAML，按 ⌘J，选中对应容器，查看 Kubernetes 仍保留的「上一实例」日志。 |
+| [在多个集群间工作](https://vibecodingworks.github.io/macubernetes/#kubectl) | 跨集群对比已打开的同类资源 YAML 快照。按 ⌘T 打开的本机终端始终指向原集群，不随侧栏切换。 |
+| [预览 YAML 变更](https://vibecodingworks.github.io/macubernetes/#dry-run) | 在编辑器中按 ⌘S 请求服务端预演，核对目标和差异后再确认提交。 |
+
 ## 安装与试用
 
 在  菜单的「关于本机」中查看芯片。下载对应架构的 DMG，打开后把 Macubernetes 拖进「应用程序」，再推出磁盘映像。两个安装包均采用临时签名，未做 Developer ID 签名和 Apple 公证。macOS 可能会拦截下载的应用，也可以[从源码构建](#从源码构建)。Intel 包已通过 Rosetta 自检，尚未在 Intel 真机上验证。
 
 本版支持修改集群资源。初次体验时，建议先在内置实验环境中练习预览和保存。
 
-**没有集群也能试用。** 首次启动时会出现两个独立的本机实验实例。Lab Alpha 通过系统 OpenSSH 连接本机测试跳板，Lab Beta 直连模拟服务。两者都使用临时证书和模拟资源。
+**没有集群也能做[断线演练](https://vibecodingworks.github.io/macubernetes/#lab)。** 首次启动时会出现两个独立的本机实验实例。Lab Alpha 通过系统 OpenSSH 连接本机测试跳板，Lab Beta 直连模拟服务。两者都使用临时证书和模拟资源。
 
 1. 选中 **Lab Alpha**，点击右上角的烧杯，选择 **API 无响应** 或 **SSH 断开**。
 2. 出现[离线提示](docs/screenshots/offline.png)后，试着按名称筛选 Pod，再切到 **Lab Beta**，观察 `api-gateway` 的重启次数是否继续更新。
 3. 切回 **Lab Alpha**，选择 **网络正常**，观察自动重连。按 ⌘J 打开[诊断和资源变化面板](docs/screenshots/console.png)。终端和端口转发需要手动重开，写操作不会自动重试。
 4. 试用结束后，在左下角的更多菜单关闭[实验环境](lab/README.md)。应用会记住这个选择。
 
+**实际测过什么？** 在 [RC5 断线测试](https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md#断线与恢复)中，两个模拟集群各有 10,000 个 Pod。经 SSH 连接的一侧 API 停止响应 60 秒期间，另一侧的订阅、终端和端口转发仍然可用。真实集群的验收仅覆盖只读操作。
+
 ## 接入集群
+
+图形界面直接访问 Kubernetes API，无需安装 kubectl。配置引用的外部认证插件仍需另行安装。
 
 按 ⌘N 打开[添加集群](docs/screenshots/add.png)。直接粘贴 kubeconfig，或点「从本机导入」选择文件。应用只读扫描 `~/.kube` 顶层和 `~/.kube/clusters/`，优先检查 `config`，跳过隐藏项、符号链接和其他子目录。也可以手动选择其他文件。应用不会合并 `KUBECONFIG` 环境变量中列出的文件。
 
