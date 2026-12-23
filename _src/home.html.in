@@ -46,7 +46,7 @@
         <a href="#features" data-en="Features">核心功能</a>
         <a href="#lab" data-en="Lab">断线演练</a>
         <a href="#faq" data-en="FAQ">常见问题</a>
-        <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/README.zh-CN.md#安装与试用" hreflang="zh-CN" data-href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/README.md#install-and-try-the-app" target="_blank" rel="noopener noreferrer" data-en="Guide">使用文档</a>
+        <a href="https://github.com/vibecodingworks/macubernetes/blob/60126af32965cf0011e0d8842cf0b203f664923e/README.zh-CN.md#安装与试用" hreflang="zh-CN" data-href="https://github.com/vibecodingworks/macubernetes/blob/60126af32965cf0011e0d8842cf0b203f664923e/README.md#install-and-try-the-app" target="_blank" rel="noopener noreferrer" data-en="Guide">使用文档</a>
       </nav>
       <div class="nav-tools">
         <a id="language" href="en/" lang="en" hreflang="en" aria-label="Switch to English" title="English"><svg class="icon" aria-hidden="true"><use href="#globe"/></svg><span>EN</span></a>
@@ -312,7 +312,7 @@
         <a class="button secondary" data-download-arch="x86_64" href="https://github.com/vibecodingworks/macubernetes/releases/latest"><svg class="icon" aria-hidden="true"><use href="#apple"/></svg>Intel · DMG</a>
       </div>
       <p class="note"><span id="download-prerelease" hidden="hidden" data-en="Pre-release · ">预发行版 · </span><span data-en="0.4.2 (build 16) · Requires macOS 15 or later.">0.4.2（构建 16） · 需要 macOS 15 或更高版本。</span></p>
-      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/latest" data-en="Release notes">发行说明</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/SHA256SUMS" data-en="0.4.2 SHA-256 checksums">0.4.2 SHA-256 校验值</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/docs/ACCEPTANCE-M3.md" hreflang="zh-CN" data-en="0.4.2 test results (Chinese)">0.4.2 验收记录</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/README.zh-CN.md#从源码构建" hreflang="zh-CN" data-href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/README.md#build-from-source" data-en="Build from source">从源码构建</a></p>
+      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/latest" data-en="Release notes">发行说明</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/SHA256SUMS" data-en="0.4.2 SHA-256 checksums">0.4.2 SHA-256 校验值</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/60126af32965cf0011e0d8842cf0b203f664923e/docs/ACCEPTANCE-M3.md" hreflang="zh-CN" data-en="0.4.2 test results (Chinese)">0.4.2 验收记录</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/60126af32965cf0011e0d8842cf0b203f664923e/README.zh-CN.md#从源码构建" hreflang="zh-CN" data-href="https://github.com/vibecodingworks/macubernetes/blob/60126af32965cf0011e0d8842cf0b203f664923e/README.md#build-from-source" data-en="Build from source">从源码构建</a></p>
       <div class="release-summary" id="whats-new">
         <h3 data-en="What’s new in 0.4.2">0.4.2 更新内容</h3>
         <ul>

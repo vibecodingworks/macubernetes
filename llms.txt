@@ -10,8 +10,8 @@ The GUI can modify resources subject to Kubernetes permissions. Read subscriptio
 - [中文官网](https://vibecodingworks.github.io/macubernetes/): 原生 macOS 界面、深浅色截图、多集群快捷切换和断线演练。
 - [GitHub releases](https://github.com/vibecodingworks/macubernetes/releases): Check the release notes, signing status and architecture before installing.
 - [What’s new in 0.4.2](https://vibecodingworks.github.io/macubernetes/en/#whats-new): Edit and fold YAML in its original tab, edit supported ConfigMap and Secret keys in place, and reconnect current logs to the original Pod UID.
-- [English guide](https://raw.githubusercontent.com/vibecodingworks/macubernetes/v0.4.2/README.md): Requirements, importing kubeconfigs, editing limits and source builds.
-- [中文指南](https://raw.githubusercontent.com/vibecodingworks/macubernetes/v0.4.2/README.zh-CN.md): 安装试用、配置保存、资源编辑范围与源码构建。
+- [English guide](https://raw.githubusercontent.com/vibecodingworks/macubernetes/60126af32965cf0011e0d8842cf0b203f664923e/README.md): Requirements, importing kubeconfigs, editing limits and source builds.
+- [中文指南](https://raw.githubusercontent.com/vibecodingworks/macubernetes/60126af32965cf0011e0d8842cf0b203f664923e/README.zh-CN.md): 安装试用、配置保存、资源编辑范围与源码构建。
 
 ## Native Mac experience
 
