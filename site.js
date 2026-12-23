@@ -52,7 +52,7 @@
     document.documentElement.lang = english ? 'en' : 'zh-CN';
     document.title = english ? 'Macubernetes · Native Kubernetes client for macOS' : title;
     description.content = english
-      ? 'Inspect Kubernetes clusters from your Mac with per-cluster SSH tunnels, offline snapshots, automatic retries and independent encrypted kubeconfig copies.'
+      ? 'Explore Kubernetes on macOS with per-cluster SSH tunnels, Pod YAML alongside live logs, change previews and offline snapshots.'
       : intro;
     for (const {node, prop, zh, en} of strings) node[prop] = english ? en : zh;
     one('#language span').textContent = english ? '中文' : 'EN';
@@ -101,7 +101,10 @@
     });
   }
   setupSwitch('.segmented', 'shot', ['view', 'caption']);
-  setupSwitch('.switcher', 'network', ['network-view']);
+  setupSwitch('.connection .switcher', 'network', ['network-view']);
+  setupSwitch('.import-controls', 'import', ['import-view']);
+  setupSwitch('.edit-controls', 'edit', ['edit-view']);
+  setupSwitch('.pref-controls', 'pref', ['pref-view']);
 
   // On a phone, open wide screenshots at the tapped column. Size independently of image decode timing.
   function zoomTo(active, x = .5, y = .5) {

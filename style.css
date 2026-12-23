@@ -277,3 +277,33 @@ html:has(dialog[open]) { overflow: hidden; }
   :root { scroll-behavior: auto; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* RC5 workspace, editor and terminal windows */
+.config .setting-shot { aspect-ratio: 1.63; }
+.tunnel .setting-shot { aspect-ratio: 1.63; }
+.edit { background: linear-gradient(135deg, #f1f8fa, #def3ed); }
+.edit .icon { color: #04796b; }
+.shell { background: linear-gradient(135deg, #f4f5fc, #e4eaff); }
+.detail-shot, .preferences-window button { overflow: hidden; border-radius: 13px; box-shadow: 0 12px 36px #2035541c,0 0 0 1px #21396f1a; }
+.detail-shot { width: calc(100% - var(--padding) * 1.6); margin: auto auto var(--padding); }
+.preferences { grid-column: 1/-1; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: center; }
+.preferences-window { width: calc(100% - var(--padding)); aspect-ratio: 536/376; display: grid; place-items: center; margin: var(--padding) 0; }
+.preferences-window button, .preferences-window img, .detail-shot img { width: 100%; }
+.switcher { flex-wrap: wrap; }
+.download .release-links { font-size: .9rem; color: var(--blue); }
+.release-links a:hover { text-decoration: underline; }
+@media (max-width: 900px) {
+  .segmented button { padding-inline: .55rem; }
+  .pref-controls button { padding-inline: .52rem; }
+}
+@media (max-width: 800px) {
+  .segmented { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); max-width: 32rem; margin-inline: auto; border-radius: 18px; }
+  .preferences { grid-template-columns: 1fr; }
+  .preferences-window { width: min(536px, calc(100% - var(--padding) * 2)); margin: 0 auto var(--padding); }
+}
+@media (max-width: 480px) {
+  .compatibility span:first-child { flex-basis: 100%; justify-content: center; }
+  .compatibility span:nth-child(2)::before { display: none; }
+  .switcher button { padding-inline: .58rem; }
+  .pref-controls button { font-size: .84rem; }
+}
