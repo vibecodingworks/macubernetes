@@ -16,7 +16,11 @@
 
 试改工作负载时，可选择 `default/api-gateway` Deployment，先尝试预览，再按提示输入完整的 `default/api-gateway` 确认。Deployment 与 StatefulSet 支持改副本数。两者和 DaemonSet 均支持变更 YAML、滚动重启及删除。可用 `system/ingress` Deployment 和 `platform/registry` StatefulSet 分别检查删除保护、OnDelete 策略下的重启限制。
 
-**写入范围**　实验 API 的变更仅存在于当前实验进程中，支持预置工作负载和普通 Opaque Secret。预览执行 `dryRun=All`，提交按 UID 和 resourceVersion 进行条件更新，两个集群互不影响。没有调度、镜像拉取、容器执行、级联删除或控制器调谐，已就绪副本数和示例 Pod 不会随之变化。模拟的 Apply 对字段做合并，不推算字段所有权。在同一进程中切回 `normal` 不会还原修改，重新启动实验服务会重置所有内容。
+也可在 Lab Alpha 或 Lab Beta 选择 `default` 下的 `api-gateway` Pod，在可编辑的 YAML 中把 `team: platform` 改为 `team: console`，或修改第一个容器的 `image`。预览、确认并保存后重新打开检查，随后可以再改回原值。Pod 只开放标签和镜像，容器顺序、端口与未显示的环境变量保持原样。模拟重启次数仍约每 5 秒变化，只有实际保存才会改变可编辑对象的版本。真实 Kubernetes 中的对象版本仍可能随控制器更新而改变。
+
+Service、Ingress、ReplicaSet、Job、CronJob 和 PersistentVolumeClaim 支持编辑标签与可见的 spec 字段，ConfigMap 仅开放标签。可尝试将 Service 的 `targetPort` 改为 9090，改为 65536 则应在预览时被拒绝。上述资源和 Pod 使用 JSON Merge Patch，在服务端校验 UID 与 resourceVersion。
+
+**写入范围**　实验 API 的变更仅存在于当前实验进程中，支持预置资源和普通 Opaque Secret。预览执行 `dryRun=All`，提交按 UID 和 resourceVersion 进行条件更新，两个集群互不影响。实验服务只模拟部分字段校验，不包含调度、镜像拉取、容器执行、级联删除或控制器调谐。修改副本数不会改变已就绪副本数或示例 Pod 数量。模拟的 Apply 对字段做合并，不推算字段所有权。在同一进程中切回 `normal` 不会还原修改，重新启动实验服务会重置所有内容。
 
 选择运行中的 Pod 试用终端。连接后会显示 `Macubernetes Lab`。可输入 `help`、`hello`、`pwd`、`whoami`、`exit`，支持退格、Ctrl+C 和 Ctrl+D。所有回答均固定，既不调用本机 Shell，也不运行用户输入。端口转发选择远端 `8080`、本机自动分配。用浏览器访问界面显示的本机地址可看到 `Macubernetes Lab`，发送四字节 `ping` 可收到 `pong`。实验服务只在流内响应，不会连接其他端口。
 
@@ -70,6 +74,7 @@ KH_KUBECTL=/usr/local/bin/kubectl ./lab/check.sh
 | `secret-protected` / `secret-finalizer` / `secret-nonopaque` / `secret-helm` | 模拟受保护标记、finalizer、其他类型及 Helm 归属 |
 | `secret-mutated` | 让创建或编辑预览返回未经确认的标签，检查预览被拒绝且没有对象落地 |
 | `write-forbidden` | 预览和提交均返回 403 |
+| `write-invalid` | 预览和提交均模拟服务端校验失败，返回 422 |
 | `write-conflict` / `write-missing` | 提交返回 409 或 404，模拟冲突和目标丢失 |
 | `write-stale` | 在预览后注入，让提交前 GET 看到不同的 resourceVersion |
 | `write-unknown` | 先让正式变更生效，再丢弃响应。可用只读核对确认结果 |
@@ -90,6 +95,7 @@ KH_KUBECTL=/usr/local/bin/kubectl ./lab/check.sh
 | Secret 与 Helm | 通过 | 通过 | 列表仅取元数据，确认后显示选定的普通 Secret，拒绝显示 Helm 内容 |
 | Opaque Secret 管理 | 通过 | 通过 | 新建、只列键名、增删改键和删除对象，检查预览无副作用 |
 | 工作负载变更 | 通过 | 通过 | 三类工作负载的服务端预览、确认提交、读回和删除 |
+| YAML 编辑 | 通过 | 通过 | Pod 等八类资源的条件更新、回显和隐藏字段保留 |
 | `podLogs` | 通过 | 通过 | 容器选择、上次运行、指定尾行数、部分敏感文本遮盖与无可用历史记录 |
 | `followLogs` · gRPC / Unix Socket | 通过 | 通过 | 实时滚动快照、颜色与遮盖、取消订阅、连接隔离和手动重开 |
 | Logs follow · client-go | 通过 | 通过 | 未指定尾行数的兼容测试从 10 行历史开始，再接收首行实时日志 |
@@ -118,6 +124,8 @@ KH_KUBECTL=/usr/local/bin/kubectl ./lab/check.sh
 `../engine/mutation_identity_test.go` 验证明示的目标身份。创建 Secret 时拒绝无权读取、正在终止或已被替换的命名空间。核对删除结果时，网关返回的 HTML 404 及错误对象的 NotFound 都不能确认目标消失。HTTP/2 丢失响应并更换连接后，仍只允许原来的一次写入。
 
 `workload_test.go` 对三种工作负载分别验证预览前后版本、提交后读回、删除与再次列举。模拟服务端记录写请求数量，检查两个预览竞争、预览重复使用及写请求失败。另行在 Lab Alpha 对四种写操作分别模拟提交后丢失响应，每次仅有一次正式写请求，随后调用 `checkMutation` 只读核对结果。
+
+`yaml_edit_test.go` 通过直连和 SSH 两条链路验证八类资源的 YAML 预览、提交、重新读取与只读核对。测试会检查 Pod 双容器、未显示的环境变量、ConfigMap 的数据和注解均保持原样，并验证 Watch 收到镜像变化及恢复。Lab Alpha 还覆盖无权限、服务端拒绝、版本冲突、旧身份、预览竞争以及提交后的响应丢失。设置 `KH_LONG=1` 时，先打开 Pod 编辑内容并等到三次周期性 Watch 更新，再以原版本预览并提交。
 
 `platform_test.go` 验证 ConfigMap 内容遮盖、存储、RBAC、CRD 定义和多容器指标，另有 403 及不可用分支。`stream_rpc_test.go` 在跨进程测试中同时打开两个终端及两条端口转发。Lab Alpha 不再应答 API 时，Lab Beta 的终端和 HTTP 请求仍能响应。确认 API 超时后，Lab Alpha 的终端报错，本地端口停止监听。
 
@@ -153,3 +161,19 @@ KH_KUBECTL=/usr/local/bin/kubectl ./lab/check.sh
 ```
 
 此项测试只启动 API Server 与存储，没有调度器、实际工作节点或 kubelet。节点及其状态由测试代码写入，测试不会拉取镜像或运行容器。成功获取日志、终端与端口转发的协议结果仍来自模拟服务。
+
+## 使用明确指定的真实连接做只读回归
+
+内置 `--self-check` 只使用合成数据。真实集群验证在独立进程中显式运行。选择有权读取的已存连接，命令通过应用的 Go 引擎建立连接，使用配置中的直连或 SSH 隧道。不会自动信任外部认证程序。
+
+```sh
+"$APP/Contents/MacOS/Macubernetes" --check-connection "$PROFILE_NAME" --sample
+```
+
+不带 `--sample` 时检查 Pod 列表和连接状态。带上该参数会选取一个运行中的非系统命名空间 Pod，读取 YAML、最近 10 行日志和跟随流、可编辑字段、该命名空间的 Deployment 列表，并在绑定该实例的临时终端中运行本机 kubectl 读取版本。要求已安装 kubectl。只输出阶段和数量。没有适用样本、权限不足或超时会失败。不会在真实集群上触发 dry-run、提交、容器 exec、删除或故障注入。
+
+如需先测试一个自包含的配置文件，使用以下命令。最后两个 SSH 参数可以一起省略，省略时直连。`--check-kubeconfig` 使用临时加密副本。将它改为 `--import-kubeconfig` 会在预检通过后保存独立配置，同名时拒绝覆盖。两者均要求调用方提供可信的文件和 SSH 配置。导入前请退出正在编辑连接的 Macubernetes 窗口。
+
+```sh
+"$APP/Contents/MacOS/Macubernetes" --check-kubeconfig "$ABS_CONFIG_PATH" "$PROFILE_NAME" "$CONTEXT" "$SSH_HOST" "$API_TARGET"
+```

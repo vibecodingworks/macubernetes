@@ -14,7 +14,13 @@ func catalogPreview(resource string, object map[string]any) map[string]any {
 		return selected
 	}
 	preview := take(object, "apiVersion", "kind")
-	preview["metadata"] = take(object["metadata"], "name", "namespace", "uid", "creationTimestamp", "annotations")
+	meta := take(object["metadata"], "name", "namespace", "uid", "creationTimestamp", "annotations")
+	if resource == "configmaps" || resource == "persistentvolumeclaims" {
+		if labels := visibleEditFields(fields(fields(object["metadata"])["labels"])); len(labels) > 0 {
+			meta["labels"] = labels
+		}
+	}
+	preview["metadata"] = meta
 	copyKeys := func(names ...string) {
 		for key, value := range take(object, names...) {
 			preview[key] = value

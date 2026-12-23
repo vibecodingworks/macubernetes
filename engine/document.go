@@ -106,6 +106,11 @@ func (q readQuery) fetchObject(ctx context.Context, k *kube, path string) ([]byt
 	return data, nil
 }
 
+// The API server negotiates a serializer before handing off to the plain
+// text log stream. A strict text/plain Accept can yield HTTP 406 before the
+// log handler runs. Allow Kubernetes to negotiate its normal response.
+const logAccept = "*/*"
+
 func (q *readQuery) validateLog(follow bool) *problem {
 	if q.Resource == "" {
 		q.Resource = "pods"
@@ -172,7 +177,7 @@ func (q readQuery) logs(ctx context.Context, k *kube, path string, data []byte) 
 	if bad != nil {
 		return textResult{}, bad
 	}
-	body, bad := k.getAs(ctx, endpoint, "text/plain", readStatus("pods/log"))
+	body, bad := k.getAs(ctx, endpoint, logAccept, readStatus("pods/log"))
 	if bad != nil {
 		return textResult{}, bad
 	}

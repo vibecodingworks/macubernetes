@@ -30,18 +30,23 @@ struct YAMLWorkbench: View {
     @Binding var text: String
     let editable: Bool
     let rpc: EngineRPC?
+    var hasEditor = false
     @StateObject private var navigation = YAMLNavigation()
     @LocalState private var destination = ""
     @LocalState private var jumping = false
     @LocalState private var validating = false
     @LocalState private var lintUnavailable = false
-    @AppStorage("editor.wrap") private var wrap = false
-    @AppStorage("editor.size") private var size = 13
+    @AppStorage("editor.indent", store: appPreferences) private var indent = 2
+    @AppStorage("editor.wrap", store: appPreferences) private var wrap = false
+    @AppStorage("editor.size", store: appPreferences) private var size = 13
 
     var body: some View {
         VStack(spacing: 0) {
-            YAMLNative(text: $text, editable: editable, nav: navigation, wrap: wrap, size: max(10, min(size, 22)))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            YAMLNative(
+                text: $text, editable: editable, nav: navigation, wrap: wrap, size: max(10, min(size, 22)),
+                indent: indent
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let problem = navigation.issue {
                 Divider()
                 Button {
@@ -63,7 +68,11 @@ struct YAMLWorkbench: View {
                             systemImage: lintUnavailable ? "questionmark.circle" : "checkmark.circle")
                     }
                 } else {
-                    Label("只读", systemImage: "lock").help("只读快照，已隐藏部分敏感字段")
+                    if hasEditor {
+                        Label("快照", systemImage: "doc.text").help("点击上方的编辑按钮修改允许写入的字段。")
+                    } else {
+                        Label("只读", systemImage: "lock").help("此视图不支持写入。")
+                    }
                 }
                 Divider().frame(height: 12)
                 Text(navigation.path.joined(separator: "  ›  ")).lineLimit(1).truncationMode(.head)
@@ -162,6 +171,7 @@ private struct YAMLNative: NSViewRepresentable {
     let nav: YAMLNavigation
     let wrap: Bool
     let size: Int
+    let indent: Int
 
     @MainActor final class Coordinator: NSObject {
         weak var editor: YAMLTextView?
@@ -207,6 +217,12 @@ private struct YAMLNative: NSViewRepresentable {
         nav.editor = editor
         context.coordinator.editor = editor
         scroll.documentView = editor
+        if editable {
+            DispatchQueue.main.async { [weak editor] in
+                guard let editor, let window = editor.window else { return }
+                window.makeFirstResponder(editor)
+            }
+        }
         let gutter = YAMLGutter(scrollView: scroll, orientation: .verticalRuler)
         gutter.clipsToBounds = true
         gutter.editor = editor
@@ -232,6 +248,7 @@ private struct YAMLNative: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let editor = context.coordinator.editor else { return }
         if editable { editor.change = { value in self.text = value } }
+        editor.indentWidth = indent == 4 ? 4 : 2
         editor.configure(wrap: wrap, size: size)
         if !editor.hasMarkedText() { editor.load(text) }
     }

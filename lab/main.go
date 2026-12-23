@@ -98,7 +98,7 @@ func (l *lab) switchMode(mode string) {
 		"secrets-forbidden", "reveal-forbidden", "reveal-replaced", "secrets-no-metadata",
 		"secret-immutable", "secret-owned", "secret-protected", "secret-nonopaque", "secret-helm",
 		"secret-managed", "secret-finalizer", "secret-mutated",
-		"write-forbidden", "write-conflict", "write-missing", "write-unknown", "write-stale":
+		"write-forbidden", "write-invalid", "write-conflict", "write-missing", "write-unknown", "write-stale":
 	default:
 		return
 	}

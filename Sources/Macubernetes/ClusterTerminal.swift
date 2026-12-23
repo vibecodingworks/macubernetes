@@ -81,7 +81,7 @@ extension Workspace {
         panel.setContentSize(NSSize(width: 865, height: 522))
         panel.center()
         window = panel
-        if qaMode {
+        if qaMode || connectionCommand {
             panel.setFrameOrigin(NSPoint(x: -16000, y: -16000))
             panel.orderBack(nil)
         } else {

@@ -32,6 +32,12 @@ func podName(id string, i int) string {
 	return apps[i%len(apps)] + "-" + suffix
 }
 func (l *lab) pod(id string, i int, rev int64) obj {
+	l.workloads.mu.Lock()
+	defer l.workloads.mu.Unlock()
+	return l.podLocked(id, i, rev)
+}
+
+func (l *lab) podLocked(id string, i int, rev int64) obj {
 	app, name, ns := apps[i%len(apps)], podName(id, i), podNamespace(i)
 	created := l.start.Add(-time.Duration(i*73+15) * time.Minute)
 	phase := "Running"
@@ -60,10 +66,10 @@ func (l *lab) pod(id string, i int, rev int64) obj {
 		containers = append(containers, obj{"name": "proxy", "image": proxyImage, "ports": []obj{{"containerPort": 15001}}})
 		statuses = append(statuses, obj{"name": "proxy", "image": proxyImage, "ready": true, "restartCount": 1, "state": state})
 	}
-	return obj{
+	item := obj{
 		"apiVersion": "v1", "kind": "Pod",
 		"metadata": obj{
-			"uid": id + "-" + name, "resourceVersion": strconv.FormatInt(rev, 10),
+			"uid": id + "-" + name, "resourceVersion": "100",
 			"name": name, "namespace": ns, "creationTimestamp": created.Format(time.RFC3339),
 			"labels": obj{"app": app, "environment": id, "team": "platform"},
 		},
@@ -77,6 +83,16 @@ func (l *lab) pod(id string, i int, rev int64) obj {
 			"containerStatuses": statuses,
 		},
 	}
+	// Only edits change the object's version. The synthetic restart clock
+	// still drives WATCH and current status while a user is editing.
+	if saved := l.workloads.rows[podKey(id, i)]; saved != nil {
+		item["metadata"] = mergeFields(saved["metadata"].(obj), nil)
+		item["spec"] = saved["spec"]
+		for j, c := range saved["spec"].(obj)["containers"].([]obj) {
+			statuses[j]["image"] = c["image"]
+		}
+	}
+	return item
 }
 
 func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
@@ -200,6 +216,7 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rev := l.rev()
+	cursor := l.workloads.cursor()
 	if watch {
 		// Trigger one expired-version cycle. A new LIST followed by a watch works.
 		if mode == "gone" {
@@ -213,6 +230,16 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 		timer := time.NewTicker(500 * time.Millisecond)
 		defer timer.Stop()
 		absent := mode == "logs-deleted"
+		if requested, err := strconv.Atoi(r.URL.Query().Get("resourceVersion")); err == nil && requested > 0 && requested <= cursor {
+			cursor = requested
+		}
+		emit := func(kind string, i int, tick int64) bool {
+			if err := json.NewEncoder(w).Encode(obj{"type": kind, "object": l.pod(id, i, tick)}); err != nil {
+				return false
+			}
+			w.(http.Flusher).Flush()
+			return true
+		}
 		for {
 			select {
 			case <-r.Context().Done():
@@ -225,6 +252,16 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 				switch m {
 				case "api-down", "target-down", "gone", "forbidden", "unauthorized", "ssh-down":
 					return
+				}
+				next, changed := l.workloads.updatedPods(id, cursor)
+				cursor = next
+				for _, i := range changed {
+					if (ns != "" && podNamespace(i) != ns) || (i == 0 && (absent || m == "logs-deleted")) {
+						continue
+					}
+					if !emit("MODIFIED", i, l.rev()) {
+						return
+					}
 				}
 				if ns != "" && ns != "default" {
 					continue
@@ -239,10 +276,9 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				rev = max(cur, rev+1)
-				if err := json.NewEncoder(w).Encode(obj{"type": kind, "object": l.pod(id, 0, rev)}); err != nil {
+				if !emit(kind, 0, rev) {
 					return
 				}
-				w.(http.Flusher).Flush()
 			}
 		}
 	}
@@ -258,6 +294,9 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 				status(http.StatusForbidden, "Forbidden")
 			} else {
 				meta := pod["metadata"].(obj)
+				if mode == "write-stale" {
+					meta["resourceVersion"] = "999999"
+				}
 				if mode == "replaced-before-stream" || (mode == "replaced-during-log" && l.replaced.Load() == meta["uid"]) ||
 					(mode == "replaced-during-stream" && l.replaced.Load() == meta["name"]) {
 					meta["uid"] = meta["uid"].(string) + "-replacement"
@@ -275,5 +314,5 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 			items = append(items, l.pod(id, i, rev))
 		}
 	}
-	send(obj{"kind": "PodList", "apiVersion": "v1", "metadata": obj{"resourceVersion": strconv.FormatInt(rev, 10)}, "items": items})
+	send(obj{"kind": "PodList", "apiVersion": "v1", "metadata": obj{"resourceVersion": strconv.Itoa(cursor)}, "items": items})
 }

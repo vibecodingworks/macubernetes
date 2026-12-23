@@ -4,7 +4,11 @@ struct DiscoveredFile: Decodable, Identifiable {
     let file: String
     let contexts: Int
     var id: String { file }
-    var label: String { (file as NSString).lastPathComponent }
+    var label: String {
+        let path = URL(fileURLWithPath: file)
+        return path.deletingLastPathComponent().lastPathComponent == "clusters"
+            ? "clusters/" + path.lastPathComponent : path.lastPathComponent
+    }
 }
 
 enum SelfCheckPaths {

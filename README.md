@@ -24,7 +24,7 @@ Macubernetes 是一个原生 macOS Kubernetes 客户端。选择实例后，可�
 
 按 ⌘N 添加实例。所有实例默认平铺。右键实例选择 **移到文件夹** 可以创建或选择分组。删除文件夹时，实例回到根列表，连接和配置保留。[查看文件夹示例](docs/screenshots/folder.png)
 
-在[添加集群](docs/screenshots/add.png)中直接粘贴 kubeconfig，或从「从本机导入」菜单选择文件。应用只读识别 `~/.kube` 顶层的常规配置文件，优先检查 `config`，跳过隐藏项、子目录和符号链接。也可手动选择其他文件。
+在[添加集群](docs/screenshots/add.png)中直接粘贴 kubeconfig，或从「从本机导入」菜单选择文件。应用只读识别 `~/.kube` 顶层和 `~/.kube/clusters/` 中的普通配置文件，优先检查 `config`，跳过隐藏项、其他子目录和符号链接。也可手动选择其他文件。
 
 [自动识别 Context](docs/screenshots/add-imported.png) 后，核对服务器和身份，点击「保存并连接」。文件导入和粘贴均生成一份独立副本，单份最多 8 MiB。应用使用 AES-GCM 加密保存，密钥由 macOS 钥匙串管理。源文件更新后需重新导入。原文件不会随编辑或删除而改变。旧版保存的文件引用在下次编辑并保存时转为副本。文件导入保留相对路径基准，外部证书、私钥和其他引用文件仍需可用。
 
@@ -42,6 +42,8 @@ Macubernetes 是一个原生 macOS Kubernetes 客户端。选择实例后，可�
 | ⌘J | 在 Pod YAML 中显示或隐藏日志，其他页面切换诊断面板 |
 | ⌘T | 打开当前实例的本机终端 |
 | ⌘L | 在 YAML 中跳转到指定行 |
+| ⇧⌘E / ⌘S | 打开 YAML 编辑器 / 从编辑器预览保存 |
+| ⌘, | 打开 Macubernetes 设置 |
 | ⌘1 至 ⌘9 | 按实例顺序切换，包括自定义文件夹中的实例 |
 | ⌘F | 筛选当前资源或查找文档内容 |
 | ⌘{ / ⌘} | 上一个或下一个标签 |
@@ -73,7 +75,7 @@ Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Node
 
 选中在线实例，按 ⌘T 打开[本机 zsh 终端](docs/screenshots/context-terminal.png)。终端使用临时 HOME 和专属 kubeconfig，复用当前连接，切换实例不改变已有终端的目标。需自行安装 `kubectl`。关闭或断开后清理临时目录。命令使用当前用户的本机和集群权限，写操作不会经过图形界面的确认流程。
 
-Pod 的 [YAML 与日志](docs/screenshots/pod-workspace-dark.png) 可以同屏查看。已有的 Deployment、StatefulSet、DaemonSet 支持受控变更。Secrets 列表支持普通可变 Opaque 对象的管理。请阅读[试用指南与操作边界](docs/M3.md)及[验收记录](docs/ACCEPTANCE-M3.md)。
+Pod 的 [YAML 与日志](docs/screenshots/pod-workspace-dark.png) 可以同屏查看。Pod 和常用资源的 YAML 页支持直接[编辑](docs/screenshots/pod-edit.png)，⌘S 先预览再确认。Pod 支持修改标签和普通容器、初始化容器的镜像。按 ⌘, 打开[应用设置](docs/screenshots/settings-general.png)。Secrets 列表支持普通可变 Opaque 对象的管理。请阅读[试用指南与操作边界](docs/M3.md)及[验收记录](docs/ACCEPTANCE-M3.md)。
 
 ## 从源码构建
 

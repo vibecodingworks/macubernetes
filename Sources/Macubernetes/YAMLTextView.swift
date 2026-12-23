@@ -2,6 +2,8 @@ import AppKit
 
 @MainActor final class YAMLTextView: NSTextView {
     weak var navigation: YAMLNavigation?
+    var indentWidth = 2
+    private var indentUnit: String { String(repeating: " ", count: indentWidth) }
     weak var gutter: YAMLGutter?
     private var analysis: Task<Void, Never>?
     private var request = UUID()
@@ -207,7 +209,7 @@ import AppKit
         let before = text.substring(with: NSRange(location: start, length: selection.location - start))
         let trimmed = before.trimmingCharacters(in: .whitespaces)
         var indent = String(before.prefix(while: { $0 == " " }))
-        if trimmed.hasSuffix(":") || trimmed == "-" { indent += "  " }
+        if trimmed.hasSuffix(":") || trimmed == "-" { indent += indentUnit }
         insertText("\n" + indent, replacementRange: selection)
     }
     override func insertTab(_ sender: Any?) {
@@ -215,7 +217,11 @@ import AppKit
             super.insertTab(sender)
             return
         }
-        if selectedRange().length == 0 { insertText("  ", replacementRange: selectedRange()) } else { shift(false) }
+        if selectedRange().length == 0 {
+            insertText(indentUnit, replacementRange: selectedRange())
+        } else {
+            shift(false)
+        }
     }
     override func insertBacktab(_ sender: Any?) {
         guard isEditable else {
@@ -235,8 +241,8 @@ import AppKit
         if trailing { parts.removeLast() }
         let replacement =
             parts.map { line -> String in
-                if !remove { return "  " + line }
-                return String(line.dropFirst(line.hasPrefix("  ") ? 2 : line.hasPrefix(" ") ? 1 : 0))
+                if !remove { return indentUnit + line }
+                return String(line.dropFirst(line.prefix(indentWidth).prefix(while: { $0 == " " }).count))
             }.joined(separator: "\n") + (trailing ? "\n" : "")
         guard replacement != original else { return }
         insertText(replacement, replacementRange: r)

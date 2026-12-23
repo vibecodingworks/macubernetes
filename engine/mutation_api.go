@@ -31,7 +31,7 @@ func readWorkload(body io.ReadCloser) (workload, *problem) {
 }
 
 func (w workloadTarget) get(ctx context.Context) (workload, *problem) {
-	body, bad := w.live.client.getMutationObject(ctx, w.path, "apps", w.Resource, w.Name, w.UID, readStatus(w.Resource))
+	body, bad := w.live.client.getMutationObject(ctx, w.path, w.apiGroup(), w.Resource, w.Name, w.UID, readStatus(w.Resource))
 	if bad != nil {
 		return nil, bad
 	}
@@ -60,15 +60,22 @@ func (w workloadTarget) writeRejection(code int) *problem {
 		if w.Action == "delete" {
 			verb = "delete"
 		}
-		return blocked("rbac", fmt.Sprintf("当前身份无权执行此变更（403，%s %s.apps）。", verb, w.Resource))
+		resource := w.Resource
+		if group := w.apiGroup(); group != "" {
+			resource += "." + group
+		}
+		return blocked("rbac", fmt.Sprintf("当前身份无权执行此变更（403，%s %s）。", verb, resource))
 	case http.StatusConflict:
-		if w.Action == "apply" {
+		if w.Action == "apply" && !w.mergeEdit() {
 			return blocked("stale", "Apply 冲突（409），可能是对象版本已变化或字段归其他管理器所有。请重新读取并核对，未强制覆盖。")
 		}
 		return staleMutation()
 	case http.StatusNotFound, http.StatusGone:
 		return staleMutation()
 	case http.StatusBadRequest, http.StatusUnprocessableEntity, http.StatusUnsupportedMediaType:
+		if w.mergeEdit() {
+			return blocked("validation", "服务端拒绝补丁，请刷新版本并检查字段类型、不可变字段及准入策略。")
+		}
 		return blocked("validation", "服务端拒绝清单、前置条件或变更策略，请刷新后检查。")
 	default:
 		return statusIssue(code)
@@ -91,7 +98,7 @@ func (w workloadTarget) send(ctx context.Context, body []byte, dry bool) (worklo
 		}
 	} else {
 		params.Set("fieldValidation", "Strict")
-		if w.Action == "apply" {
+		if w.Action == "apply" && !w.mergeEdit() {
 			mime = "application/apply-patch+yaml"
 			params.Set("fieldManager", "macubernetes")
 		}

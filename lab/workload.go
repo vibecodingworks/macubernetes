@@ -23,6 +23,7 @@ type workloadStore struct {
 	mu                sync.Mutex
 	rows              map[string]obj
 	revision          int
+	podWrites         map[string]map[int]int
 	previews, commits atomic.Int64
 }
 
@@ -31,7 +32,7 @@ func (r catalogKind) mutable() bool {
 }
 
 func (l *lab) currentSample(id string, r catalogKind, i int) obj {
-	if !r.mutable() {
+	if !r.mutable() && !r.editable() {
 		return l.sampleResource(id, r, i)
 	}
 	l.workloads.mu.Lock()
@@ -41,6 +42,9 @@ func (l *lab) currentSample(id string, r catalogKind, i int) obj {
 }
 
 func (l *lab) lookupLocked(id string, r catalogKind, i int) (string, obj) {
+	if r.kind == "Pod" {
+		return podKey(id, i), l.podLocked(id, i, l.rev())
+	}
 	key := id + "/" + r.resource + "/" + apps[i]
 	if saved, ok := l.workloads.rows[key]; ok {
 		return key, saved
@@ -89,6 +93,9 @@ func labTarget(path string) (catalogKind, int, bool) {
 
 func (l *lab) mutate(id, path string, req *http.Request, send func(any), status func(int, string)) {
 	r, index, ok := labTarget(path)
+	if !ok && req.Method == "PATCH" {
+		r, index, ok = l.editTarget(id, path)
+	}
 	if !ok {
 		status(405, "MethodNotAllowed")
 		return
@@ -102,6 +109,10 @@ func (l *lab) mutate(id, path string, req *http.Request, send func(any), status 
 	resourceType, _, _ := mime.ParseMediaType(req.Header.Get("Content-Type"))
 	deleting := req.Method == "DELETE"
 	applying := resourceType == "application/apply-patch+yaml"
+	if applying && r.editable() {
+		status(415, "UnsupportedMediaType")
+		return
+	}
 	if (deleting && resourceType != "application/json") || (!deleting && !applying && resourceType != "application/merge-patch+json") {
 		status(415, "UnsupportedMediaType")
 		return
@@ -124,8 +135,14 @@ func (l *lab) mutate(id, path string, req *http.Request, send func(any), status 
 	}
 	mode := l.modeFor(id)
 	switch {
+	case mode == "logs-deleted" && r.kind == "Pod" && index == 0:
+		status(404, "NotFound")
+		return
 	case mode == "write-forbidden":
 		status(403, "Forbidden")
+		return
+	case mode == "write-invalid":
+		status(422, "Invalid")
 		return
 	case mode == "write-conflict" && !dry:
 		status(409, "Conflict")
@@ -176,7 +193,16 @@ func (l *lab) applyLabChange(id string, r catalogKind, index int, patch obj, dry
 		return nil, 409
 	}
 	next := current
-	if !deleting {
+	if r.editable() {
+		if deleting || applying {
+			return nil, 405
+		}
+		var ok bool
+		next, ok = editSample(r, current, patch)
+		if !ok {
+			return nil, 422
+		}
+	} else if !deleting {
 		spec, ok := patch["spec"].(obj)
 		if !ok || patch["status"] != nil {
 			return nil, 422
@@ -207,8 +233,17 @@ func (l *lab) applyLabChange(id string, r catalogKind, index int, patch obj, dry
 	if deleting {
 		s.rows[key] = nil
 	} else {
-		next["metadata"].(obj)["resourceVersion"] = strconv.Itoa(100 + s.revision)
+		next["metadata"].(obj)["resourceVersion"] = strconv.Itoa(firstWriteVersion + s.revision)
 		s.rows[key] = next
+		if r.kind == "Pod" {
+			if s.podWrites == nil {
+				s.podWrites = make(map[string]map[int]int)
+			}
+			if s.podWrites[id] == nil {
+				s.podWrites[id] = make(map[int]int)
+			}
+			s.podWrites[id][index] = firstWriteVersion + s.revision
+		}
 	}
 	return next, 200
 }

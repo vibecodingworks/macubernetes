@@ -47,42 +47,80 @@ func discoverDirectory(ctx context.Context, dir string) ([]configSource, error) 
 	if err != nil || !os.SameFile(info, current) {
 		return nil, errors.New(".kube 目录已变化，请重新扫描。")
 	}
-	handle, err := root.Open(".")
-	if err != nil {
-		return nil, errors.New("无法读取 .kube 目录。")
-	}
-	defer handle.Close()
-	// Always try 'config' first, even in a directory with many other entries.
-	entries, err := handle.ReadDir(1024)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, errors.New("无法读取 .kube 目录内容。")
-	}
-	names := []string{"config"}
-	for _, entry := range entries {
-		name := entry.Name()
-		if name == "config" || name == "cache" || name == "http-cache" || strings.HasPrefix(name, ".") || !entry.Type().IsRegular() {
-			continue
-		}
-		names = append(names, name)
-	}
-	sort.Strings(names[1:])
-	// Bound both total parsing work and the number of individual candidates.
+	// The two directories share one scan budget. Do not recurse into other
+	// directories or follow a symlink to a directory, even inside .kube.
+	entriesLeft, candidatesLeft := 1024, 256
 	remaining := int64(32 << 20)
-	for _, name := range names[:min(len(names), 256)] {
+	scan := func(base *os.Root, folder string) error {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
-		if remaining <= 0 {
-			break
+		handle, err := base.Open(".")
+		if err != nil {
+			return errors.New("无法读取 .kube 目录。")
 		}
-		data := readCandidate(root, name, remaining)
-		if len(data) == 0 {
-			continue
+		defer handle.Close()
+		entries, err := handle.ReadDir(entriesLeft)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return errors.New("无法读取 .kube 目录内容。")
 		}
-		remaining -= int64(len(data))
-		if count := countContexts(data); count > 0 {
-			results = append(results, configSource{File: filepath.Join(dir, name), Contexts: count})
+		entriesLeft -= len(entries)
+		names := make([]string, 0, len(entries)+1)
+		// Try the top-level config even if ReadDir reached its entry limit.
+		if folder == "" {
+			names = append(names, "config")
 		}
+		first := len(names)
+		for _, entry := range entries {
+			name := entry.Name()
+			if (folder == "" && name == "config") || name == "cache" || name == "http-cache" || strings.HasPrefix(name, ".") || !entry.Type().IsRegular() {
+				continue
+			}
+			names = append(names, name)
+		}
+		sort.Strings(names[first:])
+		for _, name := range names {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if remaining <= 0 || candidatesLeft <= 0 {
+				break
+			}
+			candidatesLeft--
+			data := readCandidate(base, name, remaining)
+			if len(data) == 0 {
+				continue
+			}
+			remaining -= int64(len(data))
+			if count := countContexts(data); count > 0 {
+				results = append(results, configSource{File: filepath.Join(dir, folder, name), Contexts: count})
+			}
+		}
+		return nil
+	}
+	if err := scan(root, ""); err != nil {
+		return nil, err
+	}
+	if entriesLeft <= 0 || candidatesLeft <= 0 || remaining <= 0 {
+		return results, nil
+	}
+	child, err := root.Lstat("clusters")
+	if err != nil || !child.IsDir() {
+		return results, nil
+	}
+	clusters, err := root.OpenRoot("clusters")
+	if err != nil {
+		return results, nil
+	}
+	defer clusters.Close()
+	if opened, err := clusters.Stat("."); err != nil || !os.SameFile(child, opened) {
+		return results, nil
+	}
+	if err := scan(clusters, "clusters"); err != nil {
+		return nil, err
+	}
+	if current, err := root.Lstat("clusters"); err != nil || !current.IsDir() || !os.SameFile(current, child) {
+		return nil, errors.New(".kube/clusters 目录已变化，请重新扫描。")
 	}
 	return results, nil
 }
@@ -94,7 +132,7 @@ func readCandidate(root *os.Root, name string, remaining int64) []byte {
 	}
 	// Pin to the directory and verify the opened inode. Even a path swapped
 	// during discovery cannot escape the root or block on a FIFO.
-	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil
 	}

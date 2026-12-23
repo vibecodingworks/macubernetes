@@ -366,4 +366,5 @@ users:
 		check("")
 		t.Log("verified SSH loss, disconnected mutation, fresh LIST, resumed WATCH")
 	}
+	checkRealYAML(t, rpc, profile, request)
 }

@@ -278,7 +278,9 @@ struct Failure: LocalizedError {
     init(_ text: String) { errorDescription = text }
 }
 let qaMode = CommandLine.arguments.contains("--self-check")
-let benchMode = CommandLine.arguments.contains("--preview-only") || qaMode
+let benchMode =
+    CommandLine.arguments.contains("--preview-only") || qaMode
+    || CommandLine.arguments.dropFirst().first == "--check-kubeconfig"
 
 // Use the property wrapper also on command-line SDKs without the optional SwiftUI macro plug-in.
 typealias LocalState<T> = SwiftUI.State<T>

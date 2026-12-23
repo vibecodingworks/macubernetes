@@ -92,11 +92,11 @@ struct LogConsole: View {
     var docked = false
 
     @Environment(\.colorScheme) private var scheme
-    @AppStorage("console.theme") private var theme = "system"
-    @AppStorage("console.font") private var size = 13
-    @AppStorage("console.wrap") private var wrap = true
-    @AppStorage("console.time") private var timestamps = true
-    @AppStorage("console.color") private var colors = true
+    @AppStorage("console.theme", store: appPreferences) private var theme = "system"
+    @AppStorage("console.font", store: appPreferences) private var size = 13
+    @AppStorage("console.wrap", store: appPreferences) private var wrap = true
+    @AppStorage("console.time", store: appPreferences) private var timestamps = true
+    @AppStorage("console.color", store: appPreferences) private var colors = true
     @LocalState private var pin = true
     @LocalState private var queue = ConsoleRenderQueue()
     @LocalState private var presented: ConsolePresentation?
@@ -116,13 +116,12 @@ struct LogConsole: View {
     }
 
     private var dark: Bool {
-        if qaMode { return scheme == .dark }
         return theme == "dark" || (theme == "system" && scheme == .dark)
     }
     private var format: LogFormat {
         LogFormat(
-            dark: dark, timestamps: qaMode || timestamps, colors: qaMode || colors,
-            size: qaMode ? 13 : max(10, min(22, size)), query: doc.logQuery,
+            dark: dark, timestamps: timestamps, colors: colors,
+            size: max(10, min(22, size)), query: doc.logQuery,
             level: doc.logLevel)
     }
     private var bar: Color { Color(nsColor: format.color(0x20232a, 0xf1f2f5)) }
@@ -389,7 +388,7 @@ struct LogConsole: View {
             Toggle("显示时间", isOn: $timestamps)
             Toggle("自动换行", isOn: $wrap)
             Picker("外观", selection: $theme) {
-                Text("跟随系统").tag("system")
+                Text("跟随应用").tag("system")
                 Text("深色").tag("dark")
                 Text("浅色").tag("light")
             }

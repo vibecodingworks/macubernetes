@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -243,5 +244,74 @@ func TestManagedCopyMatchesLegacySizeAndSurvivesRemoval(t *testing.T) {
 		if bad != nil || resolved.cfg.BearerToken != "imported-only" {
 			t.Fatal("standalone copy changed identity", bad)
 		}
+	}
+}
+
+func TestDiscoverClustersOneLevel(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".kube")
+	path := func(name string) string { return filepath.Join(dir, name) }
+	for _, folder := range []string{"cache", "clusters/cache", "clusters/deeper", "other"} {
+		if err := os.MkdirAll(path(folder), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := localConfigText + "    token: fixture-only\n"
+	for _, name := range []string{"config", "a.yaml", "clusters/config", "clusters/alpha", "clusters/zz", "clusters/.hidden", "clusters/http-cache", "clusters/cache/hidden", "clusters/deeper/nested", "cache/other", "other/item"} {
+		writeTestSource(t, path(name), src, 0400)
+	}
+	writeTestSource(t, path("clusters/non-config"), "not a configuration", 0400)
+	if err := syscall.Mkfifo(path("clusters/pipe"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("alpha", path("clusters/link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../config", path("clusters/top")); err != nil {
+		t.Fatal(err)
+	}
+	want := []configSource{{path("config"), 2}, {path("a.yaml"), 2}, {path("clusters/alpha"), 2}, {path("clusters/config"), 2}, {path("clusters/zz"), 2}}
+	original, err := os.Stat(path("clusters/config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		got, err := discover(t.Context())
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatal("incorrect nested discovery", got, err)
+		}
+	}
+	after, err := os.Stat(path("clusters/config"))
+	if err != nil || !os.SameFile(original, after) || original.Mode() != after.Mode() || !original.ModTime().Equal(after.ModTime()) {
+		t.Fatal("discovery modified nested config")
+	}
+	if data, err := os.ReadFile(path("clusters/config")); err != nil || string(data) != src {
+		t.Fatal("config overwritten")
+	}
+	if err := os.Rename(path("clusters"), path("moved")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("moved", path("clusters")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := discover(t.Context()); err != nil || !reflect.DeepEqual(got, want[:2]) {
+		t.Fatal("followed symlinked clusters directory", err)
+	}
+}
+
+func TestDiscoverSharedCandidateLimit(t *testing.T) {
+	dir := t.TempDir()
+	child := filepath.Join(dir, "clusters")
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	first := filepath.Join(dir, "config")
+	writeTestSource(t, first, localConfigText, 0400)
+	for i := range 260 {
+		writeTestSource(t, filepath.Join(child, "source-"+strconv.Itoa(i)), localConfigText, 0400)
+	}
+	if got, err := discoverDirectory(t.Context(), dir); err != nil || len(got) != 256 || got[0].File != first {
+		t.Fatal("candidate limit was not shared between directories", len(got), err)
 	}
 }

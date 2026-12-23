@@ -212,7 +212,7 @@ github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc
   [067] spew/spew.go (notice)
 
 github.com/fxamacker/cbor/v2 v2.9.0
-  kube-engine
+  kube-engine, kube-lab
   [068] LICENSE
 
 github.com/go-logr/logr v1.4.3
@@ -252,7 +252,7 @@ github.com/spf13/pflag v1.0.9
   [079] Source copyright notices
 
 github.com/x448/float16 v0.8.4
-  kube-engine
+  kube-engine, kube-lab
   [080] LICENSE
   [081] Source copyright notices
 
@@ -330,7 +330,7 @@ google.golang.org/protobuf v1.36.12-0.20260120151049-f2248ac996af
   [097] types/known/timestamppb/timestamp.pb.go (notice)
 
 gopkg.in/inf.v0 v0.9.1
-  kube-engine
+  kube-engine, kube-lab
   [098] LICENSE
 
 k8s.io/apimachinery v0.36.0
@@ -368,7 +368,7 @@ k8s.io/utils v0.0.0-20260210185600-b8788abfbbc2
   [057] internal/third_party/forked/golang/PATENTS
 
 sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730
-  kube-engine
+  kube-engine, kube-lab
   [107] LICENSE
   [108] Source copyright notices
 

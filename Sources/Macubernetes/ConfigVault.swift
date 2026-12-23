@@ -15,6 +15,7 @@ actor ConfigVault {
         let preview =
             CommandLine.arguments.contains("--self-check")
             || CommandLine.arguments.contains("--preview-only")
+            || CommandLine.arguments.dropFirst().first == "--check-kubeconfig"
         previewKey = preview ? SymmetricKey(size: .bits256) : nil
     }
 

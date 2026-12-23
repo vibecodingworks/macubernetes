@@ -7,7 +7,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let workspace = Workspace()
     private let resumeObserver = ResumeObserver()
     var window: NSWindow!
+    private(set) lazy var preferences = PreferencesWindow(workspace: workspace)
+    @objc func openPreferences() { preferences.open() }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if connectionCommand {
+            Task { await self.runConnectionCommand() }
+            return
+        }
+        PreferencesWindow.applyAppearance(appPreferences.string(forKey: "app.appearance") ?? "system")
         menus()
         let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
         let width = qaMode ? 1310 : min(1310, screen.width - 36)
@@ -51,6 +58,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.alertStyle = .warning
         alert.messageText = "仍有变更结果待确认，确定退出吗？"
         alert.informativeText = "退出无法撤销已发送的请求，也会丢失本次核对所需的回执。建议先留在应用中核对结果，避免重复提交。"
+        if workspace.changes.values.contains(where: { $0.hasDraft }) {
+            alert.messageText = "仍有未保存的 YAML，确定退出吗？"
+            alert.informativeText = "退出后未保存的草稿和核对回执将丢失。退出无法撤回已经发送的请求。"
+        }
         alert.addButton(withTitle: "留在应用中").keyEquivalent = "\r"
         alert.addButton(withTitle: "仍要退出").hasDestructiveAction = true
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
@@ -59,9 +70,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         resumeObserver.stop()
         workspace.shutdown()
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !connectionCommand }
     @objc func add() {
         if window.isKeyWindow && window.attachedSheet == nil { workspace.editing = Profile() }
+    }
+    @objc func editYAML() {
+        guard let front = NSApp.keyWindow, front === window, front.attachedSheet == nil,
+            let session = workspace.current, let doc = session.currentDocument, doc.canEditYAML
+        else { return }
+        workspace.changeWindow(session, doc, .apply)
+    }
+    @objc func saveYAML() {
+        guard let front = NSApp.keyWindow else { return }
+        if front === window {
+            editYAML()
+            return
+        }
+        prepareSave(in: front)
+    }
+    func prepareSave(in front: NSWindow) {
+        guard front.attachedSheet == nil,
+            let model = workspace.changes.values.first(where: { $0.window === front }),
+            model.action == .apply
+        else { return }
+        model.prepare()
     }
     @objc func newTerminal() {
         guard let front = NSApp.keyWindow, front.attachedSheet == nil else { return }
@@ -171,6 +203,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: "")
         app.addItem(.separator())
+        app.addItem(withTitle: "设置…", action: #selector(openPreferences), keyEquivalent: ",").target = self
+        app.addItem(.separator())
         app.addItem(
             withTitle: "隐藏 Macubernetes", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(
@@ -179,6 +213,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let file = menu("集群")
         file.addItem(withTitle: "添加集群…", action: #selector(add), keyEquivalent: "n").target = self
         file.addItem(withTitle: "打开实例终端", action: #selector(newTerminal), keyEquivalent: "t").target = self
+        file.addItem(withTitle: "编辑 YAML…", action: #selector(editYAML), keyEquivalent: "E").target = self
+        file.addItem(withTitle: "保存 YAML…", action: #selector(saveYAML), keyEquivalent: "s").target = self
         file.addItem(withTitle: "刷新资源或重连", action: #selector(reload), keyEquivalent: "r").target = self
         file.addItem(.separator())
         for index in 1...9 {
@@ -222,11 +258,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.mainMenu = bar
     }
 }
+extension AppDelegate: NSMenuItemValidation {
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(saveYAML) || item.action == #selector(editYAML) else { return true }
+        guard let front = NSApp.keyWindow, front.attachedSheet == nil else { return false }
+        if front === window {
+            return workspace.current?.isOnline == true && workspace.current?.currentDocument?.canEditYAML == true
+        }
+        return item.action == #selector(saveYAML)
+            && workspace.changes.values.contains {
+                $0.window === front && $0.action == .apply && $0.canPreview
+            }
+    }
+}
 signal(SIGPIPE, SIG_IGN)
 MainActor.assumeIsolated {
     let application = NSApplication.shared
     let delegate = AppDelegate()
-    application.setActivationPolicy(qaMode ? .accessory : .regular)
+    application.setActivationPolicy((qaMode || connectionCommand) ? .accessory : .regular)
     application.delegate = delegate
     withExtendedLifetime(delegate) { application.run() }
 }

@@ -66,6 +66,18 @@ extension AppDelegate {
             window.appearance = NSAppearance(named: .aqua)
             try await Task.sleep(for: .milliseconds(400))
             try snapshot("online")
+            guard let item = NSApp.mainMenu?.items.first?.submenu?.items.first(where: { $0.keyEquivalent == "," }),
+                item.keyEquivalentModifierMask == .command, let action = item.action,
+                NSApp.sendAction(action, to: item.target, from: item), preferences.window.isVisible
+            else {
+                throw Failure("settings shortcut")
+            }
+            let prefs = preferences.window
+            openPreferences()
+            guard prefs === preferences.window else { throw Failure("duplicate settings window") }
+            try await preferences.checkTabs { try snapshot($0, $1) }
+            prefs.close()
+            print("PASS native Settings menu, command-comma, one window and three toolbar pages")
             try await checkGrid()
             let ids = w.sessions.map(\.id)
             guard ids.count == 2, w.folders.folders.isEmpty else { throw Failure("flat default") }
@@ -102,6 +114,7 @@ extension AppDelegate {
             }
             w.sessions[0].route = .pods
             try await checkReading()
+            try await checkPodEditing()
             try await checkChanges()
             try await checkSecretReveal()
             try await checkOpaque()

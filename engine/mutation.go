@@ -51,6 +51,7 @@ type mutationPlan struct {
 	binding  [32]byte
 	version  string
 	body     []byte
+	source   [32]byte
 	expected [32]byte
 	input    [32]byte
 	expires  time.Time
@@ -174,16 +175,18 @@ func (s *server) takePreview(live *activeClient, q mutationRequest, check bool) 
 }
 
 func (s *server) mutate(parent context.Context, command string, q mutationRequest) mutationResult {
+	if command == "editDocument" {
+		q.Action = "apply"
+	}
 	switch q.Resource {
 	case "deployments", "statefulsets", "daemonsets":
 	default:
-		return mutationFailure(blocked("config", "仅支持已存在的 Deployment、StatefulSet 和 DaemonSet。"))
+		if !q.mergeEdit() {
+			return mutationFailure(blocked("config", "此资源不支持该操作。"))
+		}
 	}
 	if q.Namespace == "" || len(q.YAML) > maxMutationBytes || len(q.Token) > 64 || len(q.ResourceVersion) > 256 {
 		return mutationFailure(blocked("config", "请指定命名空间并检查资源信息，YAML 不能超过 512 KiB。"))
-	}
-	if command == "editDocument" {
-		q.Action = "apply"
 	}
 	switch q.Action {
 	case "scale":
@@ -240,7 +243,14 @@ func (s *server) mutate(parent context.Context, command string, q mutationReques
 		if ctx.Err() != nil || s.currentClient(q.Profile) != live {
 			return mutationFailure(streamOffline())
 		}
-		result, bad := target.send(ctx, plan.body, false)
+		if q.mergeEdit() && target.fingerprint(obj) != plan.source {
+			return mutationFailure(staleMutation())
+		}
+		wire, bad := target.wirePatch(obj, plan.body)
+		if bad != nil {
+			return mutationFailure(bad)
+		}
+		result, bad := target.send(ctx, wire, false)
 		if bad != nil && bad.stage != "ambiguous" {
 			return mutationFailure(bad)
 		}
@@ -273,17 +283,27 @@ func (s *server) mutate(parent context.Context, command string, q mutationReques
 			if ctx.Err() != nil || s.currentClient(q.Profile) != live {
 				return mutationFailure(streamOffline())
 			}
-			return mutationResult{State: "loaded", Before: before, ResourceVersion: obj.version(), Hint: "仅编辑 spec 和标签。请保留原始对象标识及版本。"}
+			return mutationResult{State: "loaded", Before: before, ResourceVersion: obj.version(), Hint: target.editHint()}
+		}
+		if q.mergeEdit() {
+			input, _ := json.Marshal(map[string]string{"yaml": q.YAML})
+			if diagnostic := lintYAML(ctx, string(input)); diagnostic.Message != "" {
+				return mutationFailure(blocked("validation", diagnostic.Message))
+			}
 		}
 		body, hint, bad := target.build(obj)
 		if bad != nil {
 			return mutationFailure(bad)
 		}
-		result, bad := target.send(ctx, body, true)
+		wire, bad := target.wirePatch(obj, body)
 		if bad != nil {
 			return mutationFailure(bad)
 		}
-		if (q.Action == "scale" || q.Action == "restart") && !target.exactPatch(obj, result, body) {
+		result, bad := target.send(ctx, wire, true)
+		if bad != nil {
+			return mutationFailure(bad)
+		}
+		if (q.Action == "scale" || q.Action == "restart" || q.mergeEdit()) && !target.exactPatch(obj, result, wire) {
 			return mutationFailure(blocked("protected", "服务端预览包含本次操作范围外的变更，已禁止提交。请检查准入策略。"))
 		}
 		if q.Action == "apply" {
@@ -313,6 +333,9 @@ func (s *server) mutate(parent context.Context, command string, q mutationReques
 			return mutationFailure(streamOffline())
 		}
 		plan := mutationPlan{active: live, binding: q.binding(), version: obj.version(), body: body, expected: target.fingerprint(result), input: q.inputDigest(), expires: time.Now().Add(previewTTL), hint: hint}
+		if q.mergeEdit() {
+			plan.source = target.fingerprint(obj)
+		}
 		token, bad := s.savePreview(plan)
 		if bad != nil {
 			return mutationFailure(bad)

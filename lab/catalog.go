@@ -53,7 +53,7 @@ func discovery(path string) obj {
 	var resources []obj
 	if path == "/api/v1" {
 		resources = []obj{
-			{"name": "pods", "kind": "Pod", "namespaced": true, "verbs": []string{"get", "list", "watch"}},
+			{"name": "pods", "kind": "Pod", "namespaced": true, "verbs": []string{"get", "list", "watch", "patch"}},
 			{"name": "nodes", "kind": "Node", "namespaced": false, "verbs": []string{"get", "list"}},
 			{"name": "namespaces", "kind": "Namespace", "namespaced": false, "verbs": []string{"get", "list"}},
 			{"name": "secrets", "kind": "Secret", "namespaced": true, "verbs": []string{"get", "list", "create", "patch", "delete"}},
@@ -68,6 +68,8 @@ func discovery(path string) obj {
 		verbs := []string{"get", "list"}
 		if r.mutable() {
 			verbs = append(verbs, "patch", "delete")
+		} else if r.editable() {
+			verbs = append(verbs, "patch")
 		}
 		if r.kind == "PodMetrics" {
 			verbs = []string{"list"}
@@ -146,7 +148,7 @@ func (l *lab) catalog(id, path string, watch bool, send func(any), status func(i
 				continue
 			}
 			if item["metadata"].(obj)["name"] == name {
-				if r.mutable() && mode == "write-stale" {
+				if (r.mutable() || r.editable()) && mode == "write-stale" {
 					item = mergeFields(item, obj{"metadata": obj{"resourceVersion": "999999"}})
 				}
 				send(item)

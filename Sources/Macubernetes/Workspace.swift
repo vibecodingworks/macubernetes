@@ -47,7 +47,7 @@ final class Workspace: ObservableObject {
     // There is only one Secret sheet. Never retain its input or a copy of the request.
     weak var secretWriter: OpaqueEditor?
     var needsQuitConfirmation: Bool {
-        changes.values.contains { ["sending", "checking", "ambiguous", "unverified"].contains($0.phase) }
+        changes.values.contains { $0.awaitingResult || $0.hasDraft }
             || secretWriter.map { [.sending, .checking, .ambiguous].contains($0.phase) } == true
     }
     var streams = [String: PodStream]()
@@ -113,11 +113,13 @@ final class Workspace: ObservableObject {
                 selection = layout.last
             }
         }
-        if labEnabled { startLab() }
+        if labEnabled && !connectionCommand { startLab() }
         supervise()
     }
     func shutdown() {
-        if !benchMode, canWrite, let data = try? layout.encoded(sessions, selection: selection) {
+        if !benchMode && !connectionCommand, canWrite,
+            let data = try? layout.encoded(sessions, selection: selection)
+        {
             UserDefaults.standard.set(data, forKey: WorkspaceLayout.key)
         }
         labEpoch = UUID()

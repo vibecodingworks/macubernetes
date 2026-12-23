@@ -147,6 +147,8 @@ def run():
                         process.kill()
                         process.wait()
                 report.read(reader, final=True)
+                print("EXIT", json.dumps({"phase": report.phase, "code": process.returncode,
+                                         "elapsed": int(time.monotonic() - start)}), flush=True)
                 report.summarize()
         for label, seconds in (("mixed", args.mixed), ("idle", args.idle)):
             if seconds and label not in report.results:

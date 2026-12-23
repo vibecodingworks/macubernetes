@@ -50,9 +50,9 @@ func (obj workload) restartTime() string {
 }
 func (w workloadTarget) matches(obj workload) bool {
 	m := obj.meta()
-	return obj["apiVersion"] == "apps/v1" && obj["kind"] == readRoutes[w.Resource].kind &&
+	return obj["apiVersion"] == w.apiVersion() && obj["kind"] == readRoutes[w.Resource].kind &&
 		m["uid"] == w.UID && m["namespace"] == w.Namespace && m["name"] == w.Name &&
-		obj.version() != "" && len(obj.version()) <= 256 && obj.spec() != nil
+		obj.version() != "" && len(obj.version()) <= 256 && (obj.spec() != nil || w.Resource == "configmaps")
 }
 
 func (w workloadTarget) allowed(obj workload) *problem {
@@ -84,7 +84,11 @@ func (w workloadTarget) allowed(obj workload) *problem {
 func (w workloadTarget) projection(obj workload) workload {
 	m := obj.meta()
 	meta := map[string]any{"namespace": w.Namespace, "name": w.Name, "uid": w.UID, "resourceVersion": obj.version()}
-	value := workload{"apiVersion": "apps/v1", "kind": readRoutes[w.Resource].kind, "metadata": meta}
+	value := workload{"apiVersion": w.apiVersion(), "kind": readRoutes[w.Resource].kind, "metadata": meta}
+	if w.mergeEdit() {
+		w.projectMerge(obj, value)
+		return value
+	}
 	switch w.Action {
 	case "apply":
 		if labels, ok := m["labels"]; ok {
@@ -133,19 +137,30 @@ func (w workloadTarget) fingerprint(obj workload) [32]byte {
 			delete(meta, "annotations")
 		}
 	}
-	raw, _ := json.Marshal(workload{"apiVersion": obj["apiVersion"], "kind": obj["kind"], "metadata": meta, "spec": obj.spec()})
+	content := workload{"apiVersion": obj["apiVersion"], "kind": obj["kind"], "metadata": meta, "spec": obj.spec()}
+	if w.mergeEdit() {
+		// Bind hidden fields too, including ConfigMap data and binaryData.
+		content = maps.Clone(obj)
+		delete(content, "status")
+		if labels, ok := meta["labels"].(map[string]any); ok && len(labels) == 0 {
+			delete(meta, "labels")
+		}
+		content["metadata"] = meta
+	}
+	raw, _ := json.Marshal(content)
 	return sha256.Sum256(raw)
 }
 
-// Only the engine's own scalar merge patches reach this helper. The input
-// manifest is immutable, including all unreviewed siblings along the path.
+// Apply the exact RFC 7386 change to a copy, keeping the original immutable.
 func expectedFields(original, patch map[string]any) map[string]any {
 	out := maps.Clone(original)
 	if out == nil {
 		out = make(map[string]any)
 	}
 	for key, value := range patch {
-		if nested, ok := value.(map[string]any); ok {
+		if value == nil {
+			delete(out, key)
+		} else if nested, ok := value.(map[string]any); ok {
 			out[key] = expectedFields(fields(original[key]), nested)
 		} else {
 			out[key] = value
@@ -156,7 +171,7 @@ func expectedFields(original, patch map[string]any) map[string]any {
 
 func (w workloadTarget) exactPatch(original, result workload, body []byte) bool {
 	patch := decodeWorkload(body)
-	if patch.spec() == nil || !preservesMetadata(original, result) {
+	if patch == nil || (!w.mergeEdit() && patch.spec() == nil) || !preservesMetadata(original, result) {
 		return false
 	}
 	expected := workload(expectedFields(original, patch))
@@ -277,6 +292,10 @@ func (w workloadTarget) build(obj workload) ([]byte, string, *problem) {
 	var hint string
 	switch w.Action {
 	case "apply":
+		if w.mergeEdit() {
+			body, bad := w.mergeBody(obj)
+			return body, w.editHint(), bad
+		}
 		body, bad := w.applyBody(obj)
 		return body, "服务端 Apply 不强制夺取字段所有权。若需回滚，请以最新版本重新预览原始配置。", bad
 	case "scale":

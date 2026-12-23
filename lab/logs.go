@@ -11,6 +11,11 @@ import (
 // Only serve generated text. Previous logs require a container that has
 // restarted, and the optional replacement mode changes identity mid-read.
 func (l *lab) podLog(id string, pod obj, w http.ResponseWriter, r *http.Request, status func(int, string)) {
+	// Match apiserver content negotiation before handing off the text stream.
+	if r.Header.Get("Accept") == "text/plain" {
+		status(http.StatusNotAcceptable, "NotAcceptable")
+		return
+	}
 	mode := l.modeFor(id)
 	if mode == "logs-forbidden" {
 		status(http.StatusForbidden, "Forbidden")

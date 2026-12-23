@@ -20,6 +20,19 @@ struct ResourceDocument: Identifiable, Sendable {
     var truncated = false, fromEarlierConnection = false
     var loaded: Date?
     var requestPending = true
+    var supportsChanges: Bool { ["deployments", "statefulsets", "daemonsets"].contains(resource) }
+    var supportsYAMLEdit: Bool {
+        !isLog && !namespace.isEmpty
+            && (supportsChanges
+                || [
+                    "pods", "services", "ingresses", "replicasets", "jobs", "cronjobs", "persistentvolumeclaims",
+                    "configmaps",
+                ].contains(resource))
+    }
+    var canEditYAML: Bool {
+        supportsYAMLEdit && loaded != nil && !body.isEmpty && !truncated && error.isEmpty && !requestPending
+            && !fromEarlierConnection
+    }
     var label: String { isLog ? "日志" : "YAML" }
     var description: String {
         [resource, namespace, name].filter { !$0.isEmpty }.joined(separator: " / ") + " · " + label
@@ -290,6 +303,15 @@ struct DocumentPage: View {
                 )
                 .lineLimit(1).truncationMode(.middle).help(doc.description + "\n" + doc.uid)
                 Spacer(minLength: 2)
+                if doc.supportsYAMLEdit {
+                    Button {
+                        store.changeWindow(s, doc, .apply)
+                    } label: {
+                        Label("编辑", systemImage: "pencil")
+                    }
+                    .buttonStyle(.borderless).disabled(!s.isOnline || !doc.canEditYAML || loading != nil)
+                    .help("编辑当前资源的 YAML  ⇧⌘E")
+                }
                 if doc.resource == "pods" {
                     Button {
                         s.toggleBottomPane()
@@ -307,10 +329,12 @@ struct DocumentPage: View {
                         Label("对比", systemImage: "rectangle.split.2x1")
                     }
                     .buttonStyle(.borderless).help("比较不同实例的同类 YAML")
-                    if ["deployments", "statefulsets", "daemonsets"].contains(doc.resource) {
+                    if doc.supportsChanges {
                         Menu("变更…") {
                             ForEach(
-                                ChangeAction.allCases.filter { $0 != .scale || doc.resource != "daemonsets" },
+                                ChangeAction.allCases.filter {
+                                    $0 != .apply && ($0 != .scale || doc.resource != "daemonsets")
+                                },
                                 id: \.self
                             ) { action in
                                 Button(action.title) { store.changeWindow(s, doc, action) }
@@ -339,7 +363,7 @@ struct DocumentPage: View {
                     }
                 }.foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                YAMLWorkbench(text: .constant(doc.body), editable: false, rpc: nil)
+                YAMLWorkbench(text: .constant(doc.body), editable: false, rpc: nil, hasEditor: doc.supportsYAMLEdit)
             }
         }.font(.system(size: 12))
             .sheet(isPresented: $comparing) { CompareSheet(store: store, sourceID: s.id, tabID: doc.id) }

@@ -24,7 +24,7 @@ extension Workspace {
         _ s: Session, _ doc: ResourceDocument, _ action: ChangeAction
     ) -> ChangeWindow? {
         guard let rpc, s.isOnline, !doc.isLog, !doc.fromEarlierConnection,
-            ["deployments", "statefulsets", "daemonsets"].contains(doc.resource),
+            action == .apply ? doc.canEditYAML : doc.supportsChanges,
             let i = sessions.firstIndex(where: { $0.id == s.id && $0.generation == s.generation }),
             sessions[i].isOnline && sessions[i].profile == s.profile
         else {
@@ -63,7 +63,21 @@ extension Workspace {
     var initial: String
     var window: NSWindow?
     @Published var replicas = ""
-    @Published var yaml = ""
+    @Published var yaml = "" {
+        didSet {
+            window?.isDocumentEdited = hasDraft
+            if phase == "draft" && !info.isEmpty { info = "" }
+        }
+    }
+    private var originalYAML = ""
+    var hasDraft: Bool {
+        action == .apply && !originalYAML.isEmpty
+            && !["committed", "verified", "invalid", "ambiguous", "unverified", "checking"].contains(phase)
+            && !yaml.utf8.elementsEqual(originalYAML.utf8)
+    }
+    var awaitingResult: Bool { ["sending", "checking", "ambiguous", "unverified"].contains(phase) }
+    @Published private(set) var editHint = ""
+    @Published private(set) var outdated = false
     @Published var confirmation = ""
     @Published var previewVisible = false
     @Published var deletionAcknowledged = false
@@ -80,7 +94,8 @@ extension Workspace {
         guard phase == "draft" else { return false }
         switch action {
         case .scale: return (0...10000).contains(Int(replicas) ?? -1)
-        case .apply: return !version.isEmpty && !yaml.isEmpty && yaml.utf8.count <= 512 * 1024
+        case .apply:
+            return hasDraft && !outdated && !version.isEmpty && !yaml.isEmpty && yaml.utf8.count <= 512 * 1024
         default: return true
         }
     }
@@ -126,7 +141,37 @@ extension Workspace {
         }
         if action == .apply { run("editDocument") }
     }
-    func windowShouldClose(_ sender: NSWindow) -> Bool { phase != "sending" }
+    private func confirmDiscard(_ action: String) -> Bool {
+        guard hasDraft else { return true }
+        guard !qaMode else { return false }
+        let alert = NSAlert()
+        alert.messageText = "放弃对 " + target + " 的修改？"
+        alert.informativeText = "草稿仅保存在这个窗口中。" + action + "后无法恢复。"
+        alert.addButton(withTitle: "继续编辑").keyEquivalent = "\r"
+        alert.addButton(withTitle: "放弃并" + action).hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard !busy || phase != "sending" else { return false }
+        if awaitingResult {
+            guard !qaMode else { return false }
+            let alert = NSAlert()
+            alert.messageText = "变更结果仍待核对"
+            alert.informativeText = "关闭后将丢失本次核对回执。请先在原实例确认结果，避免重复提交。"
+            alert.addButton(withTitle: "继续核对")
+            alert.addButton(withTitle: "仍要关闭").hasDestructiveAction = true
+            return alert.runModal() == .alertSecondButtonReturn
+        }
+        return confirmDiscard("关闭")
+    }
+    func reloadDocument() {
+        guard action == .apply, phase == "draft", confirmDiscard("重新读取") else { return }
+        originalYAML = ""
+        yaml = ""
+        outdated = false
+        version = ""
+        run("editDocument")
+    }
     func windowWillClose(_ notification: Notification) {
         closed = true
         task?.cancel()
@@ -147,6 +192,7 @@ extension Workspace {
             let uncertain = ["sending", "ambiguous", "checking", "unverified"].contains(phase)
             task?.cancel()
             initial = ""
+            originalYAML = ""
             yaml = ""
             confirmation = ""
             preview = nil
@@ -163,6 +209,7 @@ extension Workspace {
             task?.cancel()
             preview = nil
             initial = ""
+            originalYAML = ""
             yaml = ""
             phase = "invalid"
             info = "原连接已断开或身份已改变。此窗口无法提交，请重新读取对象。"
@@ -238,8 +285,11 @@ extension Workspace {
                     self.info = "结果待确认。请核对服务端状态，切勿重复提交。"
                     self.record()
                 } else {
-                    self.phase = "error"
-                    self.info = "未能校验目标或获取预览。请重新读取资源。"
+                    self.phase = self.action == .apply && !self.version.isEmpty ? "draft" : "error"
+                    self.preview = nil
+                    self.confirmation = ""
+                    self.previewVisible = false
+                    self.info = "未能校验目标或获取预览。请检查连接后重试。"
                 }
             }
         }
@@ -248,6 +298,9 @@ extension Workspace {
         info = [response.error, response.hint].filter { !$0.isEmpty }.joined(separator: "  ")
         switch response.state {
         case "loaded" where phase == "loading":
+            editHint = response.hint
+            info = ""
+            originalYAML = response.before
             yaml = response.before
             version = response.resourceVersion
             phase = "draft"
@@ -259,12 +312,19 @@ extension Workspace {
         case "verified" where checking: phase = "verified"
         case "ambiguous": phase = "ambiguous"
         case "unverified": phase = "unverified"
+        case "error" where !checking && action == .apply && !version.isEmpty:
+            preview = nil
+            previewVisible = false
+            confirmation = ""
+            outdated = response.stage == "stale" || response.stage == "conflict"
+            phase = "draft"
         case "error" where !checking:
             phase =
                 ["config", "validation"].contains(response.stage) && !sending && phase == "validating"
                 ? "draft" : "error"
         default: phase = sending || checking ? "ambiguous" : "error"
         }
+        window?.isDocumentEdited = hasDraft
         if sending || checking { record() }
     }
     private func record() {

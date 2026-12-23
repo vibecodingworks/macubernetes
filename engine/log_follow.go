@@ -84,7 +84,7 @@ func (s *server) followLogs(parent context.Context, q readQuery, send func(textR
 	if bad != nil {
 		return bad
 	}
-	body, bad := k.getAs(ctx, endpoint, "text/plain", readStatus("pods/log"))
+	body, bad := k.getAs(ctx, endpoint, logAccept, readStatus("pods/log"))
 	if bad != nil {
 		return bad
 	}

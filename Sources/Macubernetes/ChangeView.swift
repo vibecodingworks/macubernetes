@@ -22,7 +22,7 @@ struct ChangeView: View {
         switch model.action {
         case .scale: return "设置期望副本数。缩至 0 会停止全部副本。"
         case .restart: return "将更新 Pod 模板中的重启时间。实际进度取决于工作负载的更新策略。"
-        case .apply: return "仅修改 spec 或标签。服务端会检查当前版本。"
+        case .apply: return model.editHint
         case .delete: return "删除此对象会影响它管理的 Pod。请先检查依赖和恢复方案。"
         }
     }
@@ -50,7 +50,7 @@ struct ChangeView: View {
             Divider()
             if model.phase == "draft" {
                 HStack {
-                    Text(instruction).font(.callout)
+                    Text(instruction).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                     Spacer()
                     if model.action == .scale {
                         TextField("副本数", text: $model.replicas).frame(width: 100)
@@ -91,8 +91,18 @@ struct ChangeView: View {
                     Spacer()
                     switch model.phase {
                     case "draft":
-                        Button("服务端预览") { model.prepare() }.buttonStyle(.borderedProminent).disabled(
-                            !model.canPreview)
+                        if model.action == .apply {
+                            if model.outdated {
+                                Button("重新读取…") { model.reloadDocument() }
+                            } else {
+                                Text("保存前将预览差异").foregroundStyle(.secondary).font(.callout)
+                                Button("保存…") { model.prepare() }.buttonStyle(.borderedProminent)
+                                    .disabled(!model.canPreview).help("预览本次更改  ⌘S")
+                            }
+                        } else {
+                            Button("服务端预览") { model.prepare() }.buttonStyle(.borderedProminent).disabled(
+                                !model.canPreview)
+                        }
                     case "preview":
                         Button("返回编辑") { model.revise() }
                         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -102,7 +112,7 @@ struct ChangeView: View {
                                 Text(remaining > 0 ? "预览剩余 \(remaining) 秒" : "预览已过期").monospacedDigit()
                                     .foregroundStyle(.secondary)
                                 Button(
-                                    model.action == .delete ? "删除" : "提交变更",
+                                    model.action == .delete ? "删除" : model.action == .apply ? "确认保存" : "提交变更",
                                     role: model.action == .delete ? .destructive : nil
                                 ) {
                                     model.submit()
