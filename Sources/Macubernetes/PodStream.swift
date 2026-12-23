@@ -14,9 +14,13 @@ struct StreamEvent: Decodable, Sendable {
 }
 
 extension Workspace {
-    @discardableResult func openStream(_ session: Session, _ pod: Pod, _ kind: StreamKind) -> PodStream? {
+    @discardableResult func openStream(_ session: Session, _ pod: Pod, _ kind: StreamKind)
+        -> PodStream?
+    {
         guard let rpc, session.isOnline, session.snapshot.index[pod.uid] != nil,
-            sessions.contains(where: { $0.id == session.id && $0.generation == session.generation && $0.isOnline })
+            sessions.contains(where: {
+                $0.id == session.id && $0.generation == session.generation && $0.isOnline
+            })
         else {
             alertText = "实例已断开，请重新连接后再操作。"
             return nil
@@ -36,6 +40,7 @@ extension Workspace {
 @MainActor final class PodStream: NSObject, ObservableObject, NSWindowDelegate, TerminalViewDelegate {
     enum Phase { case initial, starting, running, ended }
     let id = UUID().uuidString
+    let accessEpoch: UUID
     let profile: Profile, generation: UUID, pod: Pod, kind: StreamKind, rpc: EngineRPC
     private weak var workspace: Workspace?
     private(set) var window: NSWindow?
@@ -63,6 +68,7 @@ extension Workspace {
     init(owner: Workspace, session: Session, pod: Pod, rpc: EngineRPC, kind: StreamKind) {
         self.workspace = owner
         self.profile = session.profile
+        self.accessEpoch = session.accessEpoch
         self.generation = session.generation
         self.pod = pod
         self.rpc = rpc
@@ -78,8 +84,10 @@ extension Workspace {
         w.title = "\(kind.title) · \(profile.name) / \(pod.namespace) / \(pod.name)"
         w.isReleasedWhenClosed = false
         w.delegate = self
-        w.contentView = NSHostingView(
+        let host = NSHostingView(
             rootView: StreamPanel(stream: self).background(Color(nsColor: .windowBackgroundColor)))
+        host.sizingOptions = []
+        w.contentView = host
         w.contentMinSize = .init(width: isTTY ? 640 : 470, height: isTTY ? 340 : 220)
         w.setContentSize(.init(width: isTTY ? 844 : 470, height: isTTY ? 516 : 220))
         w.center()
@@ -98,6 +106,12 @@ extension Workspace {
         workspace?.streams.removeValue(forKey: id)
     }
     func verify(_ sessions: [Session]) {
+        if !sessions.contains(where: { $0.profile == profile && $0.accessEpoch == accessEpoch }) {
+            window?.contentView = NSHostingView(rootView: Text("目标或权限已变化，会话已清除。").padding())
+            finish("会话已清除")
+            DispatchQueue.main.async { [weak self] in self?.window?.close() }
+            return
+        }
         guard phase != .ended else { return }
         guard let s = sessions.first(where: { $0.id == profile.id && $0.generation == generation }),
             s.isOnline, s.profile == profile, let i = s.snapshot.index[pod.uid],
@@ -109,7 +123,8 @@ extension Workspace {
     }
     var valid: Bool {
         if kind == .terminal { return !container.isEmpty }
-        return (1...65535).contains(Int(remote) ?? -1) && (local.isEmpty || (1...65535).contains(Int(local) ?? -1))
+        return (1...65535).contains(Int(remote) ?? -1)
+            && (local.isEmpty || (1...65535).contains(Int(local) ?? -1))
     }
     func start() {
         guard phase == .initial, valid, let workspace else { return }
@@ -117,7 +132,8 @@ extension Workspace {
         guard phase == .initial else { return }
         phase = .starting
         message = "正在连接"
-        reader = Task { [weak self, kind, rpc, profile, id, pod, container, shell, columns, rows, local, remote] in
+        reader = Task {
+            [weak self, kind, rpc, profile, id, pod, container, shell, columns, rows, local, remote] in
             do {
                 let profileData = try await profile.runtimePayload()
                 let data: [String: Any] = [
@@ -127,7 +143,8 @@ extension Workspace {
                     "localPort": Int(local) ?? 0, "remotePort": Int(remote) ?? 0,
                 ]
                 try Task.checkCancellation()
-                let payload = String(decoding: try JSONSerialization.data(withJSONObject: data), as: UTF8.self)
+                let payload = String(
+                    decoding: try JSONSerialization.data(withJSONObject: data), as: UTF8.self)
                 for try await line in rpc.subscribe(payload, command: kind.rawValue) {
                     try Task.checkCancellation()
                     let e = try JSONDecoder().decode(StreamEvent.self, from: Data(line.utf8))

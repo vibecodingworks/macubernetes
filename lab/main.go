@@ -45,18 +45,21 @@ type fileInfo struct {
 }
 
 type lab struct {
-	files     fileInfo
-	start     time.Time
-	mode      atomic.Value
-	replaced  atomic.Value
-	n         int
-	log       *log.Logger
-	mu        sync.Mutex
-	sessions  map[net.Conn]struct{}
-	gateway   string
-	listeners []net.Listener
-	servers   []*http.Server
-	cancel    context.CancelFunc
+	files      fileInfo
+	start      time.Time
+	mode       atomic.Value
+	replaced   atomic.Value
+	secretGets atomic.Int64
+	opaque     opaqueStore
+	workloads  workloadStore
+	n          int
+	log        *log.Logger
+	mu         sync.Mutex
+	sessions   map[net.Conn]struct{}
+	gateway    string
+	listeners  []net.Listener
+	servers    []*http.Server
+	cancel     context.CancelFunc
 }
 
 func (l *lab) close() {
@@ -90,7 +93,11 @@ func (l *lab) switchMode(mode string) {
 	switch mode {
 	case "normal", "ssh-down", "blackhole", "api-down", "target-down", "forbidden", "nodes-forbidden", "namespaces-forbidden", "unauthorized", "gone",
 		"catalog-forbidden", "document-forbidden", "logs-forbidden", "replaced-during-log", "large-log", "streams-forbidden",
-		"replaced-before-stream", "replaced-during-stream", "metrics-unavailable", "metrics-forbidden":
+		"replaced-before-stream", "replaced-during-stream", "metrics-unavailable", "metrics-forbidden",
+		"secrets-forbidden", "reveal-forbidden", "reveal-replaced", "secrets-no-metadata",
+		"secret-immutable", "secret-owned", "secret-protected", "secret-nonopaque", "secret-helm",
+		"secret-managed", "secret-finalizer", "secret-mutated",
+		"write-forbidden", "write-conflict", "write-missing", "write-unknown", "write-stale":
 	default:
 		return
 	}

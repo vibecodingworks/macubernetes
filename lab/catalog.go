@@ -56,6 +56,7 @@ func discovery(path string) obj {
 			{"name": "pods", "kind": "Pod", "namespaced": true, "verbs": []string{"get", "list", "watch"}},
 			{"name": "nodes", "kind": "Node", "namespaced": false, "verbs": []string{"get", "list"}},
 			{"name": "namespaces", "kind": "Namespace", "namespaced": false, "verbs": []string{"get", "list"}},
+			{"name": "secrets", "kind": "Secret", "namespaced": true, "verbs": []string{"get", "list", "create", "patch", "delete"}},
 			{"name": "pods/log", "kind": "Pod", "namespaced": true, "verbs": []string{"get"}},
 		}
 	}
@@ -65,6 +66,9 @@ func discovery(path string) obj {
 		}
 		version = r.version
 		verbs := []string{"get", "list"}
+		if r.mutable() {
+			verbs = append(verbs, "patch", "delete")
+		}
 		if r.kind == "PodMetrics" {
 			verbs = []string{"list"}
 		}
@@ -133,12 +137,18 @@ func (l *lab) catalog(id, path string, watch bool, send func(any), status func(i
 			if ns != "" && podNamespace(i) != ns {
 				continue
 			}
-			item := l.sampleResource(id, r, i)
+			item := l.currentSample(id, r, i)
+			if item == nil {
+				continue
+			}
 			if name == "" {
 				items = append(items, item)
 				continue
 			}
 			if item["metadata"].(obj)["name"] == name {
+				if r.mutable() && mode == "write-stale" {
+					item = mergeFields(item, obj{"metadata": obj{"resourceVersion": "999999"}})
+				}
 				send(item)
 				return true
 			}
@@ -187,10 +197,17 @@ func (l *lab) sampleResource(id string, r catalogKind, i int) obj {
 		spec := obj{"replicas": want, "selector": selector, "template": template}
 		if r.kind == "StatefulSet" {
 			spec["serviceName"] = app
+			if app == "registry" {
+				spec["updateStrategy"] = obj{"type": "OnDelete"}
+			}
+		}
+		if r.kind == "Deployment" && app == "ingress" {
+			meta["annotations"] = obj{"macubernetes.io/protect-delete": "true"}
 		}
 		item["spec"] = spec
 		item["status"] = obj{"replicas": want, "readyReplicas": ready, "updatedReplicas": want, "availableReplicas": ready, "currentReplicas": want}
 	case "DaemonSet":
+		meta["annotations"] = obj{daemonGeneration: "1"}
 		item["spec"] = obj{"selector": selector, "template": template}
 		item["status"] = obj{"desiredNumberScheduled": 4, "currentNumberScheduled": 4, "numberReady": 4, "numberAvailable": 4, "updatedNumberScheduled": 4}
 	case "CronJob", "Job":

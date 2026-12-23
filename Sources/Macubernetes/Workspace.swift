@@ -8,7 +8,8 @@ private final class Worker {
     init(_ name: String, _ args: [String]) throws {
         process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/" + name)
         process.arguments = args
-        if qaMode && name == "kube-engine", let home = SelfCheckPaths.sandbox {
+        if qaMode && name == "kube-engine" {
+            guard let home = SelfCheckPaths.sandbox else { throw Failure("无法创建隔离的自检目录") }
             var env = ProcessInfo.processInfo.environment
             env["HOME"] = home.path
             env["KUBECONFIG"] = home.appendingPathComponent(".kube/config").path
@@ -42,9 +43,13 @@ final class Workspace: ObservableObject {
         }
     }
     let folders = InstanceFolders()
+    var changes = [UUID: ChangeWindow]()
     var streams = [String: PodStream]()
     @Published var sessions: [Session] = [] {
         didSet {
+            if !changes.isEmpty {
+                for item in changes.values { item.validate(sessions) }
+            }
             if !streams.isEmpty {
                 for stream in streams.values { stream.verify(sessions) }
             }
@@ -63,7 +68,8 @@ final class Workspace: ObservableObject {
     private var engine: Worker?, lab: Worker?
     private var epoch = UUID(), labEpoch = UUID(), directory: URL?
     private var subscriptions: [String: Task<Void, Never>] = [:]
-    private let storage = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    private let storage = FileManager.default.urls(
+        for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Macubernetes")
     private var canWrite = true
     var index: Int? { sessions.firstIndex { $0.id == selection } }
@@ -135,7 +141,9 @@ final class Workspace: ObservableObject {
         lab?.stop()
         do {
             var args = ["-stdio"]
-            if qaMode, let n = ProcessInfo.processInfo.environment["KH_QA_PODS"], ["1000", "10000"].contains(n) {
+            if qaMode, let n = ProcessInfo.processInfo.environment["KH_QA_PODS"],
+                ["1000", "10000"].contains(n)
+            {
                 args += ["-pods", n]
             }
             let helper = try Worker("kube-lab", args)
@@ -163,18 +171,22 @@ final class Workspace: ObservableObject {
                 demo = .normal
                 let tunnel = Profile(
                     id: "tunnel", name: "Lab Alpha", file: c.kubeconfig, context: "tunnel-lab", ssh: true,
-                    sshConfig: c.ssh_config, sshKnownHosts: c.known_hosts, host: "kh-lab", demo: true)
+                    sshConfig: c.sshConfig, sshKnownHosts: c.knownHosts, host: "kh-lab", demo: true)
                 let direct = Profile(
                     id: "direct", name: "Lab Beta", file: c.kubeconfig, context: "direct-lab", demo: true)
                 sessions.removeAll { $0.profile.demo }
                 sessions.insert(
-                    contentsOf: [Session(profile: tunnel, active: true), Session(profile: direct, active: true)]
-                        .map(layout.restoring),
+                    contentsOf: [
+                        Session(profile: tunnel, active: true), Session(profile: direct, active: true),
+                    ]
+                    .map(layout.restoring),
                     at: 0)
                 if index == nil { selection = "tunnel" }
                 connect("tunnel")
                 connect("direct")
-                while run == labEpoch && helper.process.isRunning { try? await Task.sleep(for: .seconds(1)) }
+                while run == labEpoch && helper.process.isRunning {
+                    try? await Task.sleep(for: .seconds(1))
+                }
                 if run == labEpoch { labStatus = "本机实验进程已退出" }
             }
         } catch { labStatus = "无法启动本机实验环境" }
@@ -237,7 +249,9 @@ final class Workspace: ObservableObject {
                     }
                     guard helper.process.isRunning else { throw Failure("引擎启动失败") }
                     let client = try EngineRPC(path: path, token: token)
-                    guard try await client.call("ping", "", timeout: 3) == "pong" else { throw Failure("握手失败") }
+                    guard try await client.call("ping", "", timeout: 3) == "pong" else {
+                        throw Failure("握手失败")
+                    }
                     guard run == epoch else {
                         client.shutdown()
                         return
@@ -288,7 +302,8 @@ final class Workspace: ObservableObject {
             } catch {
                 if !Task.isCancelled {
                     let failure = Event(
-                        state: "blocked", stage: "config", message: error.localizedDescription, retry: 0, pods: nil,
+                        state: "blocked", stage: "config", message: error.localizedDescription, retry: 0,
+                        pods: nil,
                         server: "", version: "")
                     await self?.accept(id, generation, failure)
                 }
@@ -309,19 +324,25 @@ final class Workspace: ObservableObject {
         }
     }
     private func accept(_ id: String, _ generation: UUID, _ e: Event, prepared: PodSnapshot? = nil) {
-        guard let i = sessions.firstIndex(where: { $0.id == id && $0.generation == generation }) else { return }
+        guard let i = sessions.firstIndex(where: { $0.id == id && $0.generation == generation }) else {
+            return
+        }
         if qaMode && sessions[i].state != e.state { print(id, e.state, e.stage, e.message) }
         sessions[i].apply(e, prepared: prepared)
         if e.state == "blocked" { sessions[i].active = false }
     }
     private func lost(_ id: String, _ generation: UUID) {
-        guard let i = sessions.firstIndex(where: { $0.id == id && $0.generation == generation }) else { return }
+        guard let i = sessions.firstIndex(where: { $0.id == id && $0.generation == generation }) else {
+            return
+        }
         sessions[i].state = "retrying"
         sessions[i].message = "订阅中断，正在重新连接"
         sessions[i].log("RPC", sessions[i].message, true)
         Task {
             try? await Task.sleep(for: .seconds(2))
-            if sessions.contains(where: { $0.id == id && $0.generation == generation && $0.active }) { connect(id) }
+            if sessions.contains(where: { $0.id == id && $0.generation == generation && $0.active }) {
+                connect(id)
+            }
         }
     }
     func pause(_ id: String) {

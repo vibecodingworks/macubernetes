@@ -39,7 +39,8 @@ struct CatalogSnapshot: Sendable {
         self.items = items
         namespaces = Set(items.map(\.namespace))
         terms = items.map {
-            [$0.name, $0.namespace, $0.status, $0.ready, $0.detail].joined(separator: "\u{0}").lowercased()
+            [$0.name, $0.namespace, $0.status, $0.ready, $0.detail].joined(separator: "\u{0}")
+                .lowercased()
         }
     }
 
@@ -58,6 +59,12 @@ struct CatalogSnapshot: Sendable {
 /// Each Session owns a separate listing per route. A complete list can be
 /// narrowed offline, but a namespace-only response cannot stand in for it.
 struct CatalogListing {
+    private(set) var revision: UUID?
+    mutating func invalidate() {
+        revision = UUID()
+        snapshots.removeAll()
+        updateItems()
+    }
     private var snapshots: [String: CatalogSnapshot] = [:]
     private(set) var namespace = ""
     private(set) var items: [CatalogItem] = []
@@ -108,7 +115,8 @@ struct CatalogListing {
 
     private mutating func updateItems() {
         updated = snapshot?.updated
-        items = snapshots[namespace]?.items ?? snapshots[""]?.filter(namespace: namespace, search: "") ?? []
+        items =
+            snapshots[namespace]?.items ?? snapshots[""]?.filter(namespace: namespace, search: "") ?? []
         refilter()
     }
 
@@ -129,7 +137,8 @@ struct CatalogResponse: Sendable {
         let stage: String
     }
 
-    static func fetch(_ rpc: EngineRPC, profile: Profile, resource: String, namespace: String) async throws -> Self
+    static func fetch(_ rpc: EngineRPC, profile: Profile, resource: String, namespace: String)
+        async throws -> Self
     {
         try Task.checkCancellation()
         // runtimePayload decrypts a managed kubeconfig only for the outgoing request.

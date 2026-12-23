@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"syscall"
 	"time"
@@ -25,11 +26,14 @@ import (
 
 type server struct {
 	pb.UnimplementedEngineServer
-	token   string
-	mu      sync.Mutex
-	next    uint64
-	active  map[string]subscription
-	streams map[string]*podStream
+	token       string
+	mu          sync.Mutex
+	next        uint64
+	active      map[string]subscription
+	streams     map[string]*podStream
+	mutations   map[string]mutationPlan
+	secretPlans map[string]secretReceipt
+	secretBusy  int
 }
 type subscription struct {
 	generation uint64
@@ -65,6 +69,16 @@ func (s *server) Call(ctx context.Context, q *pb.Request) (*pb.Response, error) 
 		return &pb.Response{Payload: "pong"}, nil
 	}
 	switch q.Command {
+	case "secretKeys", "previewSecret", "commitSecret", "checkSecret":
+		return payload(s.opaque(ctx, q.Command, q.Payload), nil)
+	case "helm", "secrets", "revealSecret":
+		return payload(s.extras(ctx, q.Command, q.Payload), nil)
+	case "editDocument", "previewMutation", "commitMutation", "checkMutation":
+		var request mutationRequest
+		if json.Unmarshal([]byte(q.Payload), &request) != nil {
+			return nil, status.Error(codes.InvalidArgument, "Invalid workload change")
+		}
+		return payload(s.mutate(ctx, q.Command, request), nil)
 	case "terminalInput", "terminalResize", "streamClose":
 		return s.streamControl(ctx, q)
 	case "catalog", "document", "podLogs":
@@ -197,6 +211,7 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+	defer releaseRuntimeDirectory(*socket, info)
 	defer l.Close()
 	if err := os.Chmod(*socket, 0600); err != nil {
 		return err
@@ -236,5 +251,17 @@ func main() {
 	if err := serve(); err != nil {
 		fmt.Fprintln(os.Stderr, "engine:", err)
 		os.Exit(1)
+	}
+}
+
+// A disconnected GUI cannot reap its empty runtime directory. Only remove
+// the directory created for this exact socket, never an arbitrary parent.
+func releaseRuntimeDirectory(socket string, first os.FileInfo) {
+	if !regexp.MustCompile(`^/tmp/kh-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/rpc$`).MatchString(socket) {
+		return
+	}
+	dir := filepath.Dir(socket)
+	if info, err := os.Lstat(dir); err == nil && info.IsDir() && os.SameFile(first, info) {
+		_ = syscall.Rmdir(dir)
 	}
 }

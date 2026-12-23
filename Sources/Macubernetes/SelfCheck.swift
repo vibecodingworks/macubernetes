@@ -9,7 +9,9 @@ extension AppDelegate {
         else { return }
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
-        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw Failure("bitmap") }
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw Failure("bitmap")
+        }
         view.cacheDisplay(in: view.bounds, to: bitmap)
         let data = bitmap.representation(using: .png, properties: [:])
         try data?.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
@@ -30,16 +32,32 @@ extension AppDelegate {
             try await until("dual cluster") {
                 w.sessions.count == 2 && w.sessions.allSatisfy { $0.isOnline && !$0.pods.isEmpty }
             }
+            var resume = w.sessions[1]
+            resume.state = "retrying"
+            resume.retryDate = Date().addingTimeInterval(30)
+            guard !ResumeObserver.eligible(resume) else { throw Failure("retry lab on path change") }
+            resume.profile.demo = false
+            guard ResumeObserver.eligible(resume) else { throw Failure("retry after wake") }
+            for status in ["paused", "blocked", "online", "connecting", "engine"] {
+                resume.state = status
+                guard !ResumeObserver.eligible(resume) else { throw Failure("invalid wake retry") }
+            }
+            print("PASS wake retry eligibility")
             var sample = w.sessions[1]
             sample.route = .events
             sample.showDock = true
             sample.profile.file = "should-never-be-stored"
             var layout = WorkspaceLayout()
+            guard layout.storageExpanded && Route.storage.prefix(2).elementsEqual([.configmaps, .secrets]) else {
+                throw Failure("config/secrets navigation")
+            }
+            layout.storageExpanded = false
             layout.navWidth = 1200
             let encoded = try layout.encoded([sample], selection: sample.id)
             let restored = WorkspaceLayout.decode(encoded)
             let pane = restored.restoring(w.sessions[1])
-            guard restored.last == sample.id, restored.navWidth == 285, pane.showDock, pane.route == .events,
+            guard !restored.storageExpanded, restored.last == sample.id, restored.navWidth == 285, pane.showDock,
+                pane.route == .events,
                 !String(decoding: encoded, as: UTF8.self).contains(sample.profile.file),
                 w.orderedInstances == ["tunnel", "direct"]
             else { throw Failure("workspace layout") }
@@ -56,7 +74,9 @@ extension AppDelegate {
             try w.folders.rename(group, to: "Development")
             try await Task.sleep(for: .milliseconds(250))
             try snapshot("folder")
-            guard ids.allSatisfy({ w.folders.folderID(for: $0) == group }) else { throw Failure("folder move") }
+            guard ids.allSatisfy({ w.folders.folderID(for: $0) == group }) else {
+                throw Failure("folder move")
+            }
             w.folders.remove(group)
             guard ids == w.sessions.map(\.id), ids.allSatisfy({ w.folders.folderID(for: $0) == nil }),
                 w.sessions.allSatisfy({ $0.isOnline })
@@ -82,6 +102,8 @@ extension AppDelegate {
             }
             w.sessions[0].route = .pods
             try await checkReading()
+            try await checkChanges()
+            try await checkOpaque()
             let tunnel = w.sessions[0].profile
             guard let client = w.rpc else { throw Failure("rpc") }
             let contexts = try await client.call("inspect", tunnel.payload, timeout: 5)
@@ -118,13 +140,16 @@ extension AppDelegate {
                     && w.current?.pods.allSatisfy { $0.namespace == "default" } == true
                     && w.current?.pods.isEmpty == false
             }
-            let nsReply = try await client.call("namespaces", try await active.runtimePayload(), timeout: 12)
+            let nsReply = try await client.call(
+                "namespaces", try await active.runtimePayload(), timeout: 12)
             guard nsReply.contains("sandbox") else { throw Failure("managed namespace read") }
             var modified = active
             modified.name = "Private copy"
             let changed = localText + "\n"
             try await w.saveDraft(modified, contents: changed)
-            try await until("managed config update") { w.current?.id == modified.id && w.current?.isOnline == true }
+            try await until("managed config update") {
+                w.current?.id == modified.id && w.current?.isOnline == true
+            }
             guard let replacement = w.current?.profile, let newID = replacement.managedID, newID != id,
                 try await ConfigVault.shared.read(newID) == changed
             else { throw Failure("vault update") }
@@ -170,7 +195,9 @@ extension AppDelegate {
             w.sessions[0].selectedTab = nil
             print("PASS offline log revisit")
             w.sessions[0].search = "api-gateway"
-            guard !w.sessions[0].filtered.isEmpty && w.sessions[0].filtered.count < w.sessions[0].pods.count else {
+            guard
+                !w.sessions[0].filtered.isEmpty && w.sessions[0].filtered.count < w.sessions[0].pods.count
+            else {
                 throw Failure("offline filtering")
             }
             w.sessions[0].search = ""
@@ -194,7 +221,9 @@ extension AppDelegate {
                     throw Failure("switch")
                 }
             }
-            print("PASS 30 warm selections + layout, not physical frame time, p95", Int(timings.sorted()[28]), "ms")
+            print(
+                "PASS 30 warm selections + layout, not physical frame time, p95", Int(timings.sorted()[28]),
+                "ms")
             if ProcessInfo.processInfo.environment["KH_QA_LONG_STALL"] == "1" {
                 let previous = w.sessions[1].updated
                 w.selection = "tunnel"
@@ -205,9 +234,11 @@ extension AppDelegate {
                 var gaps: [Double] = []
                 while ProcessInfo.processInfo.systemUptime - stalledAt < 60 {
                     let now = ProcessInfo.processInfo.systemUptime
-                    try await Task.sleep(for: .milliseconds(100))
+                    try await Task.sleep(for: .milliseconds(100), tolerance: .milliseconds(3))
                     gaps.append(ProcessInfo.processInfo.systemUptime - now)
-                    guard w.sessions[0].stale, w.sessions[1].isOnline else { throw Failure("long stall isolation") }
+                    guard w.sessions[0].stale, w.sessions[1].isOnline else {
+                        throw Failure("long stall isolation")
+                    }
                 }
                 guard w.sessions[1].updated != previous else { throw Failure("healthy watch silent") }
                 print(
@@ -234,7 +265,10 @@ extension AppDelegate {
                     w.pid != nil && w.pid != old && w.sessions.allSatisfy { $0.isOnline }
                 }
             }
-            print("PASS Macubernetes", Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "development")
+            try await endurance()
+            print(
+                "PASS Macubernetes",
+                Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "development")
             w.shutdown()
             if let dir = SelfCheckPaths.sandbox { try? FileManager.default.removeItem(at: dir) }
             try? await Task.sleep(for: .milliseconds(900))

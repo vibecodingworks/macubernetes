@@ -4,19 +4,24 @@ import Transport
 
 struct Profile: Codable, Identifiable, Equatable, Sendable {
     var id = UUID().uuidString, name = "", file = "", context = "", namespace = ""
-    var ssh = false, sshConfig = "", sshKnownHosts = "", host = "", user = "", port = "", key = "", target = "",
+    var ssh = false, sshConfig = "", sshKnownHosts = "", host = "", user = "", port = "", key = "",
+        target = "",
         tlsName = ""
     var trustExec = false, demo = false, execDigest = ""
     var baseDir: String?
     var badge: String { String(name.prefix(3)).uppercased() }
-    var payload: String { String(decoding: (try? JSONEncoder().encode(self)) ?? Data(), as: UTF8.self) }
+    var payload: String {
+        String(decoding: (try? JSONEncoder().encode(self)) ?? Data(), as: UTF8.self)
+    }
 }
 struct ClusterInfo: Codable, Identifiable {
-    var name: String, server: String, user: String, namespace: String, exec: String, execDigest: String
+    var name: String, server: String, user: String, namespace: String, exec: String,
+        execDigest: String
     var id: String { name }
 }
 struct Pod: Codable, Identifiable, Equatable, Sendable {
-    var uid: String, name: String, namespace: String, node: String, ip: String, ready: String, phase: String
+    var uid: String, name: String, namespace: String, node: String, ip: String, ready: String,
+        phase: String
     var restarts: Int, created: Int64, containers: [String]?, images: [String]?
     var id: String { uid }
     var running: Bool { ["Running", "Succeeded", "Completed"].contains(phase) }
@@ -46,6 +51,8 @@ enum Route: String, CaseIterable, Identifiable {
     case services = "Services"
     case ingresses = "Ingresses"
     case events = "Events"
+    case helm = "Helm"
+    case secrets = "Secrets"
     case podmetrics = "PodMetrics"
     case configmaps = "ConfigMaps"
     case persistentvolumeclaims = "PersistentVolumeClaims"
@@ -56,7 +63,9 @@ enum Route: String, CaseIterable, Identifiable {
     case clusterroles = "ClusterRoles"
     case clusterrolebindings = "ClusterRoleBindings"
     case customresourcedefinitions = "CustomResourceDefinitions"
-    static let storage: [Route] = [.configmaps, .persistentvolumeclaims, .persistentvolumes, .storageclasses]
+    static let storage: [Route] = [
+        .configmaps, .secrets, .persistentvolumeclaims, .persistentvolumes, .storageclasses,
+    ]
     static let access: [Route] = [.roles, .rolebindings, .clusterroles, .clusterrolebindings]
     static let extras: [Route] = [.podmetrics, .customresourcedefinitions] + storage + access
     var navigatorTitle: String {
@@ -73,7 +82,8 @@ enum Route: String, CaseIterable, Identifiable {
     ]
     static let network: [Route] = [.services, .ingresses]
     var isCatalog: Bool {
-        Self.extras.contains(self) || self == .events || Self.network.contains(self)
+        (Self.extras.contains(self) && self != .secrets) || self == .events
+            || Self.network.contains(self)
             || (self != .pods && Self.workloads.contains(self))
     }
     case connection = "连接诊断"
@@ -93,6 +103,8 @@ enum Route: String, CaseIterable, Identifiable {
         case .services: return "network"
         case .ingresses: return "arrow.down.right.and.arrow.up.left"
         case .events: return "list.bullet.rectangle"
+        case .secrets: return "lock"
+        case .helm: return "shippingbox"
         case .configmaps: return "doc.text"
         case .persistentvolumeclaims: return "externaldrive.badge.checkmark"
         case .persistentvolumes: return "externaldrive"
@@ -111,7 +123,8 @@ struct LogItem: Identifiable {
 }
 func clockStamp(_ date: Date?) -> String {
     guard let d = date else { return "—" }
-    return d.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
+    return d.formatted(
+        .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
 }
 
 struct Session: Identifiable {
@@ -129,6 +142,7 @@ struct Session: Identifiable {
     var stage = "", message = "", server = "", version = ""
     var logs = [LogItem](), changes = [LogItem]()
     var updated: Date?, retryDate: Date?
+    var accessEpoch = UUID()
     var snapshot: PodSnapshot = .empty
     var pods: [Pod] { snapshot.rows }
     var selected: String?
@@ -151,7 +165,8 @@ struct Session: Identifiable {
     var tint: Color {
         isOnline
             ? .khGreen
-            : (state == "blocked" ? .red : (state == "idle" || state == "paused" ? .secondary : .khOrange))
+            : (state == "blocked"
+                ? .red : (state == "idle" || state == "paused" ? .secondary : .khOrange))
     }
     var stateText: String {
         switch state {
@@ -171,6 +186,7 @@ struct Session: Identifiable {
         filtered = snapshot.filter(namespace: space, node: node, query: search)
     }
     mutating func clearSensitiveSnapshots() {
+        accessEpoch = UUID()
         snapshot = .empty
         filtered = []
         updated = nil
@@ -203,9 +219,12 @@ struct Session: Identifiable {
         }
         if let next = prepared {
             if updated == nil {
-                changes.append(.init(stage: "LIST", message: "已载入 \(next.rows.count) 个 Pod", warning: false))
+                changes.append(
+                    .init(stage: "LIST", message: "已载入 \(next.rows.count) 个 Pod", warning: false))
             } else {
-                for line in next.changes { changes.append(.init(stage: "WATCH", message: line, warning: false)) }
+                for line in next.changes {
+                    changes.append(.init(stage: "WATCH", message: line, warning: false))
+                }
             }
             if changes.count > 120 { changes.removeFirst(changes.count - 120) }
             snapshot = next
@@ -227,16 +246,27 @@ extension Color {
     static let panel = Color(nsColor: .controlBackgroundColor)
     static let line = Color(nsColor: .separatorColor)
 }
-struct PreviewConfig: Decodable { let dir: String, kubeconfig: String, ssh_config: String, known_hosts: String }
+struct PreviewConfig: Decodable {
+    let dir: String, kubeconfig: String, sshConfig: String, knownHosts: String
+    private enum CodingKeys: String, CodingKey {
+        case dir, kubeconfig
+        case sshConfig = "ssh_config"
+        case knownHosts = "known_hosts"
+    }
+}
 enum DemoMode: String, CaseIterable, Identifiable {
     case normal, blackhole
     case down = "ssh-down"
+    case conflict = "write-conflict"
+    case unknown = "write-unknown"
     var id: String { rawValue }
     var title: String {
         switch self {
         case .normal: return "网络正常"
         case .blackhole: return "API 无响应"
         case .down: return "SSH 断开"
+        case .conflict: return "提交版本冲突"
+        case .unknown: return "写入后丢失响应"
         }
     }
 }

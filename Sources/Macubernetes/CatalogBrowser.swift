@@ -13,6 +13,7 @@ private struct CatalogRequest: Equatable {
     let online: Bool
     let engine: ObjectIdentifier?
     let refresh: UUID
+    let revision: UUID?
 }
 
 struct CatalogBrowser: View {
@@ -30,10 +31,13 @@ struct CatalogBrowser: View {
     private var request: CatalogRequest {
         CatalogRequest(
             id: s.id, generation: s.generation, route: s.route, namespace: page.namespace,
-            online: s.isOnline, engine: store.rpc.map(ObjectIdentifier.init), refresh: refresh)
+            online: s.isOnline, engine: store.rpc.map(ObjectIdentifier.init), refresh: refresh,
+            revision: page.revision)
     }
 
-    private func binding<Value: Equatable>(_ path: WritableKeyPath<CatalogListing, Value>) -> Binding<Value> {
+    private func binding<Value: Equatable>(_ path: WritableKeyPath<CatalogListing, Value>) -> Binding<
+        Value
+    > {
         let route = s.route
         let scope = page.namespace
         return Binding(
@@ -63,7 +67,8 @@ struct CatalogBrowser: View {
                 empty(listing)
             } else {
                 CatalogTable(
-                    route: key.route, rows: listing.filtered, selected: binding(\.selected), online: key.online,
+                    route: key.route, rows: listing.filtered, selected: binding(\.selected),
+                    online: key.online,
                     open: { id in
                         guard request == key else { return }
                         showYAML(id)
@@ -71,10 +76,13 @@ struct CatalogBrowser: View {
                 ).id([key.id, key.route.rawValue, key.namespace])
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("MacubernetesSearch"))) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("MacubernetesSearch"))) {
+            _ in
             focused = true
         }
-        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("MacubernetesDirectoryRefresh"))) {
+        .onReceive(
+            NotificationCenter.default.publisher(for: Notification.Name("MacubernetesDirectoryRefresh"))
+        ) {
             _ in
             if s.isOnline && !restricted { refresh = UUID() }
         }
@@ -117,7 +125,8 @@ struct CatalogBrowser: View {
                 }
             }
             .padding(.horizontal, 6).frame(minWidth: 95, idealWidth: 156, maxWidth: 190, minHeight: 22)
-            .overlay(Rectangle().strokeBorder(focused ? Color.accentColor : Color.line).allowsHitTesting(false))
+            .overlay(
+                Rectangle().strokeBorder(focused ? Color.accentColor : Color.line).allowsHitTesting(false))
             if s.route == .podmetrics {
                 if let date = listing.updated, s.isOnline, listing.error.isEmpty {
                     Text(clockStamp(date)).monospacedDigit().foregroundStyle(.secondary)
@@ -236,7 +245,8 @@ struct CatalogBrowser: View {
     }
 
     private func showYAML(_ id: String) {
-        guard s.route != .podmetrics, !restricted, s.isOnline, store.selection == s.id, s.currentDocument == nil,
+        guard s.route != .podmetrics, !restricted, s.isOnline, store.selection == s.id,
+            s.currentDocument == nil,
             let item = page.filtered.first(where: { $0.id == id })
         else { return }
         binding(\.selected).wrappedValue = id
@@ -284,7 +294,8 @@ private struct CatalogTable: View {
         case .podmetrics: return ("CPU", "Memory", "Window · Containers")
         case .configmaps: return ("Mode", "Keys", "Key names")
         case .persistentvolumeclaims: return ("Status", "Capacity", "Storage class · Access · Volume")
-        case .persistentvolumes: return ("Status", "Capacity", "Storage class · Access · Claim · Reclaim")
+        case .persistentvolumes:
+            return ("Status", "Capacity", "Storage class · Access · Claim · Reclaim")
         case .storageclasses: return ("Reclaim", "Binding mode", "Provisioner")
         case .roles, .clusterroles: return ("Rules", "Verbs", "Resources")
         case .rolebindings, .clusterrolebindings: return ("Kind", "Subjects", "Role reference")
@@ -300,8 +311,11 @@ private struct CatalogTable: View {
 
     var body: some View {
         let labels = headings
-        let wide = [Route.services, .ingresses, .storageclasses, .roles, .clusterroles, .customresourcedefinitions]
-            .contains(route)
+        let wide = [
+            Route.services, .ingresses, .storageclasses, .roles, .clusterroles,
+            .customresourcedefinitions,
+        ]
+        .contains(route)
         Table(rows, selection: $selected) {
             TableColumn("Name") { item in
                 Text(item.name).truncationMode(.middle).help(item.name)
@@ -327,7 +341,9 @@ private struct CatalogTable: View {
         .tableStyle(.inset(alternatesRowBackgrounds: false))
         .font(.system(size: 12)).lineLimit(1).environment(\.defaultMinListRowHeight, 24)
         .contextMenu(forSelectionType: String.self) { ids in
-            if route != .podmetrics, let id = ids.first { Button("查看 YAML") { open(id) }.disabled(!online) }
+            if route != .podmetrics, let id = ids.first {
+                Button("查看 YAML") { open(id) }.disabled(!online)
+            }
         } primaryAction: { ids in
             if online, route != .podmetrics, let id = ids.first { open(id) }
         }
@@ -336,7 +352,8 @@ private struct CatalogTable: View {
     private func value(_ text: String) -> String { text.isEmpty ? "—" : text }
     private func tint(_ text: String) -> Color {
         switch text {
-        case "Ready", "Complete", "Running", "Scheduled", "Bound", "Available", "Established": return .khGreen
+        case "Ready", "Complete", "Running", "Scheduled", "Bound", "Available", "Established":
+            return .khGreen
         case "Progressing", "Warning", "Pending", "Released": return .khOrange
         case "Degraded", "Failed", "Lost": return .red
         case "Paused", "ScaledDown", "Suspended": return .secondary

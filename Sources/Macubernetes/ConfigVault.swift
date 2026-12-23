@@ -13,7 +13,8 @@ actor ConfigVault {
 
     private init() {
         let preview =
-            CommandLine.arguments.contains("--self-check") || CommandLine.arguments.contains("--preview-only")
+            CommandLine.arguments.contains("--self-check")
+            || CommandLine.arguments.contains("--preview-only")
         previewKey = preview ? SymmetricKey(size: .bits256) : nil
     }
 
@@ -37,7 +38,8 @@ actor ConfigVault {
             let groups =
                 SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) as? [String]
             let appID =
-                SecTaskCopyValueForEntitlement(task, "com.apple.application-identifier" as CFString, nil) as? String
+                SecTaskCopyValueForEntitlement(task, "com.apple.application-identifier" as CFString, nil)
+                as? String
             return groups?.isEmpty == false || appID?.isEmpty == false ? .protected : .login
         }
     }
@@ -75,7 +77,9 @@ actor ConfigVault {
         let generated = SymmetricKey(size: .bits256)
         item[kSecValueData] = generated.withUnsafeBytes { Data($0) }
         item[kSecAttrLabel] = "Macubernetes 配置密钥"
-        if backend == .protected { item[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly }
+        if backend == .protected {
+            item[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        }
         switch SecItemAdd(item as CFDictionary, nil) {
         case errSecSuccess: return generated
         case errSecDuplicateItem: return try key(for: backend, create: false)  // another instance won
@@ -92,7 +96,8 @@ actor ConfigVault {
             if let temporaryDirectory {
                 base = temporaryDirectory
             } else {
-                let folder = fs.temporaryDirectory.appendingPathComponent("Macubernetes-" + UUID().uuidString)
+                let folder = (SelfCheckPaths.sandbox ?? fs.temporaryDirectory).appendingPathComponent(
+                    "Macubernetes-" + UUID().uuidString)
                 guard mkdir(folder.path, 0o700) == 0 else { throw VaultError.disk }
                 atexit_b { try? FileManager.default.removeItem(at: folder) }
                 temporaryDirectory = folder
@@ -124,7 +129,8 @@ actor ConfigVault {
     }
 
     private func checkedID(_ id: String) throws -> String {
-        guard id.utf8.count == 36, let uuid = UUID(uuidString: id), uuid.uuidString == id.uppercased() else {
+        guard id.utf8.count == 36, let uuid = UUID(uuidString: id), uuid.uuidString == id.uppercased()
+        else {
             throw VaultError("配置编号无效。")
         }
         return uuid.uuidString
@@ -142,8 +148,10 @@ actor ConfigVault {
         let backend: Backend = previewKey == nil ? .current : .preview
         let master = try key(for: backend, create: true)
         guard
-            let sealed = try? AES.GCM.seal(Data(text.utf8), using: master, authenticating: context(id, backend))
-                .combined
+            let sealed = try? AES.GCM.seal(
+                Data(text.utf8), using: master, authenticating: context(id, backend)
+            )
+            .combined
         else { throw VaultError("无法加密配置。") }
 
         let filename = id + ".vault"

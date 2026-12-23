@@ -44,7 +44,8 @@ struct ResourceDocument: Identifiable, Sendable {
         try Task.checkCancellation()
         let raw = try await rpc.call(
             isLog ? "podLogs" : "document",
-            String(decoding: try JSONSerialization.data(withJSONObject: input), as: UTF8.self), timeout: 12)
+            String(decoding: try JSONSerialization.data(withJSONObject: input), as: UTF8.self),
+            timeout: 12)
         try Task.checkCancellation()
         return try JSONDecoder().decode(DocumentReply.self, from: Data(raw.utf8))
     }
@@ -97,7 +98,8 @@ extension Session {
     }
 
     mutating func received(_ result: DocumentReply, for doc: ResourceDocument) {
-        guard let i = documents.firstIndex(where: { $0.id == doc.id && $0.revision == doc.revision }) else {
+        guard let i = documents.firstIndex(where: { $0.id == doc.id && $0.revision == doc.revision })
+        else {
             return
         }
         if result.stage == "auth" {
@@ -124,7 +126,7 @@ extension Session {
         if result.error.isEmpty {
             documents[i].loaded = Date()
             documents[i].fromEarlierConnection = false
-            if documents[i].body != result.text || documents[i].displayed == nil {
+            if !documents[i].body.utf8.elementsEqual(result.text.utf8) || documents[i].displayed == nil {
                 documents[i].body = result.text
                 documents[i].displayed = UUID()
             }
@@ -164,22 +166,26 @@ struct DocumentTabs: View {
                                 Image(systemName: "xmark").font(.system(size: 9, weight: .medium)).frame(
                                     width: 19, height: 20)
                             }.buttonStyle(HoverAction()).help("关闭标签").accessibilityLabel("关闭 " + tab.description)
-                        }.padding(.trailing, 6).background(.primary.opacity(s.selectedTab == tab.id ? 0.075 : 0))
-                            .contextMenu {
-                                Button("关闭其他标签") {
-                                    s.documents.removeAll { $0.id != tab.id }
-                                    s.selectedTab = tab.id
-                                }
-                                Button("关闭全部标签") {
-                                    s.documents.removeAll()
-                                    s.selectedTab = nil
-                                }
+                        }.padding(.trailing, 6).background(
+                            .primary.opacity(s.selectedTab == tab.id ? 0.075 : 0)
+                        )
+                        .contextMenu {
+                            Button("关闭其他标签") {
+                                s.documents.removeAll { $0.id != tab.id }
+                                s.selectedTab = tab.id
                             }
-                            .id(tab.id.uuidString)
+                            Button("关闭全部标签") {
+                                s.documents.removeAll()
+                                s.selectedTab = nil
+                            }
+                        }
+                        .id(tab.id.uuidString)
                     }
                 }.font(.system(size: 12))
             }.frame(height: 30)
-                .onChange(of: s.selectedTab, initial: true) { _, id in proxy.scrollTo(id?.uuidString ?? "root") }
+                .onChange(of: s.selectedTab, initial: true) { _, id in
+                    proxy.scrollTo(id?.uuidString ?? "root")
+                }
         }
         Divider()
     }
@@ -195,13 +201,17 @@ struct DocumentPage: View {
     @ObservedObject var store: Workspace
     @Binding var s: Session
     let doc: ResourceDocument
+    @LocalState private var comparing = false
     @LocalState private var loading: UUID?
     private var key: ReadKey {
         .init(
-            session: s.id, generation: s.generation, id: doc.id, revision: doc.revision, online: s.isOnline,
+            session: s.id, generation: s.generation, id: doc.id, revision: doc.revision,
+            online: s.isOnline,
             automatic: doc.automatic)
     }
-    private func edit<T>(_ path: WritableKeyPath<ResourceDocument, T>, reload: Bool = true) -> Binding<T> {
+    private func edit<T>(_ path: WritableKeyPath<ResourceDocument, T>, reload: Bool = true)
+        -> Binding<T>
+    {
         Binding(
             get: { doc[keyPath: path] },
             set: { value in
@@ -216,7 +226,7 @@ struct DocumentPage: View {
     private var message: String {
         if !doc.error.isEmpty { return doc.error }
         if doc.loaded != nil && !s.isOnline { return "已冻结 · 当前内容来自上次读取" }
-        if doc.fromEarlierConnection { return "重连前的快照 · 按 ⌘R 重新读取" }
+        if doc.fromEarlierConnection { return "快照可能已过期 · 按 ⌘R 重新读取" }
         if doc.truncated { return "内容已截断" }
         if doc.loaded == nil && !s.isOnline { return "离线，等待恢复连接" }
         return ""
@@ -231,9 +241,30 @@ struct DocumentPage: View {
                 )
                 .lineLimit(1).truncationMode(.middle).help(doc.description + "\n" + doc.uid)
                 Spacer(minLength: 2)
-                if let time = doc.loaded { Text(clockStamp(time)).foregroundStyle(.secondary).monospacedDigit() }
+                if !doc.isLog, doc.loaded != nil, !doc.truncated, doc.error.isEmpty {
+                    Button {
+                        comparing = true
+                    } label: {
+                        Label("对比", systemImage: "rectangle.split.2x1")
+                    }
+                    .buttonStyle(.borderless).help("比较不同实例的同类 YAML")
+                    if ["deployments", "statefulsets", "daemonsets"].contains(doc.resource) {
+                        Menu("变更…") {
+                            ForEach(
+                                ChangeAction.allCases.filter { $0 != .scale || doc.resource != "daemonsets" },
+                                id: \.self
+                            ) { action in
+                                Button(action.title) { store.changeWindow(s, doc, action) }
+                            }
+                        }.fixedSize().disabled(!s.isOnline || doc.fromEarlierConnection)
+                    }
+                }
+                if let time = doc.loaded {
+                    Text(clockStamp(time)).foregroundStyle(.secondary).monospacedDigit()
+                }
                 if loading != nil { ProgressView().controlSize(.mini) }
-                IconAction("arrow.clockwise", "重新读取  ⌘R", action: reload).disabled(!s.isOnline || loading != nil)
+                IconAction("arrow.clockwise", "重新读取  ⌘R", action: reload).disabled(
+                    !s.isOnline || loading != nil)
             }.padding(.horizontal, 13).frame(height: 36)
             if doc.isLog {
                 HStack(spacing: 12) {
@@ -274,6 +305,7 @@ struct DocumentPage: View {
                     .buttonStyle(.plain).disabled(doc.body.isEmpty)
             }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 13).frame(height: 26)
         }.font(.system(size: 12))
+            .sheet(isPresented: $comparing) { CompareSheet(store: store, sourceID: s.id, tabID: doc.id) }
             .task(id: request) { await read(request) }
     }
 
@@ -311,7 +343,9 @@ struct DocumentPage: View {
     }
 }
 
-extension Notification.Name { static let documentFind = Notification.Name("MacubernetesDocumentFind") }
+extension Notification.Name {
+    static let documentFind = Notification.Name("MacubernetesDocumentFind")
+}
 
 private struct DocumentText: NSViewRepresentable {
     let value: String

@@ -1,0 +1,135 @@
+import AppKit
+import SwiftUI
+
+extension AppDelegate {
+    /// Only runs against the two disposable in-process QA profiles. Never reads
+    /// current values or prints RPC responses, input values or confirmation tokens.
+    func checkOpaque() async throws {
+        let w = workspace
+        guard qaMode, w.sessions.count == 2, w.sessions.allSatisfy({ $0.profile.demo && $0.isOnline }),
+            w.sessions[0].id == "tunnel", w.sessions[1].id == "direct", w.selection == "tunnel",
+            let client = w.rpc
+        else { throw Failure("isolated Opaque Secret lab") }
+        let profile = w.sessions[0].profile
+        let old = w.sessions[0].route
+        let name = "macubernetes-qa-opaque-" + UUID().uuidString.prefix(8).lowercased()
+        w.sessions[0].route = .secrets
+        defer {
+            if w.demo != .normal { w.simulate(.normal) }
+            w.selection = "tunnel"
+            if let i = w.sessions.firstIndex(where: { $0.profile == profile }) {
+                w.sessions[i].route = old
+            }
+        }
+        func wait(_ editor: OpaqueEditor, _ phase: OpaqueEditor.Phase) async throws {
+            for _ in 0..<250 {
+                if editor.phase == phase { return }
+                if !editor.busy { break }
+                try await Task.sleep(for: .milliseconds(75))
+            }
+            throw Failure("Opaque expected \(phase), got \(editor.phase)")
+        }
+        func locate() async throws -> ExtraMetadata? {
+            let listing = try await ExtraListing.read(
+                client, profile: profile, namespace: "default", helm: false)
+            guard listing.error.isEmpty else { throw Failure("Opaque metadata") }
+            return listing.latest.first(where: { $0.name == name && $0.namespace == "default" })
+        }
+        func open(_ action: OpaqueAction, _ item: ExtraMetadata? = nil) throws -> OpaqueEditor {
+            guard w.current?.profile == profile, profile.demo,
+                let editor = OpaqueEditor(store: w, action: action, scope: "default", item: item)
+            else { throw Failure("isolated Opaque target") }
+            if action == .create { editor.setName(name) }
+            editor.begin()
+            return editor
+        }
+        guard !OpaqueEditor.validTarget("kube-system", name),
+            !OpaqueEditor.validTarget("default", "sh.helm.release.v1.site.v1"),
+            !OpaqueEditor.validTarget("default", "../bad")
+        else { throw Failure("reserved Secret target") }
+        let abandoned = try open(.create)
+        abandoned.entries[0].value = "synthetic"
+        w.selection = "direct"
+        abandoned.validate()
+        guard abandoned.phase == .invalid, abandoned.entries.isEmpty, !abandoned.canSubmit else {
+            throw Failure("Secret input invalidation")
+        }
+        w.selection = "tunnel"
+        let create = try open(.create)
+        create.entries[0].key = "first"
+        create.prepare()
+        guard create.phase == .draft, !create.info.isEmpty else {
+            throw Failure("implicit empty Secret")
+        }
+        create.entries[0].value = "synthetic"
+        create.entries.append(OpaqueEntry(key: "second", value: "AP8=", base64: true))
+        create.prepare()
+        try await wait(create, .preview)
+        guard create.review?.added == ["first", "second"], !create.canSubmit,
+            try await locate() == nil
+        else { throw Failure("Secret dry run") }
+        var previewWindow: NSWindow?
+        if ProcessInfo.processInfo.environment["KH_TEST_IMAGES"] != nil {
+            let panel = NSWindow(
+                contentRect: NSRect(x: -16000, y: -16000, width: 688, height: 498), styleMask: [.borderless],
+                backing: .buffered, defer: false)
+            panel.isReleasedWhenClosed = false
+            panel.contentView = NSHostingView(
+                rootView: OpaqueSheet(model: create, store: w).background(Color(nsColor: .windowBackgroundColor)))
+            panel.orderBack(nil)
+            previewWindow = panel
+            try await Task.sleep(for: .milliseconds(210))
+            try snapshot("secret-preview", panel.contentView)
+        }
+        create.confirmation = name
+        guard !create.canSubmit else { throw Failure("incomplete confirmation") }
+        create.confirmation = create.target
+        create.submit()
+        create.submit()
+        try await wait(create, .committed)
+        previewWindow?.close()
+        guard create.entries.isEmpty, create.review == nil, let item = try await locate() else {
+            throw Failure("Secret creation")
+        }
+        let edit = try open(.edit, item)
+        try await wait(edit, .draft)
+        guard edit.entries.map(\.key) == ["first", "second"],
+            edit.entries.allSatisfy({ $0.value.isEmpty && $0.operation == .keep })
+        else { throw Failure("Secret keys only") }
+        edit.entries[0].choose(.update)
+        edit.entries[0].value = "next-synthetic"
+        edit.entries[1].choose(.remove)
+        edit.entries.append(OpaqueEntry(key: "third", empty: true))
+        edit.prepare()
+        try await wait(edit, .preview)
+        guard edit.review?.added == ["third"], edit.review?.updated == ["first"],
+            edit.review?.removed == ["second"]
+        else { throw Failure("Secret preview keys") }
+        w.simulate(.unknown)
+        try await Task.sleep(for: .milliseconds(180))
+        edit.confirmation = edit.target
+        edit.submit()
+        try await wait(edit, .ambiguous)
+        guard !edit.canSubmit, edit.entries.isEmpty else { throw Failure("Secret replay") }
+        w.simulate(.normal)
+        try await Task.sleep(for: .milliseconds(180))
+        edit.check()
+        try await wait(edit, .verified)
+        let remove = try open(.delete, item)
+        try await wait(remove, .draft)
+        guard remove.entries.map(\.key) == ["first", "third"] else {
+            throw Failure("Secret key update")
+        }
+        remove.prepare()
+        try await wait(remove, .preview)
+        remove.confirmation = remove.target
+        guard !remove.canSubmit else { throw Failure("Secret deletion acknowledgement") }
+        remove.understood = true
+        remove.submit()
+        try await wait(remove, .committed)
+        guard try await locate() == nil else { throw Failure("fixture Secret cleanup") }
+        print(
+            "PASS isolated Opaque Secret creation, key-only preview, replacement, removal, unknown outcome, readback and deletion"
+        )
+    }
+}

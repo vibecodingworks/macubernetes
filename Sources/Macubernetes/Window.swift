@@ -10,7 +10,9 @@ struct MainWindow: View {
         Binding(
             get: { store.sessions.first(where: { $0.id == s.id }) ?? s },
             set: { updated in
-                if let i = store.sessions.firstIndex(where: { $0.id == s.id }) { store.sessions[i] = updated }
+                if let i = store.sessions.firstIndex(where: { $0.id == s.id }) {
+                    store.sessions[i] = updated
+                }
             })
     }
     var body: some View {
@@ -25,7 +27,8 @@ struct MainWindow: View {
                 toolbar.frame(height: 48)
                 if !store.status.isEmpty {
                     HStack {
-                        Label(store.status, systemImage: "exclamationmark.triangle").foregroundStyle(Color.khOrange)
+                        Label(store.status, systemImage: "exclamationmark.triangle").foregroundStyle(
+                            Color.khOrange)
                         Spacer()
                         Button("重启引擎") { store.supervise() }
                     }.padding(10)
@@ -42,7 +45,8 @@ struct MainWindow: View {
         .ignoresSafeArea()
         .sheet(item: $store.editing) { profile in ConnectSheet(store: store, draft: profile) }
         .alert(
-            "移除此连接？", isPresented: Binding(get: { store.removal != nil }, set: { if !$0 { store.removal = nil } }),
+            "移除此连接？",
+            isPresented: Binding(get: { store.removal != nil }, set: { if !$0 { store.removal = nil } }),
             presenting: store.removal
         ) { p in
             Button("移除", role: .destructive) { store.remove(p) }
@@ -50,11 +54,13 @@ struct MainWindow: View {
         } message: { p in
             Text(
                 p.managedID != nil
-                    ? "将删除 \(p.name) 及其应用内加密副本。外部文件和集群不会改变。" : "只删除 Macubernetes 中的 \(p.name) 连接记录，保留外部文件和集群。")
+                    ? "将删除 \(p.name) 及其应用内加密副本。外部文件和集群不会改变。" : "只删除 Macubernetes 中的 \(p.name) 连接记录，保留外部文件和集群。"
+            )
         }
         .alert(
             "Macubernetes",
-            isPresented: Binding(get: { store.alertText != nil }, set: { if !$0 { store.alertText = nil } })
+            isPresented: Binding(
+                get: { store.alertText != nil }, set: { if !$0 { store.alertText = nil } })
         ) {
             Button("知道了") {}
         } message: {
@@ -68,8 +74,9 @@ struct MainWindow: View {
         VStack(spacing: 15) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 88, height: 88)
             Text("Macubernetes").font(.largeTitle.weight(.semibold))
-            Text(store.labStatus.isEmpty ? "选择本机 kubeconfig，或维护一份独立配置。" : store.labStatus).foregroundStyle(
-                .secondary)
+            Text(store.labStatus.isEmpty ? "选择本机 kubeconfig，或维护一份独立配置。" : store.labStatus)
+                .foregroundStyle(
+                    .secondary)
             HStack {
                 if !store.labEnabled {
                     Button("打开实验环境") { store.toggleLab() }
@@ -139,7 +146,7 @@ struct MainWindow: View {
                             Image(systemName: "flask").font(.system(size: 14))
                                 .foregroundStyle(store.demo == .normal ? Color.primary : Color.khOrange)
                                 .frame(width: 28, height: 28)
-                        }.buttonStyle(HoverAction()).help("模拟 SSH 断开或 API 无响应")
+                        }.buttonStyle(HoverAction()).help("模拟连接与写入故障")
                             .accessibilityLabel("模拟网络故障")
                             .popover(isPresented: $showingSimulation) {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -171,7 +178,9 @@ struct MainWindow: View {
             }
         }
         .padding(.horizontal, 13)
-        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("MacubernetesNavigator"))) { _ in
+        .onReceive(
+            NotificationCenter.default.publisher(for: Notification.Name("MacubernetesNavigator"))
+        ) { _ in
             toggle()
         }
     }

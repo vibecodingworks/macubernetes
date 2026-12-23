@@ -82,7 +82,9 @@ func (l *lab) pod(id string, i int, rev int64) obj {
 func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimSuffix(r.URL.Path, "/")
 	watch := r.URL.Query().Get("watch") == "true" || r.URL.Query().Get("watch") == "1"
-	l.log.Printf("%s %s watch=%t", id, path, watch)
+	if !strings.Contains(path, "/secrets") {
+		l.log.Printf("%s %s watch=%t", id, path, watch)
+	}
 	mode := l.modeFor(id)
 	if mode == "blackhole" {
 		<-r.Context().Done()
@@ -115,6 +117,13 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 	}
 	if (r.Method == "POST" || r.Method == "GET") && (strings.HasSuffix(path, "/exec") || strings.HasSuffix(path, "/portforward")) {
 		l.syntheticStreams(id, w, r, status)
+		return
+	}
+	if l.secret(id, path, r, w, send, status) {
+		return
+	}
+	if r.Method == "PATCH" || r.Method == "DELETE" {
+		l.mutate(id, path, r, send, status)
 		return
 	}
 	if r.Method != "GET" {

@@ -118,6 +118,11 @@ func (s events) wait(t *testing.T, state string, timeout time.Duration) event {
 
 func startEngine(t *testing.T, path string, l *lab) engineClient {
 	t.Helper()
+	return startEngineWithLog(t, path, l, os.Stderr)
+}
+
+func startEngineWithLog(t *testing.T, path string, l *lab, log io.Writer) engineClient {
+	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "kh-grpc-")
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +135,7 @@ func startEngine(t *testing.T, path string, l *lab) engineClient {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd.Stderr = os.Stderr
+	cmd.Stderr = log
 	if err = cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

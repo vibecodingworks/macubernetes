@@ -8,6 +8,11 @@ struct WorkspaceLayout: Codable {
     }
     var showNav = true, workloads = true, network = true
     var navWidth: CGFloat = 215, inspectorWidth: CGFloat = 285, dockHeight: CGFloat = 162
+    private var storageOpen: Bool?
+    var storageExpanded: Bool {
+        get { storageOpen ?? true }
+        set { storageOpen = newValue }
+    }
     var expandedGroups: Set<String>?
     var closed: Set<String> = []
     var last = ""
@@ -15,7 +20,9 @@ struct WorkspaceLayout: Codable {
     static let key = "workspaceLayout.v1"
 
     static func decode(_ data: Data?) -> Self {
-        guard let data, var value = try? JSONDecoder().decode(Self.self, from: data) else { return .init() }
+        guard let data, var value = try? JSONDecoder().decode(Self.self, from: data) else {
+            return .init()
+        }
         value.navWidth = min(285, max(180, value.navWidth))
         value.inspectorWidth = min(460, max(245, value.inspectorWidth))
         value.dockHeight = min(225, max(106, value.dockHeight))
@@ -33,7 +40,8 @@ struct WorkspaceLayout: Codable {
         var next = self
         next.panes.removeAll()
         for s in sessions where UUID(uuidString: s.id) != nil || ["tunnel", "direct"].contains(s.id) {
-            next.panes[s.id] = .init(route: s.route.rawValue, inspector: s.showInspector, dock: s.showDock)
+            next.panes[s.id] = .init(
+                route: s.route.rawValue, inspector: s.showInspector, dock: s.showDock)
         }
         next.closed = closed.filter { UUID(uuidString: $0) != nil }
         next.last = next.panes[selection] == nil ? "" : selection

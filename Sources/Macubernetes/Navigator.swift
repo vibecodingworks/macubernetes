@@ -51,7 +51,8 @@ struct Navigator: View {
         Text(name).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
             .padding(.leading, 10).padding(.bottom, 5).padding(.top, 9)
     }
-    private func section(_ title: String, _ options: [Route], _ expanded: Binding<Bool>, _ s: Session) -> some View
+    private func section(_ title: String, _ options: [Route], _ expanded: Binding<Bool>, _ s: Session)
+        -> some View
     {
         VStack(alignment: .leading, spacing: 0) {
             Button {
@@ -144,11 +145,16 @@ struct Navigator: View {
     @ViewBuilder private func group(_ folder: InstanceFolder) -> some View {
         let expanded = !store.layout.closed.contains(folder.id) || !filter.isEmpty
         let members = store.sessions.filter {
-            folders.folderID(for: $0.id) == folder.id && (matches(folder.name) || matches($0.profile.name))
+            folders.folderID(for: $0.id) == folder.id
+                && (matches(folder.name) || matches($0.profile.name))
         }
         if !members.isEmpty || matches(folder.name) {
             Button {
-                if expanded { store.layout.closed.insert(folder.id) } else { store.layout.closed.remove(folder.id) }
+                if expanded {
+                    store.layout.closed.insert(folder.id)
+                } else {
+                    store.layout.closed.remove(folder.id)
+                }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
@@ -182,10 +188,10 @@ struct Navigator: View {
                         heading("资源").padding(.top, 13)
                         ForEach([Route.summary, .nodes, .groups, .events, .podmetrics]) { r in resource(r, s) }
                         section("工作负载", Route.workloads, $store.layout.workloads, s)
+                        section("配置与存储", Route.storage, $store.layout.storageExpanded, s)
                         section("网络", Route.network, $store.layout.network, s)
-                        section("配置与存储", Route.storage, expanded("storage"), s)
                         section("访问控制", Route.access, expanded("access"), s)
-                        section("扩展", [.customresourcedefinitions], expanded("extensions"), s)
+                        section("扩展", [.helm, .customresourcedefinitions], expanded("extensions"), s)
                     }
                 }
             }
@@ -219,7 +225,8 @@ struct Navigator: View {
         }.padding(.horizontal, 8)
             .sheet(isPresented: $naming) { folderEditor }
             .alert(
-                "删除文件夹？", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                "删除文件夹？",
+                isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                 presenting: removing
             ) { f in
                 Button("删除文件夹", role: .destructive) { folders.remove(f.id) }

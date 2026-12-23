@@ -206,6 +206,9 @@ func (c isolatedAPI) run(assets, engine, id string) {
 		req.Header.Set("Content-Type", "application/json")
 		if method == "PATCH" {
 			req.Header.Set("Content-Type", "application/merge-patch+json")
+		} else if method == "APPLY" {
+			req.Method = "PATCH"
+			req.Header.Set("Content-Type", "application/apply-patch+yaml")
 		}
 		resp, err := httpClient.Do(req)
 		if err != nil {
@@ -322,6 +325,10 @@ users:
 	checkResources()
 	checkRealCatalog(t, rpc, profile, id, request)
 	checkRealPlatform(t, rpc, profile, id, request)
+	checkRealSecrets(t, rpc, profile, id, request)
+	checkRealOpaque(t, rpc, profile, request)
+	checkApplyRace(t, request)
+	checkWorkloadWrites(t, rpc, profile)
 	path := "/api/v1/namespaces/default/pods"
 	body := fmt.Sprintf(`{"apiVersion":"v1","kind":"Pod","metadata":{"name":"watch-%s"},"spec":{"containers":[{"name":"test","image":"local.invalid/observe:1"}]}}`, id)
 	if code, out := request("POST", path, body); code != 201 {

@@ -256,7 +256,14 @@ func checkRealCatalog(t *testing.T, c engineClient, p obj, id string, request fu
 			t.Fatal(err)
 		}
 		path := fmt.Sprintf("%s/namespaces/default/%s", apiBase(r.version), r.resource)
-		if code, out := request("POST", path, string(data)); code != 201 {
+		method := "POST"
+		if r.mutable() {
+			// Use the same manager and operation to provision editable
+			// fields. A normal POST would acquire separate field ownership.
+			method = "APPLY"
+			path += "/" + meta["name"].(string) + "?fieldManager=macubernetes"
+		}
+		if code, out := request(method, path, string(data)); code != 201 {
 			t.Fatalf("create %s: %d %s", r.kind, code, out)
 		}
 		found := false

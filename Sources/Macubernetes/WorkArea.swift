@@ -21,6 +21,7 @@ struct WorkArea: View {
                         }
                     case .connection: ConnectionDetails(store: store, s: $s)
                     case .nodes, .groups: DirectoryBrowser(store: store, s: $s)
+                    case .helm, .secrets: ExtraBrowser(store: store, s: $s).id(s.id + s.route.rawValue)
                     case .summary: PodReport(s: $s)
                     default: CatalogBrowser(store: store, s: $s) { item in s.open(item) }
                     }
@@ -32,7 +33,8 @@ struct WorkArea: View {
                     Text("请先关闭不再使用的标签，再打开新内容。")
                 }
             if s.showDock {
-                PaneDivider(size: $store.layout.dockHeight, limits: 106...225, vertical: true, reversed: true)
+                PaneDivider(
+                    size: $store.layout.dockHeight, limits: 106...225, vertical: true, reversed: true)
                 VStack(spacing: 0) {
                     HStack(spacing: 6) {
                         ForEach([false, true], id: \.self) { changes in
@@ -64,11 +66,13 @@ struct WorkArea: View {
     private var notice: some View {
         HStack(spacing: 8) {
             if s.offline || s.state == "idle" {
-                Image(systemName: s.stale ? "clock.arrow.circlepath" : "info.circle").foregroundStyle(s.tint)
+                Image(systemName: s.stale ? "clock.arrow.circlepath" : "info.circle").foregroundStyle(
+                    s.tint)
             } else {
                 ProgressView().controlSize(.small)
             }
-            Text(s.stale ? "离线快照  " + clockStamp(s.updated) : s.stateText).fontWeight(.semibold).monospacedDigit()
+            Text(s.stale ? "离线快照  " + clockStamp(s.updated) : s.stateText).fontWeight(.semibold)
+                .monospacedDigit()
             Text(s.message).lineLimit(2).help(s.message).foregroundStyle(.secondary)
             Spacer(minLength: 0)
             if let retry = s.retryDate {
@@ -125,7 +129,9 @@ struct PodBrowser: View {
                     minWidth: 85, idealWidth: 156, maxWidth: 200, minHeight: 23
                 )
                 .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 6))
-                .onReceive(NotificationCenter.default.publisher(for: Notification.Name("MacubernetesSearch"))) {
+                .onReceive(
+                    NotificationCenter.default.publisher(for: Notification.Name("MacubernetesSearch"))
+                ) {
                     _ in
                     focus = true
                 }
@@ -173,7 +179,8 @@ struct DetailRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(key).foregroundStyle(.secondary).frame(width: 77, alignment: .trailing)
-            Text(value.isEmpty ? "—" : value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Text(value.isEmpty ? "—" : value).textSelection(.enabled).fixedSize(
+                horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }.font(.callout)
     }
@@ -186,7 +193,9 @@ struct Inspector: View {
     @LocalState private var showRuntime = true
     @LocalState private var showContainers = true
     @LocalState private var showUID = false
-    private func section<V: View>(_ title: String, _ expanded: Binding<Bool>, @ViewBuilder _ content: () -> V)
+    private func section<V: View>(
+        _ title: String, _ expanded: Binding<Bool>, @ViewBuilder _ content: () -> V
+    )
         -> some View
     {
         VStack(alignment: .leading, spacing: 0) {
@@ -298,8 +307,10 @@ struct LogPane: View {
                             Spacer(minLength: 0)
                         }.id(entry.id)
                     }
-                }.textSelection(.enabled).font(.system(size: 12, design: .monospaced)).padding(.horizontal, 16)
-                    .padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
+                }.textSelection(.enabled).font(.system(size: 12, design: .monospaced)).padding(
+                    .horizontal, 16
+                )
+                .padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
             }.onChange(of: entries.last?.id, initial: true) { _, last in
                 if let last { reader.scrollTo(last, anchor: .bottom) }
             }
@@ -322,7 +333,8 @@ struct ConnectionDetails: View {
                 DetailRow("Context", s.profile.context)
                 DetailRow("Namespace", s.profile.namespace.isEmpty ? "All namespaces" : s.profile.namespace)
                 DetailRow("连接方式", s.profile.ssh ? "OpenSSH  ·  " + s.profile.host : "直连")
-                DetailRow("转发目标", s.profile.ssh ? (s.profile.target.isEmpty ? "使用 API 地址" : s.profile.target) : "—")
+                DetailRow(
+                    "转发目标", s.profile.ssh ? (s.profile.target.isEmpty ? "使用 API 地址" : s.profile.target) : "—")
                 DetailRow("API Server", s.server)
                 DetailRow("Kubernetes", s.version)
                 DetailRow("最近状态", s.stateText + "  ·  " + s.message)

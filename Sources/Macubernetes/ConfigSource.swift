@@ -10,8 +10,15 @@ struct DiscoveredFile: Decodable, Identifiable {
 enum SelfCheckPaths {
     static let sandbox: URL? = {
         guard qaMode else { return nil }
-        let d = FileManager.default.temporaryDirectory.appendingPathComponent(
+        let base: URL
+        if let root = ProcessInfo.processInfo.environment["KH_QA_ROOT"], root.hasPrefix("/") {
+            base = URL(fileURLWithPath: root, isDirectory: true)
+        } else {
+            base = FileManager.default.temporaryDirectory
+        }
+        let d = base.appendingPathComponent(
             "macubernetes-test-" + UUID().uuidString)
+        guard mkdir(d.path, 0o700) == 0 else { return nil }
         do {
             try FileManager.default.createDirectory(
                 at: d.appendingPathComponent(".kube"), withIntermediateDirectories: true,
@@ -63,7 +70,8 @@ extension Profile {
     func requestPayload(contents: String?) throws -> String {
         try validateMetadata()
         guard let text = contents else { return payload }
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 2 << 20 else {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 2 << 20
+        else {
             throw Failure("请提供非空的 kubeconfig，最大 2 MiB。")
         }
         let data = try JSONEncoder().encode(self)
