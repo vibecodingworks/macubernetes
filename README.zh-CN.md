@@ -8,9 +8,9 @@ Macubernetes 用 SwiftUI 和 AppKit 打造原生 macOS 界面。在我们心中�
 
 按 ⌘1、⌘2 来回切换集群，Pod 列表会记住你刚才滚到哪里。打开 Pod YAML，按 ⌘J，实时日志就在下方。选中一段报错，画面会稳住，让你对照上方的镜像和探针配置慢慢看。
 
-**0.4.0 RC5 预发布版** · [官网与截图](https://vibecodingworks.github.io/macubernetes/) · [发行说明](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0-rc.5) · [试用指南](docs/M3.md) · [验收记录与 SHA-256](docs/ACCEPTANCE-M3.md)
+**0.4.0 · Build 14** · [官网与截图](https://vibecodingworks.github.io/macubernetes/) · [发行说明](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0) · [使用指南](docs/M3.md) · [验收记录与 SHA-256](docs/ACCEPTANCE-M3.md)
 
-[下载 Apple Silicon 版（arm64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-arm64.dmg)　·　[下载 Intel 版（x86_64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-x86_64.dmg)
+[下载 Apple Silicon 版（arm64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0/Macubernetes-0.4.0-macOS-arm64.dmg)　·　[下载 Intel 版（x86_64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0/Macubernetes-0.4.0-macOS-x86_64.dmg)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png">
@@ -34,7 +34,7 @@ Macubernetes 用 SwiftUI 和 AppKit 打造原生 macOS 界面。在我们心中�
 
 ## 安装与试用
 
-在  菜单的「关于本机」中查看芯片。下载对应架构的 DMG，打开后把 Macubernetes 拖进「应用程序」，再推出磁盘映像。两个安装包均采用临时签名，未做 Developer ID 签名和 Apple 公证。macOS 可能会拦截下载的应用，也可以[从源码构建](#从源码构建)。Intel 包已通过 Rosetta 自检，尚未在 Intel 真机上验证。
+在  菜单的「关于本机」中查看芯片。下载对应架构的 DMG，打开后把 Macubernetes 拖进「应用程序」，再推出磁盘映像。两个安装包均采用临时签名，未做 Developer ID 签名和 Apple 公证。macOS 可能会拦截下载的应用，也可以[从源码构建](#从源码构建)。本次 Apple Silicon 版已通过应用自检。Intel 安装包已完成挂载和结构检查，尚未验证运行。
 
 本版支持修改集群资源。初次体验时，建议先在内置实验环境中练习预览和保存。
 
@@ -45,7 +45,7 @@ Macubernetes 用 SwiftUI 和 AppKit 打造原生 macOS 界面。在我们心中�
 3. 切回 **Lab Alpha**，选择 **网络正常**，观察自动重连。按 ⌘J 打开[诊断和资源变化面板](docs/screenshots/console.png)。终端和端口转发需要手动重开，写操作不会自动重试。
 4. 试用结束后，在左下角的更多菜单关闭[实验环境](lab/README.md)。应用会记住这个选择。
 
-**实际测过什么？** 在 [RC5 断线测试](https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md#断线与恢复)中，两个模拟集群各有 10,000 个 Pod。经 SSH 连接的一侧 API 停止响应 60 秒期间，另一侧的订阅、终端和端口转发仍然可用。真实集群的验收仅覆盖只读操作。
+**实际测过什么？** 在 [Build 14 断线测试](docs/ACCEPTANCE-M3.md)中，两个模拟集群各有 10,000 个 Pod。经 SSH 连接的一侧 API 停止响应 60 秒期间，另一侧的订阅、终端和端口转发仍然可用。真实集群的验收仅覆盖只读操作。
 
 ## 接入集群
 

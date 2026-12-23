@@ -2,16 +2,47 @@
 
 ## 构建 14 · 用户反馈验收
 
-- [x] **Deployment YAML。** 在带环境变量、启动命令及受保护注解的 Deployment 上修改副本、标签、镜像和 `minReadySeconds`。通过直连及 SSH 隧道检查预演无持久化、完整读回、UID 与版本冲突及拒绝重放。
-- [x] **ConfigMap 正文。** 用原生编辑器增删改普通 `data` 键，保留疑似凭据、注解和 `binaryData`。已验证 immutable、双实例窗口隔离、补丁被拒后保留草稿和保存后读回。
-- [x] **Pods 命名空间多选。** 在原生选择器勾选两个命名空间，核对过滤结果、空命名空间、清空选择、固定实例范围及两实例选择互不影响。
-- [x] **资源行原生右键。** 用 AppKit 鼠标事件打开未选中的 Pod 行菜单，核对 YAML 目标、操作启用状态、空白区与切换实例或替换对象后的旧动作。资源表按当前行的可用操作启用菜单项。
-- [x] **Pod Shell。** 默认运行中容器通过一次动作进入 Bash，另选 sidecar 验证依次尝试 Bash、sh 与 ash，终端可输入。已验证普通退出、鉴权拒绝或连接中断后会话关闭。临时 Linux 虚拟机的真实 kubelet 另经直连和 SSH 验证 Bash、回退到 sh、终端尺寸和输入回显、退出及端口转发回收。ash 由 Lab 模拟服务覆盖。
-- [x] **Pods CPU 和内存。** 用 Lab Metrics API 核对多容器合计、数字排序、指标缺失或权限拒绝时的占位、离线清除和实例隔离。应用读取 Metrics API 的采样值，验收数据由 Lab 生成。
-- [x] **CRD 实例与 YAML。** 从定义列表和详情打开命名空间级与集群级实例表，读取只读 YAML。通过 Kubernetes 1.23.5 和 1.36.2 两代隔离控制面验证 RBAC、命名空间范围、served 版本选择及定义与实例 UID。
-- [x] **节点 SSH 终端。** 用显式配置的回环 SSH 别名建立原生终端，核对节点 UID、真实 OpenSSH 主机密钥变更拒绝、交互输入与实例切换。连接配置副本更换时需要重新确认别名。
+- [x] **Deployment YAML。** 在带环境变量、启动命令及受保护注解的 Deployment 上使用[编辑器](screenshots/m3-build-14/deployment-edit.png)修改副本、标签、镜像和 `minReadySeconds`。通过直连及 SSH 隧道检查预演无持久化、完整读回、UID 与版本冲突及拒绝重放。
+- [x] **ConfigMap 正文。** 用[编辑器](screenshots/m3-build-14/configmap-edit.png)增删改普通 `data` 键，保留疑似凭据、注解和 `binaryData`。已验证 immutable、双实例窗口隔离、补丁被拒后保留草稿和保存后读回。
+- [x] **Pods 命名空间多选。** 在[原生选择器](screenshots/m3-build-14/pod-namespace-picker.png)勾选两个命名空间，核对过滤结果、空命名空间、清空选择、固定实例范围及两实例选择互不影响。
+- [x] **资源行原生右键。** 用 AppKit 鼠标事件打开未选中的 [Pod 行菜单](screenshots/m3-build-14/pod-context-menu.png)，核对 YAML 目标、操作启用状态、空白区与切换实例或替换对象后的旧动作。资源表按当前行的可用操作启用菜单项。
+- [x] **Pod Shell。** 默认运行中容器通过一次动作进入 Bash，另选 sidecar 验证依次尝试 Bash、sh 与 [ash](screenshots/m3-build-14/pod-shell-ash.png)，终端可输入。已验证普通退出、鉴权拒绝或连接中断后会话关闭。临时 Linux 虚拟机的真实 kubelet 另经直连和 SSH 验证 Bash、回退到 sh、终端尺寸和输入回显、退出及端口转发回收。ash 由 Lab 模拟服务覆盖。
+- [x] **Pods CPU 和内存。** 用 Lab Metrics API 核对[用量列](screenshots/m3-build-14/pod-usage.png)的多容器合计、数字排序、指标缺失或权限拒绝时的占位、离线清除和实例隔离。应用读取 Metrics API 的采样值，验收数据由 Lab 生成。
+- [x] **CRD 实例与 YAML。** 从定义列表和详情打开命名空间级与集群级[实例表](screenshots/m3-build-14/crd-widget-instances.png)，读取[只读 YAML](screenshots/m3-build-14/crd-widget-yaml.png)。通过 Kubernetes 1.23.5 和 1.36.2 两代隔离控制面验证 RBAC、命名空间范围、served 版本选择及定义与实例 UID。
+- [x] **节点 SSH 终端。** 用显式配置的回环 SSH 别名建立[原生终端](screenshots/m3-build-14/node-ssh.png)，核对节点 UID、真实 OpenSSH 主机密钥变更拒绝、交互输入与实例切换。连接配置副本更换时需要重新确认别名。
 
-写入、容器执行和断线测试仅使用 Lab 或隔离控制面。节点 SSH 仅连接回环测试服务。交付应用在 Apple Silicon 上验证，采用本地临时签名。此次未覆盖 Intel 真机、生产节点登录、真实换网、物理休眠或长时间耐久测试。
+原生界面和两代隔离控制面专项使用源码提交 `2e185a6` 的应用。Go 竞态检查、登录钥匙串独立读回、强制退出后的进程和端口回收均通过。包内 Go 引擎另在 K3s 1.33.9 上经直连和 SSH 隧道测试真实 kubelet。截图全部使用 Lab 数据。
+
+通过明确指定的真实连接完成 Pod 订阅、YAML、近 10 行日志与实时跟随、可编辑字段只读查询、Deployment 列表与 API 版本查询。核对了本机及远端 kubeconfig 保持原样，并清理了临时文件。
+
+写入、容器执行和断线测试仅使用 Lab 或隔离控制面。节点 SSH 仅连接回环测试服务。交付应用在 Apple Silicon 上验证，采用本地临时签名。此次未覆盖 Intel 真机、生产节点登录、实际企业认证、真实换网、物理休眠或长时间耐久测试。
+
+### 双集群断线回归
+
+发行应用源码为 `2a3f1c6`。首次万 Pod 自检修正了按固定首行核对用量的断言，并补充了测量窗口的激活诊断。两项改动只影响自检，Go 引擎和 Lab 程序与专项验收通过的构建逐字节一致。窗口没有焦点的尝试没有计入首帧结果。
+
+Lab Alpha 经 SSH、Lab Beta 直连，各有 10,000 个 Pod。Alpha 的 API 保持连接并停止响应 60 秒，3.717 秒后前台标记快照过期。Beta 的订阅、终端与端口转发继续可用。Alpha 的终端与转发停止，恢复后旧操作被拒绝。
+
+| 观测项目 | 构建 14 |
+| --- | ---: |
+| ⌘1 切至离线 Alpha，30 次窗口首帧 P95 | 113.5 毫秒 |
+| ⌘2 切至在线 Beta，30 次窗口首帧 P95 | 97.8 毫秒 |
+| API 恢复响应至自动在线 | 22.294 秒 |
+| SSH 恢复至自动在线 | 1.086 秒 |
+| 手动重连 | 0.585 秒 |
+
+首帧用 ScreenCaptureKit 根据 WindowServer 的显示时间戳定位，从 AppKit 快捷键入队开始计时。两个方向均达到 P95 不超过 150 毫秒的目标。该值不包含键盘硬件和屏幕扫描延迟。自动恢复耗时受重试周期、退避和抖动影响。
+
+### 发行安装包
+
+两份 DMG 均完成磁盘映像校验、只读挂载、Applications 链接、应用签名及三个可执行文件架构检查。Apple Silicon 版从挂载的 DMG 内通过完整自检。当前 Mac 无可用的 Rosetta，Intel 版仅验证构建和包结构。两个包均使用临时签名，未做 Apple 公证。
+
+| 安装包 | SHA-256 |
+| --- | --- |
+| Macubernetes-0.4.0-macOS-arm64.dmg | `dfa7724ec32a54b4139400b1ca409a6449dec0870c33576f7f900e112b4abff2` |
+| Macubernetes-0.4.0-macOS-x86_64.dmg | `846be05dfba9e324d3ca01183c2d0ad167743ee8c0ae85ec84733483de90be34` |
+
+[下载安装包与校验表](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0)。
 
 ## 构建 13 · 2026-12-23
 

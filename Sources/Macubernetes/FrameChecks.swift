@@ -110,19 +110,38 @@ extension AppDelegate {
         else { throw Failure("frame check requires isolated Lab Pod tables") }
         let origin = panel.frame.origin
         let selection = w.selection
+        let activationPolicy = NSApp.activationPolicy()
         defer {
             w.selection = selection
             panel.setFrameOrigin(origin)
             panel.orderBack(nil)
+            NSApp.setActivationPolicy(activationPolicy)
         }
+        // The rest of self-check runs as an accessory app. Use regular activation
+        // while measuring real, foreground shortcuts so AppKit can assign a key window.
+        guard NSApp.setActivationPolicy(.regular) else { throw Failure("Lab could not become a foreground app") }
         panel.center()
-        panel.makeKeyAndOrderFront(nil)
+        panel.orderFrontRegardless()
         NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .milliseconds(500))
+        let focusDeadline = ContinuousClock.now + .seconds(2)
+        while ContinuousClock.now < focusDeadline,
+            !panel.isKeyWindow || !NSApp.isActive
+                || !panel.occlusionState.contains(.visible)
+        {
+            try await Task.sleep(for: .milliseconds(50))
+        }
         func verify() throws {
             guard panel.isKeyWindow, NSApp.isActive, panel.occlusionState.contains(.visible),
                 panel.attachedSheet == nil, !panel.isMiniaturized
-            else { throw Failure("Lab window must stay visible and focused for the frame check") }
+            else {
+                throw Failure(
+                    "Lab window must stay visible and focused for the frame check "
+                        + "(active=\(NSApp.isActive), key=\(panel.isKeyWindow), "
+                        + "visible=\(panel.occlusionState.contains(.visible)), sheet=\(panel.attachedSheet != nil))"
+                )
+            }
             guard w.sessions[0].stale, w.sessions[1].isOnline, w.demo == .blackhole else {
                 throw Failure("Lab isolation lost during frame check")
             }
