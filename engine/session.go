@@ -250,7 +250,13 @@ func (s *session) follow(parent context.Context, k *kube, data podCache, rv stri
 	}
 	defer func() {
 		if live != nil {
+			// Close borrowing before waiting, but keep the transport and SSH
+			// tunnel available for bounded deletion of temporary node shell Pods.
+			cancel()
 			s.expose(nil)
+			if live.nodeShells != nil {
+				live.nodeShells.Wait()
+			}
 		}
 	}()
 	for {

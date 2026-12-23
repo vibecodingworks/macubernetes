@@ -230,7 +230,7 @@ func (s *server) Subscribe(q *pb.Request, stream pb.Engine_SubscribeServer) erro
 	if err := s.authorize(q); err != nil {
 		return err
 	}
-	if q.Command == "followLogs" || q.Command == "terminal" || q.Command == "forward" {
+	if q.Command == "followLogs" || q.Command == "terminal" || q.Command == "forward" || q.Command == "nodeShell" {
 		// An RPC blocked on a client's flow-control window can outlive
 		// its upstream session, even when sending the last status frame.
 		// Allow one full set to drain without admitting unlimited retries.

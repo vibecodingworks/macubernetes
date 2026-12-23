@@ -2,6 +2,64 @@ import AppKit
 import Darwin
 
 extension AppDelegate {
+    func checkNodeShell() async throws {
+        let w = workspace
+        guard qaMode, w.selection == "tunnel", let alpha = w.current, alpha.profile.demo,
+            let node = alpha.directory[.nodes]?.items.first, node.uid?.isEmpty == false,
+            w.nodeSSH.target(profile: alpha.profile, node: node) == nil
+        else { throw Failure("isolated node shell fixtures") }
+        let origin = NodeTerminalOrigin(alpha)
+        func wait(_ label: String, _ test: () -> Bool) async throws {
+            for _ in 0..<120 {
+                if test() { return }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw Failure("node shell " + label)
+        }
+        var stale = node
+        stale.uid = "old-node-shell-uid"
+        guard w.openNodeShell(origin, stale) == nil,
+            let shell = w.openNodeShell(origin, node),
+            shell.window?.title == "节点 Shell · \(alpha.profile.name) / \(node.name)",
+            shell.phase == .starting, shell.message.contains("调试 Pod")
+        else { throw Failure("node shell identity and startup") }
+        defer {
+            shell.window?.close()
+            try? w.simulateForCheck("normal")
+            w.selection = "tunnel"
+        }
+        w.selection = "direct"
+        guard w.openNodeShell(origin, node) == nil else { throw Failure("node shell crossed instances") }
+        try await wait("ready") {
+            shell.phase == .ended || shell.testTail.contains("Macubernetes Lab · simulated shell")
+        }
+        guard shell.phase == .running, shell.shell == "/bin/sh" else {
+            throw Failure("node shell failed · " + shell.message)
+        }
+        shell.send(source: shell.terminal, data: Array("hello\r".utf8)[...])
+        try await wait("input") { shell.testTail.contains("Hello from Macubernetes Lab") }
+        try snapshot(
+            "node-shell", shell.window?.contentView, terminalBackground: shell.terminal.nativeBackgroundColor)
+        shell.send(source: shell.terminal, data: Array("exit\r".utf8)[...])
+        try await wait("exit") { shell.phase == .ended }
+        guard shell.testTail.contains("logout"), shell.message == "会话已结束" else {
+            throw Failure("node shell exit · " + shell.message)
+        }
+        shell.window?.close()
+        w.selection = "tunnel"
+        try w.simulateForCheck("node-shell-forbidden")
+        try await Task.sleep(for: .milliseconds(180))
+        guard let denied = w.openNodeShell(origin, node) else { throw Failure("node shell permission window") }
+        defer { denied.window?.close() }
+        try await wait("create denied") { denied.phase == .ended }
+        guard denied.message.contains("拒绝创建节点调试 Pod"), denied.testTail.isEmpty,
+            w.current?.directory[.nodes]?.items.first?.uid == node.uid, w.current?.isOnline == true
+        else { throw Failure("node shell create failure · " + denied.message) }
+        print(
+            "PASS Kubernetes Node Shell without SSH, instance and UID checks, input, exit and create policy refusal"
+        )
+    }
+
     func checkNodeTerminal() async throws {
         let w = workspace
         guard qaMode, w.selection == "tunnel", let alpha = w.current, alpha.profile.demo,

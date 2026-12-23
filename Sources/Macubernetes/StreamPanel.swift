@@ -10,17 +10,23 @@ private struct ShellSurface: NSViewRepresentable {
 struct StreamPanel: View {
     @ObservedObject var stream: PodStream
     var body: some View {
-        if stream.kind == .terminal {
+        if stream.kind.isTerminal {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Text(stream.container).fontWeight(.medium).lineLimit(1)
+                    Group {
+                        if stream.kind == .nodeShell {
+                            Label(stream.target.name, systemImage: "server.rack")
+                        } else {
+                            Text(stream.container)
+                        }
+                    }.fontWeight(.medium).lineLimit(1)
                     if !stream.shell.isEmpty {
                         Text(stream.shell).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if stream.pod.terminalContainers.count > 1 {
+                    if let pod = stream.pod, pod.terminalContainers.count > 1 {
                         Menu("其他容器") {
-                            ForEach(stream.pod.terminalContainers.filter { $0 != stream.container }, id: \.self) {
+                            ForEach(pod.terminalContainers.filter { $0 != stream.container }, id: \.self) {
                                 name in
                                 Button(name) { stream.openContainer(name) }
                             }
@@ -34,9 +40,9 @@ struct StreamPanel: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(10).background(Color(red: 0.095, green: 0.105, blue: 0.12))
             }
-        } else {
+        } else if let pod = stream.pod {
             VStack(alignment: .leading, spacing: 14) {
-                Label(stream.pod.name, systemImage: "arrow.left.arrow.right").font(.headline).lineLimit(1)
+                Label(pod.name, systemImage: "arrow.left.arrow.right").font(.headline).lineLimit(1)
                 if stream.phase == .initial {
                     HStack {
                         Text("127.0.0.1").monospaced()
@@ -62,7 +68,7 @@ struct StreamPanel: View {
                 }
                 Spacer(minLength: 0)
                 HStack {
-                    Text(stream.profile.name + " / " + stream.pod.namespace).lineLimit(1).foregroundStyle(
+                    Text(stream.profile.name + " / " + pod.namespace).lineLimit(1).foregroundStyle(
                         .secondary)
                     Spacer()
                     action

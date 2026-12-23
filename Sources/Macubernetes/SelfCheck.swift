@@ -133,6 +133,7 @@ extension AppDelegate {
             try await until("independent nodes") { w.current?.directory[.nodes]?.items.count == 5 }
             try await Task.sleep(for: .milliseconds(200))
             try snapshot("nodes")
+            try await checkNodeShell()
             try await checkNodeTerminal()
             w.sessions[0].route = .groups
             try await until("independent namespaces") {
@@ -457,7 +458,7 @@ extension AppDelegate {
             guard w.sessions[0].generation == beforeStall.generation,
                 w.sessions[0].connectionEpoch != beforeStall.connectionEpoch,
                 w.openTerminal(beforeStall) == nil,
-                w.openStream(beforeStall, streams.0.pod, .terminal) == nil,
+                let stalledPod = streams.0.pod, w.openStream(beforeStall, stalledPod, .terminal) == nil,
                 w.streams.isEmpty, w.terminals.isEmpty
             else { throw Failure("terminal reopened from old connection") }
             w.alertText = nil

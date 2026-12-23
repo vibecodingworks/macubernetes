@@ -31,8 +31,10 @@ func (l *lab) syntheticStreams(id string, w http.ResponseWriter, r *http.Request
 		status(http.StatusNotFound, "NotFound")
 		return
 	}
-	var known bool
-	for i := 0; i < l.n; i++ {
+	isExec := parts[6] == "exec"
+	nodeShell := isExec && l.nodeShellPod(id, parts[3], parts[5]) != nil
+	known := nodeShell
+	for i := 0; !known && i < l.n; i++ {
 		if podNamespace(i) == parts[3] && podName(id, i) == parts[5] {
 			known = true
 			break
@@ -51,7 +53,6 @@ func (l *lab) syntheticStreams(id string, w http.ResponseWriter, r *http.Request
 	if l.modeFor(id) == "replaced-during-stream" {
 		l.replaced.Store(parts[5])
 	}
-	isExec := parts[6] == "exec"
 	protocol := "portforward.k8s.io"
 	terminal := false
 	auto, missing := false, false
@@ -59,17 +60,29 @@ func (l *lab) syntheticStreams(id string, w http.ResponseWriter, r *http.Request
 		q := r.URL.Query()
 		cmd := q.Get("command")
 		args := q["command"]
-		terminal = cmd == "/bin/sh" || cmd == "/bin/bash" || cmd == "/bin/ash"
-		wrapper := []string{cmd}
-		if cmd == "/bin/bash" {
-			wrapper = append(wrapper, "-p")
+		if nodeShell {
+			if q.Get("container") != "node-shell" || !slices.Equal(args, labNodeShellCommand) {
+				status(http.StatusBadRequest, "UnsupportedLabCommand")
+				return
+			}
+			terminal, auto = true, true
+		} else {
+			terminal = cmd == "/bin/sh" || cmd == "/bin/bash" || cmd == "/bin/ash"
+			wrapper := []string{cmd}
+			if cmd == "/bin/bash" {
+				wrapper = append(wrapper, "-p")
+			}
+			auto = terminal && slices.Equal(args, append(wrapper, "-c", `printf '%s\n' MACUBERNETES_SHELL_READY; exec "$0" -i`, cmd))
+			if (!auto && len(args) != 1) || (!terminal && cmd != "kh-smoke") {
+				status(http.StatusBadRequest, "UnsupportedLabCommand")
+				return
+			}
+			missing = auto && q.Get("container") == "proxy" && cmd != "/bin/ash"
 		}
-		auto = terminal && slices.Equal(args, append(wrapper, "-c", `printf '%s\n' MACUBERNETES_SHELL_READY; exec "$0" -i`, cmd))
-		if (!auto && len(args) != 1) || (!terminal && cmd != "kh-smoke") || terminal && (q.Get("tty") != "true" || q.Get("stdin") != "true" || q.Get("stdout") != "true") {
+		if terminal && (q.Get("tty") != "true" || q.Get("stdin") != "true" || q.Get("stdout") != "true") {
 			status(http.StatusBadRequest, "UnsupportedLabCommand")
 			return
 		}
-		missing = auto && q.Get("container") == "proxy" && cmd != "/bin/ash"
 		protocol = "v4.channel.k8s.io"
 	}
 	streams := make(chan incoming, 16)
