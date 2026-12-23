@@ -39,7 +39,7 @@
 
   // Keep Chinese in the HTML so the page works without any network requests.
   const strings = [];
-  for (const [attr, prop] of [['en', 'textContent'], ['label', 'ariaLabel'], ['alt', 'alt']]) {
+  for (const [attr, prop] of [['en', 'textContent'], ['label', 'ariaLabel'], ['alt', 'alt'], ['href', 'href']]) {
     for (const node of all('[data-' + attr + ']')) {
       strings.push({ node, prop, zh: node[prop], en: node.dataset[attr] });
     }
@@ -54,7 +54,10 @@
     description.content = english
       ? 'Explore Kubernetes on macOS with per-cluster SSH tunnels, Pod YAML alongside live logs, change previews and offline snapshots.'
       : intro;
-    for (const {node, prop, zh, en} of strings) node[prop] = english ? en : zh;
+    for (const {node, prop, zh, en} of strings) {
+      node[prop] = english ? en : zh;
+      if (prop === 'href') node.hreflang = document.documentElement.lang;
+    }
     one('#language span').textContent = english ? '中文' : 'EN';
     language.title = english ? '切换到中文' : 'Switch to English';
     language.setAttribute('aria-label', language.title);
