@@ -3,18 +3,40 @@ import Darwin
 
 extension AppDelegate {
     // Render this application's own view only. No screen capture permission or user data.
-    func snapshot(_ name: String, _ source: NSView? = nil) throws {
+    func snapshot(_ name: String, _ source: NSView? = nil, terminalBackground: NSColor? = nil) throws {
         guard let folder = ProcessInfo.processInfo.environment["KH_TEST_IMAGES"],
             let view = source ?? window.contentView
         else { return }
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
-        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
-            throw Failure("bitmap")
+        let bitmap: NSBitmapImageRep
+        if let terminalBackground {
+            // SwiftTerm paints its background on a CALayer, which cacheDisplay omits.
+            // Capture the glyphs at 2x and draw the terminal's own color behind them.
+            let size = view.bounds.size
+            guard let pixels = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+            ) else { throw Failure("terminal bitmap") }
+            pixels.size = size
+            view.cacheDisplay(in: view.bounds, to: pixels)
+            guard let context = NSGraphicsContext(bitmapImageRep: pixels)?.cgContext else {
+                throw Failure("terminal graphics context")
+            }
+            context.setBlendMode(.destinationOver)
+            context.setFillColor(terminalBackground.cgColor)
+            context.fill(context.boundingBoxOfClipPath)
+            bitmap = pixels
+        } else {
+            guard let pixels = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                throw Failure("bitmap")
+            }
+            view.cacheDisplay(in: view.bounds, to: pixels)
+            bitmap = pixels
         }
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        let data = bitmap.representation(using: .png, properties: [:])
-        try data?.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
+        guard let data = bitmap.representation(using: .png, properties: [:]) else { throw Failure("PNG encoding") }
+        try data.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
     }
     func runQA() async {
         let w = workspace

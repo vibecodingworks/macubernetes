@@ -57,7 +57,7 @@ extension AppDelegate {
             throw Failure("shell input \(tty.message)")
         }
         try await Task.sleep(for: .milliseconds(240))
-        try snapshot("terminal", tty.window?.contentView)
+        try snapshot("terminal", tty.window?.contentView, terminalBackground: tty.terminal.nativeBackgroundColor)
         try snapshot("forward", alpha.window?.contentView)
         print("PASS SSH interactive terminal, dual independent loopback forwards and HTTP GET")
         return (tty, alpha, beta)

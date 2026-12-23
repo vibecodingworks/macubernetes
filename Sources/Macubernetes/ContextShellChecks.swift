@@ -105,7 +105,7 @@ extension AppDelegate {
             try await wait("kubectl get") { a.shell.screenContains("api-gateway-91d23") }
             try await Task.sleep(for: .milliseconds(330))
             guard let panel = a.window?.contentView else { throw Failure("instance terminal window") }
-            try snapshot("context-terminal", panel)
+            try snapshot("context-terminal", panel, terminalBackground: a.shell.view.nativeBackgroundColor)
             print("PASS native kubectl over SSH in the instance terminal after switching sidebar")
         }
         a.window?.close()
