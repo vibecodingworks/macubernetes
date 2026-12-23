@@ -29,7 +29,7 @@
   <link rel="icon" type="image/png" href="../assets/Macubernetes-Apple-Helm.png">
   <link rel="apple-touch-icon" href="../assets/Macubernetes-Apple-Helm.png">
   <link rel="stylesheet" href="../style.css?v=static1">
-  <script src="../site.js?v=static1" defer></script>
+  <script src="../site.js?v=2" defer></script>
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -43,12 +43,8 @@
       "description": "Manage multiple Kubernetes clusters on macOS 15+ with per-cluster SSH tunnels. Inspect Pod YAML and logs together, filter offline snapshots and try two local labs.",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS 15+",
-      "softwareVersion": "0.4.0-rc.5",
-      "downloadUrl": [
-        "https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-arm64.dmg",
-        "https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-x86_64.dmg"
-      ],
-      "releaseNotes": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0-rc.5",
+      "downloadUrl": "https://github.com/vibecodingworks/macubernetes/releases/latest",
+      "releaseNotes": "https://github.com/vibecodingworks/macubernetes/releases/latest",
       "image": "https://vibecodingworks.github.io/macubernetes/assets/Macubernetes-Apple-Helm.png",
       "screenshot": "https://vibecodingworks.github.io/macubernetes/assets/pod-workspace.png"
     },
@@ -204,7 +200,7 @@
           <a class="button primary" href="#download"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg><span>Download for Mac</span></a>
           <a class="button secondary" href="https://github.com/vibecodingworks/macubernetes" rel="noopener noreferrer" target="_blank"><svg class="icon" aria-hidden="true"><use href="#github"></use></svg>GitHub</a>
         </div>
-        <p class="compatibility"><span>0.4.0 RC5 Pre-release</span><span>Apple Silicon / Intel</span><span>macOS 15+</span></p>
+        <p class="compatibility"><span>Apple Silicon / Intel</span><span>macOS 15+</span></p>
       </div>
       <figure class="gallery" id="preview" aria-label="App screenshots">
         <div class="sky" aria-hidden="true"></div>
@@ -414,18 +410,18 @@
       <h2 id="download-title">Try it on your Mac</h2>
       <p>Explore two built-in lab clusters without connecting to your own.</p>
       <div class="actions">
-        <a class="button primary" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-arm64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Apple Silicon · DMG</a>
-        <a class="button secondary" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-x86_64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Intel · DMG</a>
+        <a class="button primary" data-download-arch="arm64" href="https://github.com/vibecodingworks/macubernetes/releases/latest"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Apple Silicon · DMG</a>
+        <a class="button secondary" data-download-arch="x86_64" href="https://github.com/vibecodingworks/macubernetes/releases/latest"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Intel · DMG</a>
       </div>
-      <p class="note">0.4.0 RC5 pre-release · macOS 15+. Both builds are ad hoc signed and not notarized. macOS may block them. The Intel build was tested under Rosetta only.</p>
-      <p class="release-links"><a href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0-rc.5">Release notes</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md">Checksums and tests</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.md#build-from-source" hreflang="en">Build from source</a></p>
+      <p class="note"><span id="download-prerelease" hidden="hidden">Pre-release · </span><span>Requires macOS 15 or later.</span></p>
+      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/latest">Release notes</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md">RC5 checksums and tests</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.md#build-from-source" hreflang="en">Build from source</a></p>
     </section>
   </main>
   <footer>
     <div>
       <a class="brand" href="#top"><img src="../assets/Macubernetes-Apple-Helm.png" width="40" height="40" alt="">Macubernetes</a>
       <a href="https://github.com/vibecodingworks/macubernetes" target="_blank" rel="noopener noreferrer">GitHub</a>
-      <a href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0-rc.5" target="_blank" rel="noopener noreferrer">Releases</a>
+      <a href="https://github.com/vibecodingworks/macubernetes/releases" target="_blank" rel="noopener noreferrer">Releases</a>
       <a href="../llms.txt">Documentation index</a>
       <a href="https://github.com/vibecodingworks/macubernetes/issues" target="_blank" rel="noopener noreferrer">Feedback</a>
     </div>

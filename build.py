@@ -55,16 +55,18 @@ def localize(lang):
 
 
 def structured_data(body, url, description):
-    downloads = [a.get('href') for a in body.iter('a') if a.get('href').endswith('.dmg')]
-    tag = body.find(".//*[@class='release-links']/a").get('href').split('/')[-1]
-    if len(downloads) != 2 or not all(f'/{tag}/' in link for link in downloads):
-        raise ValueError('Check the release tag and the two DMG links')
+    latest = f'{REPO}/releases/latest'
+    downloads = [a for a in body.iter('a') if 'data-download-arch' in a.attrib]
+    release_notes = body.find(".//*[@id='release-notes']")
+    if (sorted(a.get('data-download-arch') for a in downloads) != ['arm64', 'x86_64']
+            or any(a.get('href') != latest for a in downloads)
+            or release_notes is None or release_notes.get('href') != latest):
+        raise ValueError('Download and release notes links must follow GitHub Latest')
     app = {
         '@type': 'SoftwareApplication', '@id': SITE + '#app', 'name': 'Macubernetes',
         'url': SITE, 'sameAs': REPO, 'description': description,
         'applicationCategory': 'DeveloperApplication', 'operatingSystem': 'macOS 15+',
-        'softwareVersion': tag.removeprefix('v'), 'downloadUrl': downloads,
-        'releaseNotes': f'{REPO}/releases/tag/{tag}',
+        'downloadUrl': latest, 'releaseNotes': latest,
         'image': SITE + 'assets/Macubernetes-Apple-Helm.png',
         'screenshot': SITE + 'assets/pod-workspace.png',
     }
@@ -119,7 +121,7 @@ def page(lang):
   <link rel="icon" type="image/png" href="{prefix}assets/Macubernetes-Apple-Helm.png">
   <link rel="apple-touch-icon" href="{prefix}assets/Macubernetes-Apple-Helm.png">
   <link rel="stylesheet" href="{prefix}style.css?v=static1">
-  <script src="{prefix}site.js?v=static1" defer></script>
+  <script src="{prefix}site.js?v=2" defer></script>
   <script type="application/ld+json">
 {schema}
   </script>

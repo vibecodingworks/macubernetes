@@ -11,6 +11,43 @@
   const english = document.documentElement.lang === 'en';
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
+  const downloadLinks = all('[data-download-arch]');
+  async function updateDownloadLinks() {
+    const releases = 'https://api.github.com/repos/vibecodingworks/macubernetes/releases';
+    const signal = AbortSignal.timeout(5000);
+    let response = await fetch(`${releases}/latest`, { signal });
+    if (response.status === 404) {
+      // GitHub Latest excludes pre-releases. Use the newest public release until there is a stable one.
+      response = await fetch(`${releases}?per_page=1`, { signal });
+    }
+    if (!response.ok) return;
+    const data = await response.json();
+    const release = Array.isArray(data) ? data[0] : data;
+    if (!release) return;
+
+    one('#release-notes').href = release.html_url;
+    one('#download-prerelease').hidden = !release.prerelease;
+    for (const link of downloadLinks) {
+      const suffix = `-macOS-${link.dataset.downloadArch}.dmg`;
+      const asset = release.assets.find(asset => asset.state === 'uploaded'
+        && asset.name.startsWith('Macubernetes-') && asset.name.endsWith(suffix));
+      link.href = asset?.browser_download_url ?? release.html_url;
+    }
+  }
+
+  let pendingDownloads = updateDownloadLinks().catch(() => {
+    // Keep the GitHub release links if the API is unreachable.
+  }).finally(() => { pendingDownloads = null; });
+  for (const link of downloadLinks) {
+    link.addEventListener('click', async event => {
+      if (!pendingDownloads || event.defaultPrevented || event.button !== 0
+          || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      await pendingDownloads;
+      location.assign(link.href);
+    });
+  }
+
   function onScroll() {
     header.classList.toggle('solid', scrollY > 14);
   }

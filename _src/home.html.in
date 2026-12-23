@@ -65,7 +65,7 @@
           <a class="button primary" href="#download"><svg class="icon" aria-hidden="true"><use href="#apple"/></svg><span data-en="Download for Mac">下载 Mac 版</span></a>
           <a class="button secondary" href="https://github.com/vibecodingworks/macubernetes" rel="noopener noreferrer" target="_blank"><svg class="icon" aria-hidden="true"><use href="#github"/></svg>GitHub</a>
         </div>
-        <p class="compatibility"><span data-en="0.4.0 RC5 Pre-release">0.4.0 RC5 预发布版</span><span>Apple Silicon / Intel</span><span>macOS 15+</span></p>
+        <p class="compatibility"><span>Apple Silicon / Intel</span><span>macOS 15+</span></p>
       </div>
       <figure class="gallery" id="preview" aria-label="应用界面预览" data-label="App screenshots">
         <div class="sky" aria-hidden="true"></div>
@@ -275,18 +275,18 @@
       <h2 id="download-title" data-en="Try it on your Mac">在 Mac 上试试 Macubernetes</h2>
       <p data-en="Explore two built-in lab clusters without connecting to your own.">内置两个本机实验集群，无需准备自己的 Kubernetes 环境。</p>
       <div class="actions">
-        <a class="button primary" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-arm64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"/></svg>Apple Silicon · DMG</a>
-        <a class="button secondary" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-x86_64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"/></svg>Intel · DMG</a>
+        <a class="button primary" data-download-arch="arm64" href="https://github.com/vibecodingworks/macubernetes/releases/latest"><svg class="icon" aria-hidden="true"><use href="#apple"/></svg>Apple Silicon · DMG</a>
+        <a class="button secondary" data-download-arch="x86_64" href="https://github.com/vibecodingworks/macubernetes/releases/latest"><svg class="icon" aria-hidden="true"><use href="#apple"/></svg>Intel · DMG</a>
       </div>
-      <p class="note" data-en="0.4.0 RC5 pre-release · macOS 15+. Both builds are ad hoc signed and not notarized. macOS may block them. The Intel build was tested under Rosetta only.">0.4.0 RC5 预发布版 · macOS 15 及以上。两个版本均采用临时签名，未经 Apple 公证，系统可能阻止打开。Intel 版仅通过 Rosetta 测试。</p>
-      <p class="release-links"><a href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0-rc.5" data-en="Release notes">发行说明</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md" data-en="Checksums and tests">SHA-256 与验收记录</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.zh-CN.md#从源码构建" hreflang="zh-CN" data-href="https://github.com/vibecodingworks/macubernetes/blob/main/README.md#build-from-source" data-en="Build from source">从源码构建</a></p>
+      <p class="note"><span id="download-prerelease" hidden="hidden" data-en="Pre-release · ">预发行版 · </span><span data-en="Requires macOS 15 or later.">需要 macOS 15 或更高版本。</span></p>
+      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/latest" data-en="Release notes">发行说明</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md" data-en="RC5 checksums and tests">RC5 SHA-256 与验收记录</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.zh-CN.md#从源码构建" hreflang="zh-CN" data-href="https://github.com/vibecodingworks/macubernetes/blob/main/README.md#build-from-source" data-en="Build from source">从源码构建</a></p>
     </section>
   </main>
   <footer>
     <div>
       <a class="brand" href="#top"><img src="assets/Macubernetes-Apple-Helm.png" width="40" height="40" alt="" />Macubernetes</a>
       <a href="https://github.com/vibecodingworks/macubernetes" target="_blank" rel="noopener noreferrer">GitHub</a>
-      <a href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0-rc.5" target="_blank" rel="noopener noreferrer" data-en="Releases">发行记录</a>
+      <a href="https://github.com/vibecodingworks/macubernetes/releases" target="_blank" rel="noopener noreferrer" data-en="Releases">发行记录</a>
       <a href="llms.txt" data-en="Documentation index">文档索引</a>
       <a href="https://github.com/vibecodingworks/macubernetes/issues" target="_blank" rel="noopener noreferrer" data-en="Feedback">反馈问题</a>
     </div>
