@@ -66,7 +66,7 @@ a, button, summary { transition: background-color .18s, box-shadow .2s, color .1
 }
 h1,h2 { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif; text-wrap: balance; }
 h1 { font-size: clamp(3.55rem, 5.42vw, 5.3rem); line-height: 1.08; letter-spacing: -.026em; font-weight: 670; color: #111621; margin: 9px auto 0; }
-.tagline { font-size: clamp(1.26rem, 1.7vw, 1.65rem); font-weight: 400; line-height: 1.4; color: #343f51; margin-top: 12px; letter-spacing: -.015em; text-wrap: balance; }
+.tagline { font-size: clamp(1.26rem, 1.7vw, 1.65rem); font-weight: 550; line-height: 1.4; color: #203047; margin-top: 12px; letter-spacing: -.015em; text-wrap: balance; }
 .actions { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 27px; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; border-radius: 999px; padding: .8rem 1.65rem; min-height: 3.12rem; font-size: 1.0625rem; font-weight: 500; letter-spacing: -.012em; }
 .button .icon { width: 1.22em; height: 1.22em; }
@@ -306,8 +306,6 @@ html:has(dialog[open]) { overflow: hidden; }
   .preferences-window { width: min(536px, calc(100% - var(--padding) * 2)); margin: 0 auto var(--padding); }
 }
 @media (max-width: 480px) {
-  .compatibility span:first-child { flex-basis: 100%; justify-content: center; }
-  .compatibility span:nth-child(2)::before { display: none; }
   .switcher button { padding-inline: .58rem; }
   .pref-controls button { font-size: .84rem; }
 }
@@ -317,7 +315,7 @@ html:has(dialog[open]) { overflow: hidden; }
   max-width: 39rem; margin: .7rem auto 0; color: var(--secondary);
   font-size: 1.03rem; line-height: 1.6; text-wrap: balance;
 }
-:lang(zh-CN) .lead { max-width: 31rem; }
+.lead strong { color: #045fcf; font-weight: 650; white-space: nowrap; }
 .lab { margin: clamp(80px, 8vw, 128px) auto 0; width: var(--measure); }
 .lab h2 { text-align: center; font-size: clamp(1.9rem, 3vw, 2.7rem); }
 .lab p { font-size: 1.02rem; color: var(--secondary); line-height: 1.68; text-wrap: pretty; }
@@ -351,4 +349,46 @@ html:has(dialog[open]) { overflow: hidden; }
   .lead { font-size: .94rem; padding-inline: .5rem; }
   .lab { width: 86vw; }
   .lab aside { padding: 1.1rem; }
+}
+
+/* The native Mac workspace */
+.native { margin: 0 auto clamp(55px,6vw,92px); }
+.native h2 { font-size: clamp(1.9rem, 3vw, 2.7rem); text-align: center; }
+.native p { color: var(--secondary); line-height: 1.68; text-wrap: pretty; }
+.native .native-intro {
+  max-width: 45rem; margin: 1rem auto 0; text-align: center;
+  font-size: 1.06rem; text-wrap: balance;
+}
+.native-grid { margin: clamp(2rem,4vw,3rem) 0; display: grid; grid-template-columns: repeat(3,1fr); gap: clamp(1.6rem,4vw,4rem); }
+.keys { display: flex; gap: .55rem; }
+.keys kbd {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 3.2rem;
+  padding: .5rem .65rem; font: 550 1.14rem/1.1 -apple-system, system-ui, sans-serif;
+  letter-spacing: .04em; color: #0959b8; border: 1px solid #c9d7ea; border-radius: .62rem;
+  background: linear-gradient(white, #f3f7fc); box-shadow: 0 2px #cfdced, 0 5px 9px #0f46770b;
+}
+.native h3 { margin: 1.15rem 0 .45rem; font-size: 1.23rem; letter-spacing: -.015em; }
+#performance {
+  display: grid; align-items: center; grid-template-columns: 26% 1fr; gap: 2rem;
+  border-block: 1px solid #dfe7f3; padding: 1.65rem 0; font-size: .96rem;
+}
+.timing { display: grid; justify-items: center; gap: .4rem; color: #485e7d; }
+.timing strong { color: #095fcf; font-size: clamp(3rem,4.4vw,4.4rem); line-height: 1; letter-spacing: -.05em; }
+.timing strong span { font-size: .55em; letter-spacing: -.025em; }
+#performance a { display: inline-block; margin-top: .5rem; color: #005fcf; }
+#performance a:hover { text-decoration: underline; }
+@media (max-width: 800px) {
+  .native { width: min(100%,86vw); }
+  .native h2, .native .native-intro { text-align: left; text-wrap: pretty; }
+  .native-grid { grid-template-columns: 1fr; gap: 1.8rem; }
+  .native h3 { margin-top: .9rem; }
+  .native .native-intro { font-size: 1rem; }
+}
+@media (max-width: 600px) {
+  #performance { grid-template-columns: 1fr; gap: 1rem; }
+  .timing { display: flex; align-items: baseline; gap: 1rem; }
+}
+@media (max-width: 430px) {
+  :lang(zh-CN) .lead span:first-child { display: block; }
+  :lang(zh-CN) .tagline { max-width: 18em; margin-inline: auto; font-size: 1.17rem; }
 }

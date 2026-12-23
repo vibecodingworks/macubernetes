@@ -1,16 +1,21 @@
 # Macubernetes
 
-> Macubernetes is a native Kubernetes (K8s) GUI for macOS 15 and later. It connects to multiple clusters directly or through per-cluster SSH tunnels. Inspect Pod YAML alongside container logs and filter the last in-memory Pod list during a network outage.
+> Macubernetes is a native Kubernetes (K8s) GUI for macOS 15 and later, built with SwiftUI and AppKit. Switch clusters by keyboard, return to the same scroll position in the Pod table, and read YAML and live logs together in light or dark mode. Connections can be direct or use a per-cluster SSH tunnel.
 
 The GUI can modify resources subject to Kubernetes permissions. Read subscriptions can reconnect automatically. Writes are never replayed automatically. The local lab uses simulated resources.
 
 ## Product and installation
 
 - [English website](https://vibecodingworks.github.io/macubernetes/en/): Screenshots, supported Macs and downloads.
-- [中文官网](https://vibecodingworks.github.io/macubernetes/): 原生 macOS 客户端、多集群管理、SSH 跳板机和断线演练。
+- [中文官网](https://vibecodingworks.github.io/macubernetes/): 原生 macOS 界面、深浅色截图、多集群快捷切换和断线演练。
 - [GitHub releases](https://github.com/vibecodingworks/macubernetes/releases): Check the pre-release label, signing status, architecture and version before installing.
 - [English guide](https://raw.githubusercontent.com/vibecodingworks/macubernetes/main/README.md): Requirements, importing kubeconfigs, editing limits and source builds.
 - [中文指南](https://raw.githubusercontent.com/vibecodingworks/macubernetes/main/README.zh-CN.md): 安装试用、配置保存、资源编辑范围与源码构建。
+
+## Native Mac experience
+
+- [SwiftUI and AppKit workspace](https://vibecodingworks.github.io/macubernetes/en/#native): Keyboard shortcuts, Pod list navigation and stable text selection in live logs.
+- [RC5 切换与布局实测](https://vibecodingworks.github.io/macubernetes/#performance): 两个各有 10,000 个 Pod 的模拟集群，30 次缓存切换与布局耗时 P95 为 48 毫秒。该指标不代表屏幕帧率或 API 延迟。
 
 ## Common tasks
 

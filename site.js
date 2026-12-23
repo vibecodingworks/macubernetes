@@ -117,6 +117,9 @@
     });
   }
   setupSwitch('.segmented', 'shot', ['view', 'caption']);
+  if (matchMedia('(prefers-color-scheme: dark)').matches) {
+    one('[data-shot="dark"]').click();
+  }
   setupSwitch('.connection .switcher', 'network', ['network-view']);
   setupSwitch('.import-controls', 'import', ['import-view']);
   setupSwitch('.edit-controls', 'edit', ['edit-view']);

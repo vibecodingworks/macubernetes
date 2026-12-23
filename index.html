@@ -4,8 +4,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Macubernetes · 原生 macOS Kubernetes 客户端，支持 SSH 跳板机</title>
-  <meta name="description" content="用 Macubernetes 在 Mac 上管理多个 Kubernetes 集群。每个集群可直连或走独立 SSH 隧道，同屏查看 Pod YAML 和日志，断线时继续筛选内存快照。内置两个模拟集群，支持 macOS 15 及以上。">
+  <title>Macubernetes · 为 K8s 驾驶员打造的原生 macOS Kubernetes 客户端</title>
+  <meta name="description" content="Macubernetes 是一款用 SwiftUI 和 AppKit 打造的原生 macOS Kubernetes 图形客户端。界面精美，响应迅速，操作丝滑。用快捷键切换集群，同屏查看 Pod YAML 和实时日志，支持 SSH 跳板机与离线快照。">
   <meta name="theme-color" content="#f5faff">
   <link rel="canonical" href="https://vibecodingworks.github.io/macubernetes/">
   <link rel="alternate" hreflang="zh-CN" href="https://vibecodingworks.github.io/macubernetes/">
@@ -15,21 +15,21 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Macubernetes">
   <meta property="og:url" content="https://vibecodingworks.github.io/macubernetes/">
-  <meta property="og:title" content="Macubernetes · 原生 macOS Kubernetes 客户端，支持 SSH 跳板机">
-  <meta property="og:description" content="用 Macubernetes 在 Mac 上管理多个 Kubernetes 集群。每个集群可直连或走独立 SSH 隧道，同屏查看 Pod YAML 和日志，断线时继续筛选内存快照。内置两个模拟集群，支持 macOS 15 及以上。">
+  <meta property="og:title" content="Macubernetes · 为 K8s 驾驶员打造的原生 macOS Kubernetes 客户端">
+  <meta property="og:description" content="Macubernetes 是一款用 SwiftUI 和 AppKit 打造的原生 macOS Kubernetes 图形客户端。界面精美，响应迅速，操作丝滑。用快捷键切换集群，同屏查看 Pod YAML 和实时日志，支持 SSH 跳板机与离线快照。">
   <meta property="og:locale" content="zh_CN">
   <meta property="og:locale:alternate" content="en_US">
-  <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/share-zh.png">
-  <meta property="og:image:alt" content="Macubernetes 在同一窗口中显示 Pod YAML 和容器日志">
+  <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/share-zh.png?v=native1">
+  <meta property="og:image:alt" content="Macubernetes 深浅两种外观下的 Pod YAML 和容器日志">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/share-zh.png">
-  <meta name="twitter:image:alt" content="Macubernetes 在同一窗口中显示 Pod YAML 和容器日志">
+  <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/share-zh.png?v=native1">
+  <meta name="twitter:image:alt" content="Macubernetes 深浅两种外观下的 Pod YAML 和容器日志">
   <link rel="icon" type="image/png" href="assets/Macubernetes-Apple-Helm.png">
   <link rel="apple-touch-icon" href="assets/Macubernetes-Apple-Helm.png">
-  <link rel="stylesheet" href="style.css?v=static1">
-  <script src="site.js?v=2" defer></script>
+  <link rel="stylesheet" href="style.css?v=native1">
+  <script src="site.js?v=native1" defer></script>
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -40,7 +40,7 @@
       "name": "Macubernetes",
       "url": "https://vibecodingworks.github.io/macubernetes/",
       "sameAs": "https://github.com/vibecodingworks/macubernetes",
-      "description": "用 Macubernetes 在 Mac 上管理多个 Kubernetes 集群。每个集群可直连或走独立 SSH 隧道，同屏查看 Pod YAML 和日志，断线时继续筛选内存快照。内置两个模拟集群，支持 macOS 15 及以上。",
+      "description": "Macubernetes 是一款用 SwiftUI 和 AppKit 打造的原生 macOS Kubernetes 图形客户端。界面精美，响应迅速，操作丝滑。用快捷键切换集群，同屏查看 Pod YAML 和实时日志，支持 SSH 跳板机与离线快照。",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS 15+",
       "downloadUrl": "https://github.com/vibecodingworks/macubernetes/releases/latest",
@@ -55,6 +55,15 @@
         "@id": "https://vibecodingworks.github.io/macubernetes/#app"
       },
       "mainEntity": [
+        {
+          "@type": "Question",
+          "url": "https://vibecodingworks.github.io/macubernetes/#native-ui",
+          "name": "Macubernetes 是原生 macOS Kubernetes 客户端吗？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "是。Macubernetes 用 SwiftUI 和 AppKit 构建原生界面，Pod 列表使用 AppKit 的 NSTableView。应用支持跟随系统切换深浅色，日志控制台可以单独设置外观。按 ⌘1 到 ⌘9 切换集群，在 Pod YAML 标签页按 ⌘J 展开实时日志。"
+          }
+        },
         {
           "@type": "Question",
           "url": "https://vibecodingworks.github.io/macubernetes/#client",
@@ -194,8 +203,8 @@
       <div class="hero">
         <img class="app-icon" src="assets/Macubernetes-Apple-Helm.png" width="128" height="128" alt="" fetchpriority="high">
         <h1 id="title">Macubernetes</h1>
-        <p class="tagline">原生 macOS Kubernetes 客户端</p>
-        <p class="lead">通过 SSH 跳板机接入集群，同屏查看 Pod YAML 和日志。断线后，仍能筛选上次同步的 Pod。</p>
+        <p class="tagline">精美的 macOS 原生界面，响应迅速，操作丝滑。</p>
+        <p class="lead"><span>在我们心中，这是 Mac 上 K8s 驾驶员</span><span>最好用的可视化工具，</span><strong>没有之一。</strong></p>
         <div class="actions">
           <a class="button primary" href="#download"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg><span>下载 Mac 版</span></a>
           <a class="button secondary" href="https://github.com/vibecodingworks/macubernetes" rel="noopener noreferrer" target="_blank"><svg class="icon" aria-hidden="true"><use href="#github"></use></svg>GitHub</a>
@@ -232,12 +241,12 @@
         </div>
         <figcaption>
           <div class="segmented" role="group" aria-label="选择界面" hidden="hidden">
-            <button type="button" data-shot="workspace" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#terminal"></use></svg><span>YAML 与日志</span></button>
+            <button type="button" data-shot="workspace" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#terminal"></use></svg><span>浅色外观</span></button>
+            <button type="button" data-shot="dark" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#moon"></use></svg><span>深色外观</span></button>
             <button type="button" data-shot="online" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#cube"></use></svg><span>Pod 详情</span></button>
             <button type="button" data-shot="nodes" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#servers"></use></svg><span>节点</span></button>
             <button type="button" data-shot="folder" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#folder"></use></svg><span>实例分组</span></button>
             <button type="button" data-shot="console" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#pulse"></use></svg><span>连接诊断</span></button>
-            <button type="button" data-shot="dark" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#moon"></use></svg><span>深色外观</span></button>
           </div>
           <div class="captions" aria-live="polite" aria-atomic="true">
             <p data-caption="workspace">打开 Pod 的 YAML，按 ⌘J 在下方跟随同一 Pod 的实时日志。</p>
@@ -251,6 +260,34 @@
       </figure>
     </section>
     <section class="features" id="features" aria-label="核心功能">
+      <section id="native" class="native" aria-labelledby="native-title">
+        <h2 id="native-title">为 K8s 驾驶员打造的原生 Mac 体验</h2>
+        <p class="native-intro">用 SwiftUI 和 AppKit 打磨每一处细节，从半透明侧栏到原生 Pod 表格。深浅外观跟随系统，macOS 26 上的工具栏支持 Liquid Glass，也尊重「降低透明度」设置。</p>
+        <div class="native-grid">
+          <div>
+            <div class="keys"><kbd>⌘1</kbd> <kbd>⌘2</kbd></div>
+            <h3>切回集群，接着往下看</h3>
+            <p>按快捷键在两个集群间来回切换。每个集群都记得 Pod 列表滚到了哪里，切回来就能接着看。</p>
+          </div>
+          <div>
+            <div class="keys"><kbd>⌘J</kbd></div>
+            <h3>选中报错，画面就稳住了</h3>
+            <p>在 Pod 的 YAML 下方展开实时日志。选中一段报错，新日志涌进来也不会把它顶走。抬眼就能核对上方的镜像和探针。</p>
+          </div>
+          <div>
+            <div class="keys"><kbd>⌘T</kbd></div>
+            <h3>切换集群，终端目标不变</h3>
+            <p>在当前连接上打开本机 zsh，复用直连或 SSH 隧道。之后即使切换侧栏，已经打开的终端仍指向原集群。</p>
+          </div>
+        </div>
+        <aside id="performance">
+          <div class="timing"><strong>48 <span>ms</span></strong><span>P95 · 切换与布局</span></div>
+          <div>
+            <p>RC5 测试用了两个模拟集群，每个有 10,000 个 Pod。切到已缓存的直连集群，30 次切换与布局的耗时 P95 为 48 毫秒。该测试未测量 API 拉取或按键到屏幕首帧的延迟。</p>
+            <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md#断线与恢复" hreflang="zh-CN">查看 RC5 实测记录 →</a>
+          </div>
+        </aside>
+      </section>
       <div class="feature-grid">
         <article class="feature connection" id="offline-pods">
           <div class="feature-copy">
@@ -371,6 +408,10 @@
     <section id="faq" class="questions">
       <h2>常见问题</h2>
       <div>
+        <details id="native-ui">
+          <summary>Macubernetes 是原生 macOS Kubernetes 客户端吗？</summary>
+          <p>是。Macubernetes 用 SwiftUI 和 AppKit 构建原生界面，Pod 列表使用 AppKit 的 NSTableView。应用支持跟随系统切换深浅色，日志控制台可以单独设置外观。按 ⌘1 到 ⌘9 切换集群，在 Pod YAML 标签页按 ⌘J 展开实时日志。</p>
+        </details>
         <details id="client">
           <summary>Macubernetes 适合用来做什么？</summary>
           <p>Macubernetes 是一款适用于 macOS 15 及以上的原生 Kubernetes（K8s）图形客户端。你可以查看多个集群，跨集群对比同类资源的 YAML 快照，跟随日志，进入容器终端，或转发 Pod 端口。应用也可以在 Kubernetes 授权范围内修改资源。</p>

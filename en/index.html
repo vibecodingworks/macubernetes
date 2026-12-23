@@ -4,8 +4,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Macubernetes · Native Kubernetes GUI for macOS with SSH tunnels</title>
-  <meta name="description" content="Manage multiple Kubernetes clusters on macOS 15+ with per-cluster SSH tunnels. Inspect Pod YAML and logs together, filter offline snapshots and try two local labs.">
+  <title>Macubernetes · A fast, native Kubernetes GUI for macOS</title>
+  <meta name="description" content="A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Switch clusters by keyboard, inspect Pod YAML alongside live logs and connect through SSH.">
   <meta name="theme-color" content="#f5faff">
   <link rel="canonical" href="https://vibecodingworks.github.io/macubernetes/en/">
   <link rel="alternate" hreflang="zh-CN" href="https://vibecodingworks.github.io/macubernetes/">
@@ -15,21 +15,21 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Macubernetes">
   <meta property="og:url" content="https://vibecodingworks.github.io/macubernetes/en/">
-  <meta property="og:title" content="Macubernetes · Native Kubernetes GUI for macOS with SSH tunnels">
-  <meta property="og:description" content="Manage multiple Kubernetes clusters on macOS 15+ with per-cluster SSH tunnels. Inspect Pod YAML and logs together, filter offline snapshots and try two local labs.">
+  <meta property="og:title" content="Macubernetes · A fast, native Kubernetes GUI for macOS">
+  <meta property="og:description" content="A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Switch clusters by keyboard, inspect Pod YAML alongside live logs and connect through SSH.">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="zh_CN">
-  <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/share-en.png">
-  <meta property="og:image:alt" content="Macubernetes showing Pod YAML and container logs in one window">
+  <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/share-en.png?v=native1">
+  <meta property="og:image:alt" content="Macubernetes showing Pod YAML and container logs in light and dark modes">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/share-en.png">
-  <meta name="twitter:image:alt" content="Macubernetes showing Pod YAML and container logs in one window">
+  <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/share-en.png?v=native1">
+  <meta name="twitter:image:alt" content="Macubernetes showing Pod YAML and container logs in light and dark modes">
   <link rel="icon" type="image/png" href="../assets/Macubernetes-Apple-Helm.png">
   <link rel="apple-touch-icon" href="../assets/Macubernetes-Apple-Helm.png">
-  <link rel="stylesheet" href="../style.css?v=static1">
-  <script src="../site.js?v=2" defer></script>
+  <link rel="stylesheet" href="../style.css?v=native1">
+  <script src="../site.js?v=native1" defer></script>
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -40,7 +40,7 @@
       "name": "Macubernetes",
       "url": "https://vibecodingworks.github.io/macubernetes/",
       "sameAs": "https://github.com/vibecodingworks/macubernetes",
-      "description": "Manage multiple Kubernetes clusters on macOS 15+ with per-cluster SSH tunnels. Inspect Pod YAML and logs together, filter offline snapshots and try two local labs.",
+      "description": "A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Switch clusters by keyboard, inspect Pod YAML alongside live logs and connect through SSH.",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS 15+",
       "downloadUrl": "https://github.com/vibecodingworks/macubernetes/releases/latest",
@@ -55,6 +55,15 @@
         "@id": "https://vibecodingworks.github.io/macubernetes/#app"
       },
       "mainEntity": [
+        {
+          "@type": "Question",
+          "url": "https://vibecodingworks.github.io/macubernetes/en/#native-ui",
+          "name": "Is Macubernetes a native macOS app?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Macubernetes uses SwiftUI and AppKit, including an NSTableView for the Pod list. The interface follows the system’s light or dark appearance. You can set the log console’s theme separately. Press ⌘1 through ⌘9 to switch clusters or ⌘J in a Pod YAML tab to open live logs."
+          }
+        },
         {
           "@type": "Question",
           "url": "https://vibecodingworks.github.io/macubernetes/en/#client",
@@ -194,8 +203,8 @@
       <div class="hero">
         <img class="app-icon" src="../assets/Macubernetes-Apple-Helm.png" width="128" height="128" alt="" fetchpriority="high">
         <h1 id="title">Macubernetes</h1>
-        <p class="tagline">A native Kubernetes client for macOS</p>
-        <p class="lead">Connect through an SSH jump host, follow logs alongside Pod YAML and keep inspecting the last snapshot if a cluster goes offline.</p>
+        <p class="tagline">A fast, fluid Kubernetes GUI, native to macOS</p>
+        <p class="lead"><span>Beautifully crafted with SwiftUI and AppKit. </span><span>We think it’s the best way to manage clusters on a Mac.</span><strong> Bar none.</strong></p>
         <div class="actions">
           <a class="button primary" href="#download"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg><span>Download for Mac</span></a>
           <a class="button secondary" href="https://github.com/vibecodingworks/macubernetes" rel="noopener noreferrer" target="_blank"><svg class="icon" aria-hidden="true"><use href="#github"></use></svg>GitHub</a>
@@ -232,12 +241,12 @@
         </div>
         <figcaption>
           <div class="segmented" role="group" aria-label="Choose a screenshot" hidden="hidden">
-            <button type="button" data-shot="workspace" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#terminal"></use></svg><span>YAML &amp; logs</span></button>
+            <button type="button" data-shot="workspace" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#terminal"></use></svg><span>Light</span></button>
+            <button type="button" data-shot="dark" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#moon"></use></svg><span>Dark</span></button>
             <button type="button" data-shot="online" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#cube"></use></svg><span>Pods</span></button>
             <button type="button" data-shot="nodes" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#servers"></use></svg><span>Nodes</span></button>
             <button type="button" data-shot="folder" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#folder"></use></svg><span>Folders</span></button>
             <button type="button" data-shot="console" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#pulse"></use></svg><span>Diagnostics</span></button>
-            <button type="button" data-shot="dark" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#moon"></use></svg><span>Dark</span></button>
           </div>
           <div class="captions" aria-live="polite" aria-atomic="true">
             <p data-caption="workspace">Open a Pod’s YAML and press ⌘J to follow its logs in the same window.</p>
@@ -251,6 +260,34 @@
       </figure>
     </section>
     <section class="features" id="features" aria-label="Features">
+      <section id="native" class="native" aria-labelledby="native-title">
+        <h2 id="native-title">Kubernetes, at home on your Mac</h2>
+        <p class="native-intro">Macubernetes uses SwiftUI and AppKit for its windows, sidebar and Pod tables. It follows your Mac’s appearance, right down to Liquid Glass toolbar controls on macOS 26 when transparency is enabled.</p>
+        <div class="native-grid">
+          <div>
+            <div class="keys"><kbd>⌘1</kbd> <kbd>⌘2</kbd></div>
+            <h3>Pick up where you left off</h3>
+            <p>Switch clusters from the keyboard. Each Pod list remembers its scroll position, so you can get back to the rows you were reading.</p>
+          </div>
+          <div>
+            <div class="keys"><kbd>⌘J</kbd></div>
+            <h3>Keep the error in view</h3>
+            <p>Open logs below the Pod’s YAML. Select an error and it stays in place while logs stream in. Check the image or probe above without switching windows.</p>
+          </div>
+          <div>
+            <div class="keys"><kbd>⌘T</kbd></div>
+            <h3>Stay on the right cluster</h3>
+            <p>Open a local zsh session over the current connection. Even if you switch clusters in the sidebar, the terminal stays on its original target.</p>
+          </div>
+        </div>
+        <aside id="performance">
+          <div class="timing"><strong>48 <span>ms</span></strong><span>P95 · Switch and layout</span></div>
+          <div>
+            <p>In the RC5 lab, each of two simulated clusters held 10,000 Pods. Across 30 switches to the cached direct cluster, the 95th percentile for switching and layout was 48 ms. The test did not measure API latency or time from keypress to first frame.</p>
+            <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md#断线与恢复" hreflang="zh-CN">See the RC5 measurements (Chinese) →</a>
+          </div>
+        </aside>
+      </section>
       <div class="feature-grid">
         <article class="feature connection" id="offline-pods">
           <div class="feature-copy">
@@ -371,6 +408,10 @@
     <section id="faq" class="questions">
       <h2>Frequently asked questions</h2>
       <div>
+        <details id="native-ui">
+          <summary>Is Macubernetes a native macOS app?</summary>
+          <p>Yes. Macubernetes uses SwiftUI and AppKit, including an NSTableView for the Pod list. The interface follows the system’s light or dark appearance. You can set the log console’s theme separately. Press ⌘1 through ⌘9 to switch clusters or ⌘J in a Pod YAML tab to open live logs.</p>
+        </details>
         <details id="client">
           <summary>What can I do with Macubernetes?</summary>
           <p>Macubernetes is a native Kubernetes (K8s) GUI for macOS 15 and later. Use it to inspect multiple clusters, compare YAML snapshots of the same resource kind across clusters, follow logs, open container shells and forward Pod ports. It can also modify resources within your Kubernetes permissions.</p>
