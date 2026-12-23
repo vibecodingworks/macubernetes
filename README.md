@@ -2,7 +2,9 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**Macubernetes is a native Kubernetes (K8s) GUI for macOS 15 and later.** Connect to multiple clusters directly or through per-cluster SSH tunnels. Inspect Pod YAML alongside live container logs without changing your default kubectl context. If one API stops responding, you can still filter its last in-memory Pod list, read open YAML and buffered logs, and work on other connected clusters.
+**Macubernetes is a fast, fluid Kubernetes GUI for macOS 15 and later, built with SwiftUI and AppKit.** We think it’s the best way to manage Kubernetes on a Mac. Bar none.
+
+Press ⌘1 and ⌘2 to switch between clusters. Each Pod list remembers where you scrolled. Open Pod YAML and press ⌘J to follow logs underneath it. Select an error and it stays in view while you check the image and probes above.
 
 **0.4.0 RC5 pre-release** · [Website and screenshots](https://vibecodingworks.github.io/macubernetes/en/) · [Release notes](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0-rc.5) · [User guide (Chinese)](docs/M3.md) · [Test results and SHA-256 (Chinese)](docs/ACCEPTANCE-M3.md)
 
@@ -12,6 +14,12 @@
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png">
   <img alt="Macubernetes showing the lab clusters and resource navigator, a sortable Pod list and the selected Pod’s containers and images" src="docs/screenshots/online.png">
 </picture>
+
+## [Designed for Mac](https://vibecodingworks.github.io/macubernetes/en/#native)
+
+- **Light, dark or both.** The sidebar, table and editor follow your Mac’s appearance. Keep the log console dark even in a light window. On macOS 26, the toolbar supports Liquid Glass.
+- **48 ms at P95 for cached cluster switching and layout.** The [RC5 lab test](https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md#断线与恢复) used two simulated clusters with 10,000 Pods each. It timed 30 switches to the cached direct cluster, including layout. API latency and time from keypress to first frame were outside the measurement.
+- **Independent connections.** Connect directly or via an SSH jump host per cluster. If one API stops responding, keep filtering its last Pod list, reading open YAML and buffered logs, and working on other connected clusters.
 
 ## What can I do with Macubernetes?
 

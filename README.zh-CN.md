@@ -2,7 +2,11 @@
 
 [English](README.md) · **简体中文**
 
-**Macubernetes 是一款适用于 macOS 15 及以上的原生 Kubernetes（K8s）图形客户端。** 你可以同时连接多个集群，为每个集群选择直连或独立的 SSH 隧道，同屏查看 Pod YAML 和容器日志，无需切换本机 kubectl 的当前 Context。某个集群的 API 无响应时，仍能筛选内存中上次同步的 Pod，查看已打开的 YAML 和已缓冲的日志，或切到其他在线集群继续工作。
+**为 K8s 驾驶员打造的原生 Mac 客户端。界面精美，响应迅速，操作丝滑。**
+
+Macubernetes 用 SwiftUI 和 AppKit 打造原生 macOS 界面。在我们心中，这是 Mac 上最好用的 Kubernetes 可视化工具，**没有之一。**
+
+按 ⌘1、⌘2 来回切换集群，Pod 列表会记住你刚才滚到哪里。打开 Pod YAML，按 ⌘J，实时日志就在下方。选中一段报错，画面会稳住，让你对照上方的镜像和探针配置慢慢看。
 
 **0.4.0 RC5 预发布版** · [官网与截图](https://vibecodingworks.github.io/macubernetes/) · [发行说明](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0-rc.5) · [试用指南](docs/M3.md) · [验收记录与 SHA-256](docs/ACCEPTANCE-M3.md)
 
@@ -12,6 +16,12 @@
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png">
   <img alt="Macubernetes 本机实验环境，左侧切换实例和资源，中间筛选 Pod，右侧查看容器和镜像" src="docs/screenshots/online.png">
 </picture>
+
+## [原生 Mac 体验](https://vibecodingworks.github.io/macubernetes/#native)
+
+- **深浅外观各有讲究。** 侧栏、表格和编辑器跟随系统外观，也可以单独把日志控制台调成深色。macOS 26 上的工具栏支持 Liquid Glass。
+- **切换已缓存的集群并完成布局，耗时 P95 为 48 毫秒。** [RC5 模拟测试](https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md#断线与恢复)中，两个集群各有 10,000 个 Pod，测量了 30 次切换到直连集群并完成布局的耗时。测试未测量 API 请求或按键到屏幕首帧的延迟。
+- **连接各自独立。** 每个集群都可以直连或走 SSH 跳板机。某个集群断线后，仍能筛选上次同步的 Pod，查看已打开的 YAML 和已缓存的日志，其他在线集群继续更新。
 
 ## Macubernetes 能做什么？
 
