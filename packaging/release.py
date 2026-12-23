@@ -42,9 +42,25 @@ def run(*args, **kwargs):
     subprocess.run(args, check=True, **kwargs)
 
 
+def release_name(info):
+    version = info["CFBundleShortVersionString"]
+    version_key(version)
+    label = info.get("CFBundleGetInfoString", "")
+    candidate = re.fullmatch(rf"Macubernetes {re.escape(version)} RC([1-9][0-9]*)", label)
+    if candidate:
+        return f"{version}-rc.{candidate[1]}"
+    if " RC" in label:
+        raise ValueError(f"Unexpected RC label: {label}")
+    return version
+
+
 def verify(app, version, arch):
     if app_version(app) != version:
         raise ValueError(f"Wrong version: {app}")
+    expected = plistlib.loads((ROOT / "packaging/Info.plist").read_bytes())
+    actual = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    if actual["CFBundleVersion"] != expected["CFBundleVersion"] or release_name(actual) != release_name(expected):
+        raise ValueError(f"Wrong release build: {app}")
     run("codesign", "--verify", "--strict", "--deep", app)
     for name in PROGRAMS:
         binary = app / "Contents" / name
@@ -54,8 +70,9 @@ def verify(app, version, arch):
 
 def make_image(stage, version, arch, test):
     folder = stage / arch
-    image = stage / f"Macubernetes-{version}-macOS-{arch}.dmg"
     verify(folder / APP, version, arch)
+    name = release_name(plistlib.loads((folder / APP / "Contents/Info.plist").read_bytes()))
+    image = stage / f"Macubernetes-{name}-macOS-{arch}.dmg"
     (folder / "Applications").symlink_to("/Applications")
     run("hdiutil", "create", "-quiet", "-format", "UDZO", "-fs", "HFS+",
         "-volname", f"Macubernetes {version} ({ARCHES[arch]})", "-srcfolder", folder, image)
