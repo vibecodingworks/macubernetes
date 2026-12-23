@@ -291,7 +291,7 @@
         </details>
         <details id="dry-run">
           <summary data-en="Does pressing ⌘S in the YAML editor change the cluster immediately?">YAML 编辑器里按 ⌘S 会立即修改集群吗？</summary>
-          <p data-en="⌘S requests a server-side dry run. Review the diff and target, type namespace/name and confirm to submit. Editable fields depend on the resource. For example, a Pod allows labels and container images, while a ConfigMap allows labels only. Terminal commands bypass this preview.">⌘S 会先请求服务端预演（dry-run）。核对目标和差异，输入完整的命名空间/名称并确认后才会提交。可编辑字段取决于资源类型，例如 Pod 支持标签和容器镜像，ConfigMap 只支持标签。终端命令不会经过这个预览步骤。</p>
+          <p data-en="⌘S requests a server-side dry run. Review the diff and target, type namespace/name and confirm to submit. You can edit Pod labels and container images. Mutable ConfigMaps allow edits to labels and ordinary text entries in data. Suspected credential entries and binaryData are preserved. For immutable ConfigMaps, you can edit labels. Terminal commands bypass this preview.">⌘S 会先请求服务端预演（dry-run）。核对目标和差异，输入完整的命名空间/名称并确认后才会提交。Pod 支持编辑标签和容器镜像。可变的 ConfigMap 支持编辑标签和 data 中的普通文本。疑似凭据与 binaryData 保持原样。不可变的 ConfigMap 只能修改标签。终端命令不会经过这个预览步骤。</p>
         </details>
         <details id="storage">
           <summary data-en="Which settings are encrypted?">哪些配置会加密保存？</summary>
@@ -299,7 +299,7 @@
         </details>
         <details id="requirements">
           <summary data-en="Which Macs are supported, and why might macOS block the app?">哪些 Mac 可以运行？为什么系统可能阻止打开？</summary>
-          <p data-en="RC5 requires macOS 15 or later. Check your chip in About This Mac, then choose the Apple Silicon or Intel build. Both builds are ad hoc signed without Developer ID signing or Apple notarization. macOS may block them. The Intel build passed self-checks under Rosetta and has yet to be tested on Intel hardware.">RC5 需要 macOS 15 或更高版本。在「关于本机」中查看芯片，再选择对应的安装包。两个版本均采用临时签名，未做 Developer ID 签名和 Apple 公证，系统可能阻止打开。Intel 版已通过 Rosetta 自检，尚未在 Intel 真机上验证。</p>
+          <p data-en="Macubernetes 0.4.0 (build 14) requires macOS 15 or later. Check your chip in About This Mac, then choose the Apple Silicon or Intel download. Both builds use ad hoc signing without a Developer ID signature or Apple notarization. macOS may block them. The Apple Silicon app passed its self-check. Intel validation covered the disk image, signature and executable architectures. The Intel app has yet to be run.">Macubernetes 0.4.0（构建 14）需要 macOS 15 或更高版本。在「关于本机」中查看芯片，再选择对应的安装包。两个版本均采用临时签名，未使用 Developer ID 签名，也未经过 Apple 公证，macOS 可能阻止打开。Apple Silicon 版已通过运行自检。Intel 版已核验磁盘映像、签名和可执行文件架构，尚未实际运行。</p>
         </details>
       </div>
     </section>
@@ -312,7 +312,7 @@
         <a class="button secondary" data-download-arch="x86_64" href="https://github.com/vibecodingworks/macubernetes/releases/latest"><svg class="icon" aria-hidden="true"><use href="#apple"/></svg>Intel · DMG</a>
       </div>
       <p class="note"><span id="download-prerelease" hidden="hidden" data-en="Pre-release · ">预发行版 · </span><span data-en="Requires macOS 15 or later.">需要 macOS 15 或更高版本。</span></p>
-      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/latest" data-en="Release notes">发行说明</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md" data-en="RC5 checksums and tests">RC5 SHA-256 与验收记录</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.zh-CN.md#从源码构建" hreflang="zh-CN" data-href="https://github.com/vibecodingworks/macubernetes/blob/main/README.md#build-from-source" data-en="Build from source">从源码构建</a></p>
+      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/latest" data-en="Release notes">发行说明</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0/SHA256SUMS" data-en="0.4.0 SHA-256 checksums">0.4.0 SHA-256 校验值</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0/docs/ACCEPTANCE-M3.md" hreflang="zh-CN" data-en="0.4.0 test results (Chinese)">0.4.0 验收记录</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.zh-CN.md#从源码构建" hreflang="zh-CN" data-href="https://github.com/vibecodingworks/macubernetes/blob/main/README.md#build-from-source" data-en="Build from source">从源码构建</a></p>
     </section>
   </main>
   <footer>
