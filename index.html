@@ -8,8 +8,8 @@
   <meta name="theme-color" content="#f5faff">
   <link rel="icon" type="image/png" href="assets/Macubernetes-Apple-Helm.png">
   <link rel="apple-touch-icon" href="assets/Macubernetes-Apple-Helm.png">
-  <link rel="stylesheet" href="style.css?v=rc5">
-  <script src="site.js?v=rc5-docs" defer></script>
+  <link rel="stylesheet" href="style.css?v=rc5-terminal">
+  <script src="site.js?v=rc5-terminal" defer></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -197,11 +197,12 @@
           <div class="feature-copy">
             <svg class="icon" aria-hidden="true"><use href="#terminal"/></svg>
             <h2 data-en="A terminal for each cluster">每个实例都有自己的终端</h2>
-            <p data-en="Press ⌘T to open a local zsh session with a temporary kubeconfig. It reuses this cluster’s direct connection or SSH tunnel. Install kubectl separately. Shell commands bypass the app’s confirmation step.">按 ⌘T 打开本机 zsh。临时 kubeconfig 复用当前实例的直连或 SSH 隧道。需自行安装 kubectl，终端命令不会经过图形界面确认。</p>
+            <p data-en="Press ⌘T to open a local zsh session with a temporary kubeconfig. It reuses this cluster’s direct connection or SSH tunnel. Install kubectl separately.">按 ⌘T 打开本机 zsh。临时 kubeconfig 复用当前实例的直连或 SSH 隧道。需自行安装 kubectl。</p>
           </div>
           <button type="button" class="enlarge detail-shot">
-            <img loading="lazy" src="assets/context-terminal.png?v=rc5" width="865" height="522" alt="Lab Alpha 本机终端通过 SSH 隧道查询 tunnel-lab 和 default 下的 Pod" data-alt="Lab Alpha’s local terminal checks tunnel-lab and lists Pods in default over SSH">
+            <img loading="lazy" src="assets/context-terminal.png?v=rc5-terminal" width="865" height="522" alt="Lab Alpha 本机终端通过 SSH 隧道查询 tunnel-lab 和 default 下的 Pod" data-alt="Lab Alpha’s local terminal checks tunnel-lab and lists Pods in default over SSH">
           </button>
+          <p class="shell-note" data-en="Commands use your local account and the current cluster identity. Writes bypass the app’s confirmation step.">命令使用本机用户和当前集群身份的权限。终端里的写操作不会经过图形界面确认。</p>
         </article>
         <article class="feature preferences">
           <div class="feature-copy">

@@ -134,11 +134,14 @@
       one('#viewer-title').textContent = img.alt;
       viewer.showModal();
       zoomTo(false);
-      const nativeWidth = Number(img.getAttribute('width'));
-      const width = Math.max(nativeWidth, Math.min(nativeWidth, canvas.clientWidth * .95) * 1.6);
+      const logicalWidth = Number(img.getAttribute('width'));
+      const nativeWidth = img.naturalWidth || logicalWidth;
+      const width = Math.max(logicalWidth, Math.min(nativeWidth, canvas.clientWidth * .95) * 1.6);
       large.style.setProperty('--zoom-width', width + 'px');
-      if (canvas.clientWidth <= 720 && nativeWidth > 1000) {
-        zoomTo(true, focusX, focusY);
+      if (canvas.clientWidth <= 720) {
+        // Start at the prompt so narrow screens show the beginning of each command.
+        if (button.closest('.shell')) zoomTo(true, 0, 0);
+        else if (logicalWidth > 1000) zoomTo(true, focusX, focusY);
       }
     });
   }
