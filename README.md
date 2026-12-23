@@ -4,9 +4,9 @@
 
 **Macubernetes is a native Kubernetes (K8s) GUI for macOS 15 and later.** Connect to multiple clusters directly or through per-cluster SSH tunnels. Inspect Pod YAML alongside live container logs without changing your default kubectl context. If one API stops responding, you can still filter its last in-memory Pod list, read open YAML and buffered logs, and work on other connected clusters.
 
-**0.4.0 RC5 pre-release** · [Website and screenshots](https://vibecodingworks.github.io/macubernetes/en/) · [Release notes](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0-rc.5) · [User guide (Chinese)](docs/M3.md) · [Test results and SHA-256 (Chinese)](docs/ACCEPTANCE-M3.md)
+**0.4.0 · Build 14** · [Website and screenshots](https://vibecodingworks.github.io/macubernetes/en/) · [Release notes](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0) · [User guide (Chinese)](docs/M3.md) · [Test results and SHA-256 (Chinese)](docs/ACCEPTANCE-M3.md)
 
-[Download for Apple Silicon (arm64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-arm64.dmg) · [Download for Intel (x86_64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0-rc.5/Macubernetes-0.4.0-rc.5-macOS-x86_64.dmg)
+[Download for Apple Silicon (arm64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0/Macubernetes-0.4.0-macOS-arm64.dmg) · [Download for Intel (x86_64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0/Macubernetes-0.4.0-macOS-x86_64.dmg)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png">
@@ -24,7 +24,7 @@
 
 ## Install and try the app
 
-Check **Apple menu → About This Mac** to identify your processor. Open the matching DMG, drag Macubernetes to Applications and eject the disk image. Both builds are ad hoc signed. They lack Developer ID signing and Apple notarization, so macOS may block them. You can also [build from source](#build-from-source). The Intel build passed its self-check under Rosetta. Testing on Intel hardware is still pending.
+Check **Apple menu → About This Mac** to identify your processor. Open the matching DMG, drag Macubernetes to Applications and eject the disk image. Both builds are ad hoc signed. They lack Developer ID signing and Apple notarization, so macOS may block them. You can also [build from source](#build-from-source). This release passed the app self-check on Apple Silicon. The Intel disk image was mounted and inspected. Intel runtime testing is pending.
 
 **This release can modify cluster resources.** Try the preview and save workflow in the built-in lab before connecting to a live cluster.
 
@@ -35,7 +35,7 @@ You can [try the outage lab](https://vibecodingworks.github.io/macubernetes/en/#
 3. Return to **Lab Alpha** and restore the network to see it reconnect. Press ⌘J to open the [diagnostics and resource changes panel](docs/screenshots/console.png). Reopen terminals and port forwards manually. Macubernetes never retries writes automatically.
 4. When you’re done, turn off the [lab environment](lab/README.md) in the More menu at the bottom left. The app remembers your choice.
 
-**What was tested?** In the [RC5 outage test](https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md#断线与恢复), two simulated clusters each had 10,000 Pods. When the API behind SSH stopped responding for 60 seconds, the other cluster continued to stream updates, run terminals and forward ports. The separate real-cluster checks were read-only.
+**What was tested?** In the [Build 14 outage test](docs/ACCEPTANCE-M3.md), two simulated clusters each had 10,000 Pods. When the API behind SSH stopped responding for 60 seconds, the other cluster continued to stream updates, run terminals and forward ports. The separate real-cluster checks were read-only.
 
 ## Connect a cluster
 
