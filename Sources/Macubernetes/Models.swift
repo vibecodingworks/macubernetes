@@ -37,6 +37,22 @@ enum Route: String, CaseIterable, Identifiable {
     case summary = "Overview"
     case groups = "Namespaces"
     case nodes = "Nodes"
+    case deployments = "Deployments"
+    case statefulsets = "StatefulSets"
+    case daemonsets = "DaemonSets"
+    case replicasets = "ReplicaSets"
+    case jobs = "Jobs"
+    case cronjobs = "CronJobs"
+    case services = "Services"
+    case ingresses = "Ingresses"
+    case events = "Events"
+    static let workloads: [Route] = [
+        .pods, .deployments, .statefulsets, .daemonsets, .replicasets, .jobs, .cronjobs,
+    ]
+    static let network: [Route] = [.services, .ingresses]
+    var isCatalog: Bool {
+        self == .events || Self.network.contains(self) || (self != .pods && Self.workloads.contains(self))
+    }
     case connection = "连接诊断"
     var id: String { rawValue }
     var icon: String {
@@ -45,6 +61,15 @@ enum Route: String, CaseIterable, Identifiable {
         case .summary: return "gauge.with.dots.needle.33percent"
         case .groups: return "square.stack.3d.up"
         case .nodes: return "server.rack"
+        case .deployments: return "square.stack"
+        case .statefulsets: return "square.stack.3d.down.right"
+        case .daemonsets: return "point.3.connected.trianglepath.dotted"
+        case .replicasets: return "square.on.square"
+        case .jobs: return "checklist"
+        case .cronjobs: return "clock.arrow.circlepath"
+        case .services: return "network"
+        case .ingresses: return "arrow.down.right.and.arrow.up.left"
+        case .events: return "list.bullet.rectangle"
         case .connection: return "waveform.path.ecg"
         }
     }
@@ -61,11 +86,31 @@ func clockStamp(_ date: Date?) -> String {
 struct Session: Identifiable {
     var profile: Profile
     var id: String { profile.id }
-    var state = "idle", stage = "", message = "", server = "", version = ""
+    var state = "idle" {
+        didSet {
+            if oldValue == "online", state != "online" {
+                for i in documents.indices where documents[i].loaded != nil {
+                    documents[i].fromEarlierConnection = true
+                }
+            }
+        }
+    }
+    var stage = "", message = "", server = "", version = ""
     var logs = [LogItem](), changes = [LogItem]()
     var updated: Date?, retryDate: Date?
-    var pods = [Pod](), selected: String?, space = "", node = "", search = ""
-    var route: Route = .pods
+    var snapshot: PodSnapshot = .empty
+    var pods: [Pod] { snapshot.rows }
+    var selected: String?
+    var space = "" { didSet { if space != oldValue { refilter() } } }
+    var node = "" { didSet { if node != oldValue { refilter() } } }
+    var search = "" { didSet { if search != oldValue { refilter() } } }
+    private(set) var filtered: [Pod] = []
+    var route: Route = .pods { didSet { selectedTab = nil } }
+    var catalog: [Route: CatalogListing] = [:]
+    var tooManyTabs = false
+    var documents: [ResourceDocument] = []
+    var selectedTab: UUID?
+    var currentDocument: ResourceDocument? { documents.first { $0.id == selectedTab } }
     var directory: [Route: ResourceListing] = [:]
     var showInspector = true, showDock = false, changesTab = false
     var active = false, generation = UUID()
@@ -91,22 +136,26 @@ struct Session: Identifiable {
         default: return "连接中"
         }
     }
-    var filtered: [Pod] {
-        if space.isEmpty && node.isEmpty && search.isEmpty { return pods }
-        return pods.filter { p in
-            (space.isEmpty || space == p.namespace) && (node.isEmpty || node == p.node)
-                && (search.isEmpty
-                    || [p.name, p.ip, p.phase, p.namespace, p.node].contains {
-                        $0.localizedCaseInsensitiveContains(search)
-                    })
-        }
+    mutating func refilter() {
+        filtered = snapshot.filter(namespace: space, node: node, query: search)
+    }
+    mutating func clearSensitiveSnapshots() {
+        snapshot = .empty
+        filtered = []
+        updated = nil
+        selected = nil
+        changes = []
+        directory = [:]
+        catalog = [:]
+        documents = []
+        selectedTab = nil
     }
     mutating func log(_ layer: String, _ text: String, _ warn: Bool = false) {
         if logs.last?.message == text && logs.last?.stage == layer { return }
         logs.append(LogItem(stage: layer, message: text, warning: warn))
         if logs.count > 90 { logs.removeFirst(logs.count - 90) }
     }
-    mutating func apply(_ e: Event) {
+    mutating func apply(_ e: Event, prepared: PodSnapshot?) {
         if !e.server.isEmpty { server = e.server }
         if !e.version.isEmpty { version = e.version }
         let previous = state
@@ -118,36 +167,20 @@ struct Session: Identifiable {
             log(stage.uppercased(), message.isEmpty ? stateText : message, offline)
         }
         if e.state == "blocked" && ["auth", "rbac"].contains(e.stage) {
-            pods = []
-            updated = nil
-            selected = nil
-            changes = []
-            directory = [:]
+            clearSensitiveSnapshots()
             return
         }
-        if let fresh = e.pods {
-            if updated != nil {
-                var old = Dictionary(pods.map { ($0.uid, $0) }, uniquingKeysWith: { a, _ in a })
-                var changeset = [String]()
-                for p in fresh {
-                    let prior = old.removeValue(forKey: p.uid)
-                    if prior == nil {
-                        changeset.append("+ \(p.namespace)/\(p.name)   \(p.phase)")
-                    } else if prior != p {
-                        changeset.append("~ \(p.name)   \(p.phase)   \(p.ready)   ↻ \(p.restarts)")
-                    }
-                }
-                for p in old.values { changeset.append("− \(p.name)") }
-                for line in changeset.suffix(80) {
-                    changes.append(.init(stage: "WATCH", message: line, warning: false))
-                }
+        if let next = prepared {
+            if updated == nil {
+                changes.append(.init(stage: "LIST", message: "已载入 \(next.rows.count) 个 Pod", warning: false))
             } else {
-                changes.append(.init(stage: "LIST", message: "已载入 \(fresh.count) 个 Pod", warning: false))
+                for line in next.changes { changes.append(.init(stage: "WATCH", message: line, warning: false)) }
             }
             if changes.count > 120 { changes.removeFirst(changes.count - 120) }
-            pods = fresh
+            snapshot = next
             updated = Date()
-            if selected == nil || !fresh.contains(where: { $0.uid == selected }) { selected = filtered.first?.uid }
+            refilter()
+            if selected.flatMap({ next.index[$0] }) == nil { selected = filtered.first?.uid }
         }
     }
 }

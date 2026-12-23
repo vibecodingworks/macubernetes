@@ -3,10 +3,8 @@ import SwiftUI
 
 struct MainWindow: View {
     @ObservedObject var store: Workspace
-    @LocalState private var showNav = true
     @LocalState private var showingConnection = false
     @LocalState private var showingSimulation = false
-    @LocalState private var navWidth: CGFloat = 215
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private func binding(_ s: Session) -> Binding<Session> {
         Binding(
@@ -17,11 +15,11 @@ struct MainWindow: View {
     }
     var body: some View {
         HStack(spacing: 0) {
-            if showNav {
+            if store.layout.showNav {
                 Navigator(store: store, folders: store.folders, collapse: toggle)
-                    .frame(width: navWidth).background(NavigationMaterial())
+                    .frame(width: store.layout.navWidth).background(NavigationMaterial())
                     .transition(.move(edge: .leading).combined(with: .opacity))
-                PaneDivider(size: $navWidth, limits: 180...285)
+                PaneDivider(size: $store.layout.navWidth, limits: 180...285)
             }
             VStack(spacing: 0) {
                 toolbar.frame(height: 48)
@@ -64,7 +62,7 @@ struct MainWindow: View {
         }
     }
     private func toggle() {
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.23)) { showNav.toggle() }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.23)) { store.layout.showNav.toggle() }
     }
     private var empty: some View {
         VStack(spacing: 15) {
@@ -84,7 +82,7 @@ struct MainWindow: View {
     }
     private var toolbar: some View {
         HStack(spacing: 12) {
-            if !showNav {
+            if !store.layout.showNav {
                 IconAction("sidebar.left", "显示导航器  ⌘0", action: toggle).padding(.leading, 73)
             }
             if let i = store.index, let s = store.current {
@@ -164,7 +162,7 @@ struct MainWindow: View {
                     IconAction("rectangle.bottomthird.inset.filled", "诊断面板  ⌘J") {
                         store.sessions[i].showDock.toggle()
                     }.foregroundStyle(s.showDock ? Color.accentColor : Color.primary)
-                    if s.route == .pods {
+                    if s.route == .pods && s.selectedTab == nil {
                         IconAction("sidebar.right", "检查器  ⌥⌘0") { store.sessions[i].showInspector.toggle() }
                     }
                 }.padding(.horizontal, 6).frame(height: 32).liquidSurface()

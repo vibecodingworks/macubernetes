@@ -275,6 +275,17 @@ users:
 			}
 		} else if len(e.Pods) != 1 || e.Pods[0].Name != "watch-"+id || len(e.Pods[0].Images) != 1 || e.Pods[0].Images[0] != image {
 			t.Fatal("unexpected snapshot", e.Pods)
+		} else {
+			row := e.Pods[0]
+			rpc.checkDocument(t, profile, "pods", "Pod", row.Namespace, row.Name, row.UID)
+			// A Pod that has never been scheduled has no kubelet to contact.
+			// Verify a real apiserver error without attempting a container connection.
+			if row.Node != "" {
+				t.Fatal("unexpected Pod assignment on an isolated control plane")
+			}
+			noLogs := objectRequest(profile, "pods", row.Namespace, row.Name, row.UID)
+			noLogs["container"] = "test"
+			rpc.read(t, "podLogs", noLogs, "api")
 		}
 	}
 	check("")
@@ -309,6 +320,7 @@ users:
 		t.Log("verified NodeList and NamespaceList via the existing session scoped to default Pods")
 	}
 	checkResources()
+	checkRealCatalog(t, rpc, profile, id, request)
 	path := "/api/v1/namespaces/default/pods"
 	body := fmt.Sprintf(`{"apiVersion":"v1","kind":"Pod","metadata":{"name":"watch-%s"},"spec":{"containers":[{"name":"test","image":"local.invalid/observe:1"}]}}`, id)
 	if code, out := request("POST", path, body); code != 201 {

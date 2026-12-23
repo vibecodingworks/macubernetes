@@ -34,6 +34,13 @@ private final class Worker {
 
 @MainActor
 final class Workspace: ObservableObject {
+    @Published var layout = WorkspaceLayout.decode(
+        benchMode ? nil : UserDefaults.standard.data(forKey: WorkspaceLayout.key))
+    var orderedInstances: [String] {
+        (folders.folders.map { Optional($0.id) } + [nil]).flatMap { folder in
+            sessions.filter { folders.folderID(for: $0.id) == folder }.map { $0.id }
+        }
+    }
     let folders = InstanceFolders()
     @Published var sessions: [Session] = []
     @Published var selection = "tunnel"
@@ -69,7 +76,7 @@ final class Workspace: ObservableObject {
                         var profile = p
                         profile.trustExec = false
                         profile.execDigest = ""
-                        return Session(profile: profile)
+                        return layout.restoring(Session(profile: profile))
                     }
                     selection = sessions.first?.id ?? "tunnel"
                 } catch {
@@ -78,11 +85,19 @@ final class Workspace: ObservableObject {
                 }
             }
             labEnabled = !UserDefaults.standard.bool(forKey: "hideLab")
+            if sessions.contains(where: { $0.id == layout.last })
+                || (labEnabled && ["direct", "tunnel"].contains(layout.last))
+            {
+                selection = layout.last
+            }
         }
         if labEnabled { startLab() }
         supervise()
     }
     func shutdown() {
+        if !benchMode, canWrite, let data = try? layout.encoded(sessions, selection: selection) {
+            UserDefaults.standard.set(data, forKey: WorkspaceLayout.key)
+        }
         labEpoch = UUID()
         lab?.stop()
         lab = nil
@@ -146,7 +161,8 @@ final class Workspace: ObservableObject {
                     id: "direct", name: "Lab Beta", file: c.kubeconfig, context: "direct-lab", demo: true)
                 sessions.removeAll { $0.profile.demo }
                 sessions.insert(
-                    contentsOf: [Session(profile: tunnel, active: true), Session(profile: direct, active: true)],
+                    contentsOf: [Session(profile: tunnel, active: true), Session(profile: direct, active: true)]
+                        .map(layout.restoring),
                     at: 0)
                 if index == nil { selection = "tunnel" }
                 connect("tunnel")
@@ -254,7 +270,9 @@ final class Workspace: ObservableObject {
         sessions[i].message = "正在建立连接"
         guard let client = rpc else { return }
         let profile = sessions[i].profile
+        let baseline = sessions[i].updated == nil ? nil : sessions[i].snapshot
         subscriptions[id] = Task.detached { [weak self] in
+            var previous = baseline
             let payload: String
             do {
                 payload = try await profile.runtimePayload()
@@ -271,23 +289,21 @@ final class Workspace: ObservableObject {
             do {
                 for try await line in client.subscribe(payload) {
                     try Task.checkCancellation()
-                    var e = try JSONDecoder().decode(Event.self, from: Data(line.utf8))
-                    // Keep the default name order independent of the UI's render frequency.
-                    if var rows = e.pods {
-                        rows.sort { a, b in a.name == b.name ? a.namespace < b.namespace : a.name < b.name }
-                        e.pods = rows
-                    }
-                    await self?.accept(id, generation, e)
+                    let e = try JSONDecoder().decode(Event.self, from: Data(line.utf8))
+                    let next = e.pods.map { PodSnapshot($0, previous: previous) }
+                    try Task.checkCancellation()
+                    await self?.accept(id, generation, e, prepared: next)
+                    if let next { previous = next }
                     if e.state == "blocked" { return }
                 }
             } catch { if qaMode && !Task.isCancelled { print("Subscription", id, error) } }
             if !Task.isCancelled { await self?.lost(id, generation) }
         }
     }
-    private func accept(_ id: String, _ generation: UUID, _ e: Event) {
+    private func accept(_ id: String, _ generation: UUID, _ e: Event, prepared: PodSnapshot? = nil) {
         guard let i = sessions.firstIndex(where: { $0.id == id && $0.generation == generation }) else { return }
         if qaMode && sessions[i].state != e.state { print(id, e.state, e.stage, e.message) }
-        sessions[i].apply(e)
+        sessions[i].apply(e, prepared: prepared)
         if e.state == "blocked" { sessions[i].active = false }
     }
     private func lost(_ id: String, _ generation: UUID) {

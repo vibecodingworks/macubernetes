@@ -63,6 +63,17 @@ func (s *server) Call(ctx context.Context, q *pb.Request) (*pb.Response, error) 
 	if q.Command == "ping" {
 		return &pb.Response{Payload: "pong"}, nil
 	}
+	switch q.Command {
+	case "catalog", "document", "podLogs":
+		var query readQuery
+		if json.Unmarshal([]byte(q.Payload), &query) != nil {
+			return nil, status.Error(codes.InvalidArgument, "Invalid resource request")
+		}
+		if q.Command == "catalog" {
+			return payload(s.catalog(ctx, query), nil)
+		}
+		return payload(s.readText(ctx, query, q.Command == "podLogs"), nil)
+	}
 	var p Profile
 	if err := json.Unmarshal([]byte(q.Payload), &p); err != nil {
 		return nil, status.Error(codes.InvalidArgument, "Invalid profile")

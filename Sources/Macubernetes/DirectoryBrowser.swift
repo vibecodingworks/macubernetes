@@ -209,7 +209,7 @@ struct DirectoryBrowser: View {
         } else if result.stage == "rbac" || result.stage == "auth" {
             next.items = []
             next.updated = nil
-            if result.stage == "auth" { s.directory.removeAll() }
+            if result.stage == "auth" { s.clearSensitiveSnapshots() }
         }
         s.directory[key.route] = next
     }

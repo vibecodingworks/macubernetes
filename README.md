@@ -4,7 +4,7 @@ A native macOS Kubernetes client with per-cluster SSH tunnels, isolated kubeconf
 
 Macubernetes 是一个只读的 macOS Kubernetes 客户端。选择实例后，可以筛选 Pod、查看容器和镜像、按节点或命名空间定位工作负载。连接中断时，当前实例保留带时间标记的快照，其他实例继续更新。
 
-[下载 Apple Silicon 预览版](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.1.0) · [断网预览](docs/screenshots/offline.png) · [配置连接](docs/screenshots/add.png) · [实验环境](lab/README.md)
+[下载 0.1.0 历史预览版](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.1.0) · [断网预览](docs/screenshots/offline.png) · [配置连接](docs/screenshots/add.png) · [实验环境](lab/README.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png">
@@ -13,7 +13,7 @@ Macubernetes 是一个只读的 macOS Kubernetes 客户端。选择实例后，�
 
 ## 不用集群也能试
 
-解压后打开 Macubernetes.app。此包面向 macOS 15 及以上的 Apple Silicon Mac，使用临时签名，未做 Developer ID 签名和 Apple 公证。macOS 可能会阻止下载的应用启动，也可以按下文从源码构建。
+解压后打开包内的 Macubernetes 应用。此包面向 macOS 15 及以上的 Apple Silicon Mac，使用临时签名，未做 Developer ID 签名和 Apple 公证。macOS 可能会阻止下载的应用启动，也可以按下文从源码构建。
 
 1. 首次打开会启动 **Lab Alpha** 和 **Lab Beta** 两个隔离的本机实例。前者通过系统 OpenSSH 连接本机测试跳板，后者直连独立服务。两者使用临时证书和模拟资源。
 2. 选择 **Lab Alpha**，打开右上方的烧杯，选 **API 无响应** 或 **SSH 断开**。等离线提示出现，尝试筛选、查看详情，再切换到 **Lab Beta**。正常时 `api-gateway` 的重启次数约每 5 秒变化一次。
@@ -41,13 +41,22 @@ Macubernetes 是一个只读的 macOS Kubernetes 客户端。选择实例后，�
 | --- | --- |
 | ⌘0 / ⌥⌘0 | 显示或隐藏导航器 / Pod 检查器 |
 | ⌘J | 显示或隐藏诊断面板 |
-| ⌘F | 筛选当前资源 |
-| ⌘R | 刷新节点或命名空间，其他页面重新连接 |
+| ⌘1 至 ⌘9 | 按实例顺序切换，包括自定义文件夹中的实例 |
+| ⌘F | 筛选当前资源或查找文档内容 |
+| ⌘{ / ⌘} | 上一个或下一个标签 |
+| ⌘W | 关闭当前文档标签或窗口 |
+| ⌘R | 刷新当前列表或文档，Pod 列表会重新连接 |
 | ⌘N | 添加集群 |
 
 Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Nodes](docs/screenshots/nodes.png) 和 Namespaces 独立查询 API，权限不足时会标明基于已载入 Pod 的有限视图。断网快照只保留在内存中。主订阅认证或授权被拒时会清空对应快照。大型集群建议限定命名空间。
 
-0.1.0 为只读预览，尚未提供容器日志、YAML 编辑、终端、端口转发和集群写操作。实验环境的协议测试与桌面端可用功能分开记录。
+### 0.2.0 只读工作区
+
+工作负载支持 [Deployments](docs/screenshots/deployments.png)、StatefulSets、DaemonSets、ReplicaSets、Jobs、CronJobs。网络支持 Services 和 Ingresses。Events 独立显示事件。资源页按实例和命名空间隔离，按 ⌘R 获取新快照。支持双击资源打开[只读 YAML](docs/screenshots/yaml.png)，预览最多 2 MiB，部分字段已遮盖。请勿将预览直接用于部署。
+
+双击 Pod 打开[日志](docs/screenshots/logs.png)，可切换容器、上一实例、最近行数和自动刷新。自动刷新仅在标签可见时每 5 秒读取一次。每次最多 2,000 行、1 MiB。识别出的敏感内容会遮盖，业务自定义信息仍可能出现在快照里。分享前请检查。断线时可重看[上一次读取的内容](docs/screenshots/frozen.png)。已打开的标签按 UID 识别资源，同名重建后的对象需要重新打开。
+
+每个实例支持 12 个只读文档标签。右键标签可关闭其他或全部标签。正常退出时记住窗口与面板尺寸、资源导航展开状态、当前实例和资源页。日志、资源内容、筛选词和文档标签不会写入布局偏好。此版本未提供终端、端口转发或集群写操作。
 
 ## 从源码构建
 

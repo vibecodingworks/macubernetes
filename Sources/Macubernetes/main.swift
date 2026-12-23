@@ -46,12 +46,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func add() { if window.attachedSheet == nil { workspace.editing = Profile() } }
     @objc func reload() {
         guard window.attachedSheet == nil else { return }
-        if let s = workspace.current, s.isOnline, [Route.nodes, .groups].contains(s.route) {
+        if let i = workspace.index, workspace.sessions[i].isOnline, let id = workspace.sessions[i].selectedTab,
+            let j = workspace.sessions[i].documents.firstIndex(where: { $0.id == id })
+        {
+            workspace.sessions[i].documents[j].request()
+        } else if let s = workspace.current, s.isOnline,
+            s.route.isCatalog || [Route.nodes, .groups].contains(s.route)
+        {
             NotificationCenter.default.post(name: Notification.Name("MacubernetesDirectoryRefresh"), object: nil)
         } else {
             workspace.connect(workspace.selection)
         }
     }
+    @objc func closePage() {
+        if let sheet = window.attachedSheet {
+            sheet.performClose(nil)
+            return
+        }
+        if let i = workspace.index, let id = workspace.sessions[i].selectedTab {
+            workspace.sessions[i].closeTab(id)
+        } else {
+            window.performClose(nil)
+        }
+    }
+    @objc func chooseCluster(_ sender: NSMenuItem) {
+        let ids = workspace.orderedInstances
+        guard window.attachedSheet == nil, ids.indices.contains(sender.tag) else { return }
+        workspace.selection = ids[sender.tag]
+        if let id = workspace.folders.folderID(for: workspace.selection) { workspace.layout.closed.remove(id) }
+    }
+    @objc func forwardPage() { if let i = workspace.index { workspace.sessions[i].changeTab(1) } }
+    @objc func backPage() { if let i = workspace.index { workspace.sessions[i].changeTab(-1) } }
     @objc func toggleNav() {
         NotificationCenter.default.post(name: Notification.Name("MacubernetesNavigator"), object: nil)
     }
@@ -62,7 +87,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func toggleDock() { if let i = workspace.index { workspace.sessions[i].showDock.toggle() } }
     @objc func search() {
         guard window.attachedSheet == nil, let i = workspace.index else { return }
-        if ![Route.nodes, .groups].contains(workspace.sessions[i].route) { workspace.sessions[i].route = .pods }
+        if workspace.sessions[i].currentDocument != nil {
+            NotificationCenter.default.post(name: .documentFind, object: nil)
+            return
+        }
+        let route = workspace.sessions[i].route
+        if !route.isCatalog && ![Route.nodes, .groups, .pods].contains(route) {
+            workspace.sessions[i].route = .pods
+        }
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: Notification.Name("MacubernetesSearch"), object: nil)
         }
@@ -89,7 +121,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         file.addItem(withTitle: "添加集群…", action: #selector(add), keyEquivalent: "n").target = self
         file.addItem(withTitle: "刷新资源或重连", action: #selector(reload), keyEquivalent: "r").target = self
         file.addItem(.separator())
-        file.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        for index in 1...9 {
+            let item = file.addItem(
+                withTitle: "切换到第 \(index) 个实例", action: #selector(chooseCluster(_:)), keyEquivalent: String(index))
+            item.tag = index - 1
+            item.target = self
+        }
+        file.addItem(.separator())
+        file.addItem(withTitle: "关闭标签或窗口", action: #selector(closePage), keyEquivalent: "w").target = self
         let edit = menu("编辑")
         for (name, selector, key) in [
             ("撤销", "undo:", "z"), ("重做", "redo:", "Z"), ("剪切", "cut:", "x"), ("复制", "copy:", "c"),
@@ -104,6 +143,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let inspector = view.addItem(withTitle: "显示或隐藏检查器", action: #selector(toggleInspector), keyEquivalent: "0")
         inspector.target = self
         inspector.keyEquivalentModifierMask = [.option, .command]
+        view.addItem(withTitle: "下一个标签", action: #selector(forwardPage), keyEquivalent: "}").target = self
+        view.addItem(withTitle: "上一个标签", action: #selector(backPage), keyEquivalent: "{").target = self
         let win = menu("窗口")
         win.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         win.addItem(withTitle: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")

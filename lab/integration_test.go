@@ -28,9 +28,9 @@ type engineClient struct {
 }
 
 type pod struct {
-	Name, Namespace, Node, IP, Ready string
-	Restarts                         int
-	Images                           []string
+	UID, Name, Namespace, Node, IP, Ready string
+	Restarts                              int
+	Images, Containers                    []string
 }
 
 type event struct {

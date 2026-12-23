@@ -3,7 +3,6 @@ import SwiftUI
 struct WorkArea: View {
     @ObservedObject var store: Workspace
     @Binding var s: Session
-    @LocalState private var dockHeight: CGFloat = 162
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
@@ -11,15 +10,26 @@ struct WorkArea: View {
                     notice
                     Divider()
                 }
-                switch s.route {
-                case .pods: PodBrowser(s: $s)
-                case .connection: ConnectionDetails(store: store, s: $s)
-                case .nodes, .groups: DirectoryBrowser(store: store, s: $s)
-                case .summary: PodReport(s: $s)
+                if !s.documents.isEmpty { DocumentTabs(s: $s) }
+                if let doc = s.currentDocument {
+                    DocumentPage(store: store, s: $s, doc: doc).id(doc.id)
+                } else {
+                    switch s.route {
+                    case .pods: PodBrowser(s: $s, inspectorWidth: $store.layout.inspectorWidth)
+                    case .connection: ConnectionDetails(store: store, s: $s)
+                    case .nodes, .groups: DirectoryBrowser(store: store, s: $s)
+                    case .summary: PodReport(s: $s)
+                    default: CatalogBrowser(store: store, s: $s) { item in s.open(item) }
+                    }
                 }
             }.frame(maxWidth: .infinity, minHeight: 276, maxHeight: .infinity)
+                .alert("当前实例已打开 12 个标签", isPresented: $s.tooManyTabs) {
+                    Button("知道了") {}
+                } message: {
+                    Text("请先关闭不再使用的标签，再打开新内容。")
+                }
             if s.showDock {
-                PaneDivider(size: $dockHeight, limits: 106...225, vertical: true, reversed: true)
+                PaneDivider(size: $store.layout.dockHeight, limits: 106...225, vertical: true, reversed: true)
                 VStack(spacing: 0) {
                     HStack(spacing: 6) {
                         ForEach([false, true], id: \.self) { changes in
@@ -44,7 +54,7 @@ struct WorkArea: View {
                     }.padding(.horizontal, 12).padding(.top, 7).padding(.bottom, 1)
                     Divider().opacity(0.36).padding(.horizontal, 16)
                     LogPane(entries: s.changesTab ? s.changes : s.logs).id(s.changesTab)
-                }.frame(height: dockHeight).background(Color.primary.opacity(0.016))
+                }.frame(height: store.layout.dockHeight).background(Color.primary.opacity(0.016))
             }
         }
     }
@@ -74,10 +84,11 @@ struct WorkArea: View {
 struct PodBrowser: View {
     @Binding var s: Session
     @FocusState private var focus: Bool
-    @LocalState private var inspectorWidth: CGFloat = 285
+    @Binding var inspectorWidth: CGFloat
     var body: some View {
         let rows = s.filtered
-        let chosen = rows.first(where: { $0.id == s.selected }) ?? rows.first
+        let chosen = s.selected.flatMap { id in rows.first(where: { $0.uid == id }) } ?? rows.first
+        let spaces = s.snapshot.namespaces
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Text("Pods").font(.system(size: 13, weight: .medium))
@@ -88,7 +99,7 @@ struct PodBrowser: View {
                     Text(s.profile.namespace.isEmpty ? "All namespaces" : s.profile.namespace).tag("")
                     if s.profile.namespace.isEmpty {
                         ForEach(
-                            Array(Set(s.pods.map(\.namespace) + [s.space])).filter { !$0.isEmpty }.sorted(),
+                            s.space.isEmpty || spaces.contains(s.space) ? spaces : spaces + [s.space],
                             id: \.self
                         ) { Text($0).tag($0) }
                     }
@@ -122,7 +133,7 @@ struct PodBrowser: View {
                         PodGrid(
                             rows: rows, connection: s.id, revision: s.updated,
                             filters: [s.space, s.node, s.search],
-                            selected: chosen?.uid, width: geo.size.width
+                            selected: chosen?.uid, width: geo.size.width, openLogs: { s.open($0, logs: true) }
                         ) { id in
                             if s.selected != id { s.selected = id }
                         }
@@ -139,7 +150,7 @@ struct PodBrowser: View {
                             size: $inspectorWidth, limits: 245...max(245, min(460, area.size.width - 445)),
                             reversed: true
                         )
-                        Inspector(p: pod, stale: s.stale)
+                        Inspector(p: pod, stale: s.stale, open: { s.open(pod, logs: $0) })
                             .frame(width: min(inspectorWidth, max(245, area.size.width - 445)))
                     }
                 }
@@ -163,6 +174,7 @@ struct DetailRow: View {
 }
 struct Inspector: View {
     let p: Pod, stale: Bool
+    let open: (Bool) -> Void
     @LocalState private var showIdentity = true
     @LocalState private var showRuntime = true
     @LocalState private var showContainers = true
@@ -202,6 +214,20 @@ struct Inspector: View {
                         NSPasteboard.general.setString(p.name, forType: .string)
                     }
                 }.padding(.leading, 15).padding(.trailing, 8).padding(.vertical, 8)
+                Divider().opacity(0.65)
+                HStack(spacing: 15) {
+                    Button {
+                        open(true)
+                    } label: {
+                        Label("日志", systemImage: "text.alignleft")
+                    }
+                    Button {
+                        open(false)
+                    } label: {
+                        Label("YAML", systemImage: "doc.text")
+                    }
+                    Spacer()
+                }.buttonStyle(.borderless).font(.callout).padding(.horizontal, 16).frame(height: 34)
                 Divider().opacity(0.65)
                 section("Identity", $showIdentity) {
                     DetailRow("Namespace", p.namespace)

@@ -48,6 +48,7 @@ type lab struct {
 	files     fileInfo
 	start     time.Time
 	mode      atomic.Value
+	replaced  atomic.Value
 	n         int
 	log       *log.Logger
 	mu        sync.Mutex
@@ -87,13 +88,14 @@ func (l *lab) modeFor(cluster string) string {
 
 func (l *lab) switchMode(mode string) {
 	switch mode {
-	case "normal", "ssh-down", "blackhole", "api-down", "target-down", "forbidden", "nodes-forbidden", "namespaces-forbidden", "unauthorized", "gone":
+	case "normal", "ssh-down", "blackhole", "api-down", "target-down", "forbidden", "nodes-forbidden", "namespaces-forbidden", "unauthorized", "gone", "catalog-forbidden", "document-forbidden", "logs-forbidden", "replaced-during-log", "large-log":
 	default:
 		return
 	}
 	if mode == l.modeFor("tunnel") {
 		return
 	}
+	l.replaced.Store("")
 	l.mode.Store(mode)
 	l.log.Printf("tunnel mode %s", mode)
 	if mode == "ssh-down" {

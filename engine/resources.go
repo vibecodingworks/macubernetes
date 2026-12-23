@@ -50,9 +50,22 @@ func (s *server) currentClient(p Profile) *activeClient {
 const listTimeout = 9 * time.Second
 
 func (s *server) resources(parent context.Context, p Profile, resource string) resourceResult {
+	rows, bad := readOnline(parent, s, p, func(ctx context.Context, k *kube) ([]resourceItem, *problem) {
+		return k.resourceList(ctx, resource)
+	})
+	if bad != nil {
+		return resourceError(bad.stage, bad.message)
+	}
+	return resourceResult{Items: rows}
+}
+
+// All read-only pages borrow the same authenticated transport and drop any
+// reply that outlived the subscription, including locally formatted text.
+func readOnline[T any](parent context.Context, s *server, p Profile, read func(context.Context, *kube) (T, *problem)) (T, *problem) {
+	var zero T
 	live := s.currentClient(p)
 	if live == nil {
-		return resourceError("session", "连接未就绪或配置已更改，请等待集群重新连接。")
+		return zero, blocked("session", "连接未就绪或配置已更改，请等待集群重新连接。")
 	}
 	// The deadline covers the entire paginated list. Ending this RPC must not
 	// cancel the subscription or any concurrent query for another resource.
@@ -60,19 +73,19 @@ func (s *server) resources(parent context.Context, p Profile, resource string) r
 	defer cancel()
 	stop := context.AfterFunc(live.lifetime, cancel)
 	defer stop()
-	rows, bad := live.client.resourceList(ctx, resource)
+	rows, bad := read(ctx, live.client)
 	// Recheck pointer identity after all I/O, even when reconnect used an
 	// identical profile. An earlier response must not replace a newer snapshot.
 	if s.currentClient(p) != live {
-		return resourceError("session", "连接已经切换，请刷新当前资源列表。")
+		return zero, blocked("session", "连接已经切换，请刷新当前资源列表。")
 	}
 	if ctx.Err() != nil {
-		return resourceError("api", "资源请求已取消或超时，请稍后刷新。")
+		return zero, transient("api", "资源请求已取消或超时，请稍后刷新。")
 	}
 	if bad != nil {
-		return resourceError(bad.stage, bad.message)
+		return zero, bad
 	}
-	return resourceResult{Items: rows}
+	return rows, nil
 }
 
 // Only retain the columns needed for cluster-scoped resources. Do not return
@@ -164,53 +177,71 @@ func (k *kube) resourceList(ctx context.Context, resource string) ([]resourceIte
 	default:
 		return nil, blocked("api", "未知资源类型。")
 	}
-	endpoint := k.base + "/api/v1/" + resource
-	params := url.Values{"limit": {"300"}}
 	names := make(map[string]bool)
 	rows := make([]resourceItem, 0)
+	bad := readPages(ctx, k, k.base+"/api/v1/"+resource, kind, title, resource, func(object clusterObject) *problem {
+		name := object.Metadata.Name
+		if name == "" || names[name] {
+			return transient("api", title+"列表中有缺失或重复的名称，请刷新。")
+		}
+		names[name] = true
+		rows = append(rows, object.item(resource))
+		return nil
+	})
+	if bad != nil {
+		return nil, bad
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
+	return rows, nil
+}
+
+// Only a complete, version-consistent result is eligible for publication.
+func readPages[T any](ctx context.Context, k *kube, endpoint, kind, title, resource string, visit func(T) *problem) *problem {
+	params := url.Values{"limit": {"300"}}
 	version := ""
+	total := 0
 	for i := 0; i < 100; i++ {
 		var page struct {
 			Kind     string
 			Metadata struct{ Continue, ResourceVersion string }
-			Items    []clusterObject
+			Items    []T
 		}
 		if bad := k.read(ctx, endpoint+"?"+params.Encode(), listTimeout, &page); bad != nil {
 			switch {
 			case bad.stage == "rbac":
-				return nil, blocked("rbac", fmt.Sprintf("当前身份没有列出%s的集群级权限（403，list %s）。", title, resource))
+				return blocked("rbac", fmt.Sprintf("当前身份没有列出%s的权限（403，list %s）。", title, resource))
 			case bad == expiredVersion:
-				return nil, transient("api", title+"分页已过期，请刷新列表。")
+				return transient("api", title+"分页已过期，请刷新列表。")
 			default:
-				return nil, bad
+				return bad
 			}
 		}
 		if page.Kind != kind || page.Items == nil {
-			return nil, blocked("api", "API 未返回有效的 "+kind+"。")
+			return blocked("api", "API 未返回有效的 "+kind+"。")
 		}
 		if i > 0 && page.Metadata.ResourceVersion != version {
-			return nil, transient("api", title+"分页版本不一致，请刷新列表。")
+			return transient("api", title+"分页版本不一致，请刷新列表。")
 		}
 		version = page.Metadata.ResourceVersion
-		if len(rows)+len(page.Items) > 20000 {
-			return nil, blocked("api", title+"列表超过 20,000 条限制。")
+		total += len(page.Items)
+		if total > 20000 {
+			return blocked("api", title+"列表超过 20,000 条限制。")
 		}
 		for _, object := range page.Items {
-			name := object.Metadata.Name
-			if name == "" || names[name] {
-				return nil, transient("api", title+"列表中有缺失或重复的名称，请刷新。")
+			if ctx.Err() != nil {
+				return networkIssue(ctx.Err())
 			}
-			names[name] = true
-			rows = append(rows, object.item(resource))
+			if bad := visit(object); bad != nil {
+				return bad
+			}
 		}
 		if page.Metadata.Continue == "" {
-			sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
-			return rows, nil
+			return nil
 		}
 		if params.Get("continue") == page.Metadata.Continue {
-			return nil, transient("api", title+"分页标记重复，请刷新列表。")
+			return transient("api", title+"分页标记重复，请刷新列表。")
 		}
 		params.Set("continue", page.Metadata.Continue)
 	}
-	return nil, blocked("api", title+"分页过多，已停止请求。")
+	return blocked("api", title+"分页过多，已停止请求。")
 }

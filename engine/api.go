@@ -123,18 +123,21 @@ type kube struct {
 }
 
 func (k *kube) get(ctx context.Context, endpoint string) (io.ReadCloser, *problem) {
+	return k.getAs(ctx, endpoint, "application/json", statusIssue)
+}
+func (k *kube) getAs(ctx context.Context, endpoint, accept string, issue func(int) *problem) (io.ReadCloser, *problem) {
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
 		return nil, blocked("config", "API 地址无效。")
 	}
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", accept)
 	rsp, err := k.http.Do(req)
 	if err != nil {
 		return nil, networkIssue(err)
 	}
 	if rsp.StatusCode != http.StatusOK {
 		rsp.Body.Close()
-		return nil, statusIssue(rsp.StatusCode)
+		return nil, issue(rsp.StatusCode)
 	}
 	return rsp.Body, nil
 }

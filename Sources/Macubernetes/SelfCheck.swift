@@ -30,10 +30,25 @@ extension AppDelegate {
             try await until("dual cluster") {
                 w.sessions.count == 2 && w.sessions.allSatisfy { $0.isOnline && !$0.pods.isEmpty }
             }
+            var sample = w.sessions[1]
+            sample.route = .events
+            sample.showDock = true
+            sample.profile.file = "should-never-be-stored"
+            var layout = WorkspaceLayout()
+            layout.navWidth = 1200
+            let encoded = try layout.encoded([sample], selection: sample.id)
+            let restored = WorkspaceLayout.decode(encoded)
+            let pane = restored.restoring(w.sessions[1])
+            guard restored.last == sample.id, restored.navWidth == 285, pane.showDock, pane.route == .events,
+                !String(decoding: encoded, as: UTF8.self).contains(sample.profile.file),
+                w.orderedInstances == ["tunnel", "direct"]
+            else { throw Failure("workspace layout") }
+            print("PASS layout isolation and instance order")
             try await Task.sleep(for: .milliseconds(700))
             window.appearance = NSAppearance(named: .aqua)
             try await Task.sleep(for: .milliseconds(400))
             try snapshot("online")
+            try await checkGrid()
             let ids = w.sessions.map(\.id)
             guard ids.count == 2, w.folders.folders.isEmpty else { throw Failure("flat default") }
             let group = try w.folders.create("Test")
@@ -66,6 +81,7 @@ extension AppDelegate {
                 w.current?.directory[.groups]?.items.contains(where: { $0.name == "sandbox" }) == true
             }
             w.sessions[0].route = .pods
+            try await checkReading()
             let tunnel = w.sessions[0].profile
             guard let client = w.rpc else { throw Failure("rpc") }
             let contexts = try await client.call("inspect", tunnel.payload, timeout: 5)
@@ -133,6 +149,17 @@ extension AppDelegate {
             try await until("stale within 15s", 15) { w.sessions[0].stale && w.sessions[0].offline }
             try await Task.sleep(for: .milliseconds(150))
             try snapshot("offline")
+            guard let tab = w.sessions[0].documents.first(where: { $0.isLog }) else {
+                throw Failure("missing frozen tab")
+            }
+            w.sessions[0].selectedTab = tab.id
+            try await Task.sleep(for: .milliseconds(160))
+            guard w.current?.currentDocument?.body.contains("previous") == true else {
+                throw Failure("offline logs")
+            }
+            try snapshot("frozen")
+            w.sessions[0].selectedTab = nil
+            print("PASS offline log revisit")
             w.sessions[0].search = "api-gateway"
             guard !w.sessions[0].filtered.isEmpty && w.sessions[0].filtered.count < w.sessions[0].pods.count else {
                 throw Failure("offline filtering")
@@ -179,7 +206,7 @@ extension AppDelegate {
                     w.pid != nil && w.pid != old && w.sessions.allSatisfy { $0.isOnline }
                 }
             }
-            print("PASS Macubernetes 0.1.0")
+            print("PASS Macubernetes", Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "development")
             w.shutdown()
             if let dir = SelfCheckPaths.sandbox { try? FileManager.default.removeItem(at: dir) }
             try? await Task.sleep(for: .milliseconds(900))

@@ -5,7 +5,6 @@ struct Navigator: View {
     @ObservedObject var folders: InstanceFolders
     let collapse: () -> Void
     @LocalState private var filter = ""
-    @LocalState private var closed: Set<String> = []
     @LocalState private var naming = false
     @LocalState private var folderName = ""
     @LocalState private var renaming: String?
@@ -52,6 +51,23 @@ struct Navigator: View {
         Text(name).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
             .padding(.leading, 10).padding(.bottom, 5).padding(.top, 9)
     }
+    private func section(_ title: String, _ options: [Route], _ expanded: Binding<Bool>, _ s: Session) -> some View
+    {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                expanded.wrappedValue.toggle()
+            } label: {
+                HStack {
+                    Text(title)
+                    Spacer()
+                    Image(systemName: expanded.wrappedValue ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                }.font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 10).frame(height: 26).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if expanded.wrappedValue { ForEach(options) { item in resource(item, s) } }
+        }.padding(.top, 7)
+    }
     private func resource(_ route: Route, _ s: Session) -> some View {
         let active = s.route == route
         return Button {
@@ -85,7 +101,7 @@ struct Navigator: View {
             ForEach(folders.folders) { folder in
                 Button(folder.name) {
                     folders.move(s.id, to: folder.id)
-                    closed.remove(folder.id)
+                    store.layout.closed.remove(folder.id)
                 }.disabled(folders.folderID(for: s.id) == folder.id)
             }
             Button("新建文件夹…") { begin(moving: s.id) }
@@ -117,13 +133,13 @@ struct Navigator: View {
         filter.isEmpty || name.localizedCaseInsensitiveContains(filter)
     }
     @ViewBuilder private func group(_ folder: InstanceFolder) -> some View {
-        let expanded = !closed.contains(folder.id) || !filter.isEmpty
+        let expanded = !store.layout.closed.contains(folder.id) || !filter.isEmpty
         let members = store.sessions.filter {
             folders.folderID(for: $0.id) == folder.id && (matches(folder.name) || matches($0.profile.name))
         }
         if !members.isEmpty || matches(folder.name) {
             Button {
-                if expanded { closed.insert(folder.id) } else { closed.remove(folder.id) }
+                if expanded { store.layout.closed.insert(folder.id) } else { store.layout.closed.remove(folder.id) }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
@@ -155,7 +171,9 @@ struct Navigator: View {
                     }
                     if let s = store.current {
                         heading("资源").padding(.top, 13)
-                        ForEach([Route.summary, .nodes, .groups, .pods]) { r in resource(r, s) }
+                        ForEach([Route.summary, .nodes, .groups, .events]) { r in resource(r, s) }
+                        section("工作负载", Route.workloads, $store.layout.workloads, s)
+                        section("网络", Route.network, $store.layout.network, s)
                     }
                 }
             }

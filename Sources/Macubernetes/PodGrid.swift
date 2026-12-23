@@ -10,6 +10,7 @@ struct PodGrid: NSViewRepresentable {
     let filters: [String]
     let selected: String?
     let width: CGFloat
+    let openLogs: (Pod) -> Void
     let pick: (String) -> Void
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -42,6 +43,7 @@ struct PodGrid: NSViewRepresentable {
         table.delegate = context.coordinator
         table.target = context.coordinator
         table.action = #selector(Coordinator.click(_:))
+        table.doubleAction = #selector(Coordinator.doubleClick(_:))
         scroll.documentView = table
         return scroll
     }
@@ -56,12 +58,14 @@ struct PodGrid: NSViewRepresentable {
         private var silent = false
         private var lastWidth: CGFloat = 0
         private var pick: ((String) -> Void)?
+        private var openLogs: ((Pod) -> Void)?
         private var positions = [String: CGFloat]()
 
         func update(_ table: NSTableView, _ input: PodGrid) {
             silent = true
             defer { silent = false }
             pick = input.pick
+            openLogs = input.openLogs
             let switching = active != input.connection
             let filtering = filters != input.filters
             let changed = switching || filtering || input.revision != lastUpdate || input.rows.count != source.count
@@ -81,12 +85,13 @@ struct PodGrid: NSViewRepresentable {
                 }
             }
             if changed {
+                let countChanged = source.count != input.rows.count
                 source = input.rows
                 active = input.connection
                 lastUpdate = input.revision
                 filters = input.filters
                 reorder(table)
-                table.reloadData()
+                if countChanged { table.reloadData() } else { refreshCells(table) }
             }
             if changed || input.selected != selected {
                 selected = input.selected
@@ -97,7 +102,20 @@ struct PodGrid: NSViewRepresentable {
                 table.scroll(NSPoint(x: 0, y: y))
             }
         }
+        // An unchanged row count leaves AppKit's row views and selection in place.
+        // Rebind every materialized cell (including prefetched ones) by its current index.
+        private func refreshCells(_ table: NSTableView) {
+            table.enumerateAvailableRowViews { view, row in
+                guard self.rows.indices.contains(row) else { return }
+                for column in 0..<view.numberOfColumns {
+                    if let cell = view.view(atColumn: column) as? NSTableCellView {
+                        self.bind(cell, self.rows[row])
+                    }
+                }
+            }
+        }
         private func select(_ table: NSTableView) {
+            if rows.indices.contains(table.selectedRow), rows[table.selectedRow].uid == selected { return }
             if let id = selected, let n = rows.firstIndex(where: { $0.uid == id }) {
                 if n != table.selectedRow {
                     table.selectRowIndexes(IndexSet(integer: n), byExtendingSelection: false)
@@ -136,10 +154,14 @@ struct PodGrid: NSViewRepresentable {
             silent = true
             defer { silent = false }
             reorder(tableView)
-            tableView.reloadData()
+            refreshCells(tableView)
             select(tableView)
         }
         func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+        @objc func doubleClick(_ table: NSTableView) {
+            guard !silent, rows.indices.contains(table.clickedRow) else { return }
+            openLogs?(rows[table.clickedRow])
+        }
         @objc func click(_ table: NSTableView) {
             guard !silent, rows.indices.contains(table.clickedRow) else { return }
             pick?(rows[table.clickedRow].uid)
@@ -163,18 +185,17 @@ struct PodGrid: NSViewRepresentable {
                 field.font = .systemFont(ofSize: 12.5, weight: .regular)
                 field.lineBreakMode = id.rawValue == "Name" ? .byTruncatingMiddle : .byTruncatingTail
                 field.maximumNumberOfLines = 1
-                field.translatesAutoresizingMaskIntoConstraints = false
-                field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                let leading: CGFloat = id.rawValue == "Name" ? 10 : 1
+                field.frame = NSRect(x: leading, y: 4, width: max(0, column.width - leading - 1), height: 17)
+                field.autoresizingMask = [.width, .minYMargin, .maxYMargin]
                 cell.addSubview(field)
                 cell.textField = field
-                let isName = id.rawValue == "Name"
-                NSLayoutConstraint.activate([
-                    field.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: isName ? 10 : 1),
-                    field.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -1),
-                    field.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                ])
             }
-            let p = rows[row]
+            bind(cell, rows[row])
+            return cell
+        }
+        private func bind(_ cell: NSTableCellView, _ p: Pod) {
+            guard let id = cell.identifier, let field = cell.textField else { return }
             var color = NSColor.labelColor
             let label: String
             switch id.rawValue {
@@ -191,10 +212,11 @@ struct PodGrid: NSViewRepresentable {
                 color = .secondaryLabelColor
             default: label = p.name
             }
-            cell.textField?.stringValue = label
-            cell.textField?.textColor = color
-            cell.toolTip = label
-            return cell
+            if field.stringValue != label {
+                field.stringValue = label
+                cell.toolTip = label
+            }
+            if field.textColor != color { field.textColor = color }
         }
     }
 }
