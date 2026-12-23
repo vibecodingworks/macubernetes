@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,7 +14,7 @@ const (
 	extraEndpoint     = "/prefix/api/v1/namespaces/development/secrets"
 	extraPageTemplate = `{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","metadata":{"resourceVersion":"23","continue":%q},"items":[%s]}`
 	extraTestItem     = `{"metadata":{"name":"demo","namespace":"development","uid":"id-1","annotations":{"description":"hidden-canary"}}}`
-	extraTestObject   = `{"apiVersion":"v1","kind":"Secret","metadata":{"name":"demo","namespace":"development","uid":"id-1"},"type":"Opaque","data":{"sample.bin":"AP8=","example":"c2FtcGxl"}}`
+	extraTestObject   = `{"apiVersion":"v1","kind":"Secret","metadata":{"name":"demo","namespace":"development","uid":"id-1","resourceVersion":"23"},"type":"Opaque","data":{"sample.bin":"AP8=","example":"c2FtcGxl"}}`
 )
 
 func runExtra(t *testing.T, s *server, cmd string, q extraQuery) extraResult {
@@ -27,8 +28,12 @@ func runExtra(t *testing.T, s *server, cmd string, q extraQuery) extraResult {
 	if err != nil || result.Items == nil || strings.Contains(string(output), "hidden-canary") {
 		t.Fatal("unexpected response shape or metadata leak")
 	}
-	if (cmd != "revealSecret" || result.Stage != "") && strings.Contains(string(output), `"values"`) {
+	if (cmd != "revealSecret" || result.Stage != "" || q.KeysOnly) && strings.Contains(string(output), `"values"`) {
 		t.Fatal("data only allowed in a successful, explicit reveal")
+	}
+	if (cmd != "revealSecret" || result.Stage != "" || !q.KeysOnly) &&
+		(result.Keys != nil || result.Editable != nil) {
+		t.Fatal("key inventory only allowed in a successful key listing")
 	}
 	return result
 }
@@ -112,6 +117,8 @@ func TestExtraRevealBoundToSelection(t *testing.T) {
 		{"wrong namespace", strings.Replace(extraTestObject, "development", "prod", 1), "stale", 200},
 		{"wrong name", strings.Replace(extraTestObject, "demo", "other", 1), "stale", 200},
 		{"helm", strings.Replace(extraTestObject, "Opaque", "helm.sh/release.v1", 1), "stale", 200},
+		{"helm label changed", strings.Replace(extraTestObject, `"resourceVersion":"23"`,
+			`"resourceVersion":"23","labels":{"OWNER":"helm"}`, 1), "stale", 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32
@@ -137,18 +144,74 @@ func TestExtraRevealBoundToSelection(t *testing.T) {
 	}
 }
 
+func TestExtraRevealIndividualKeys(t *testing.T) {
+	example, binary, missing := "example", "sample.bin", "missing"
+	for _, tc := range []struct {
+		name, body, requestVersion, stage string
+		key                               *string
+		keys                              []string
+		editable                          bool
+		values                            []secretValue
+	}{
+		{name: "keys only", keys: []string{"example", "sample.bin"}, editable: true},
+		{name: "empty keys", body: strings.Replace(extraTestObject, `{"sample.bin":"AP8=","example":"c2FtcGxl"}`, `{}`, 1), keys: []string{}, editable: true},
+		{name: "immutable keys", body: strings.Replace(extraTestObject, `"type":"Opaque"`, `"type":"Opaque","immutable":true`, 1), keys: []string{"example", "sample.bin"}},
+		{name: "non Opaque keys", body: strings.Replace(extraTestObject, `"type":"Opaque"`, `"type":"kubernetes.io/tls"`, 1), keys: []string{"example", "sample.bin"}},
+		{name: "only text", key: &example, requestVersion: "23", values: []secretValue{{"example", "sample", "UTF-8"}}},
+		{name: "only binary", key: &binary, requestVersion: "23", values: []secretValue{{"sample.bin", "AP8=", "Base64"}}},
+		{name: "missing key", key: &missing, requestVersion: "23", stage: "stale"},
+		{name: "changed version", key: &example, requestVersion: "22", stage: "stale"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			s, p, _ := resourceFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				switch r.URL.Path {
+				case extraEndpoint:
+					fmt.Fprintf(w, extraPageTemplate, "", extraTestItem)
+				case extraEndpoint + "/demo":
+					reply := tc.body
+					if reply == "" {
+						reply = extraTestObject
+					}
+					fmt.Fprint(w, reply)
+				default:
+					http.Error(w, "unexpected request", 400)
+				}
+			})
+			q := extraQuery{Profile: p, Name: "demo", UID: "id-1", Confirm: true,
+				KeysOnly: tc.keys != nil, Key: tc.key, ResourceVersion: tc.requestVersion}
+			result := runExtra(t, s, "revealSecret", q)
+			if result.Stage != tc.stage || calls.Load() != 2 || !slices.Equal(result.Keys, tc.keys) ||
+				!slices.Equal(result.Values, tc.values) {
+				t.Fatal("unexpected key projection or request flow")
+			}
+			if tc.stage == "" && result.ResourceVersion != "23" || tc.stage != "" && result.ResourceVersion != "" {
+				t.Fatal("Secret revision missing or exposed on rejection")
+			}
+			if q.KeysOnly && (result.Keys == nil || result.Editable == nil || *result.Editable != tc.editable) {
+				t.Fatal("missing key inventory or incorrect mutability")
+			}
+		})
+	}
+}
+
 func TestExtraRejectsUnconfirmedOrStaleReveal(t *testing.T) {
 	var calls atomic.Int32
 	s, p, cancel := resourceFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		fmt.Fprintf(w, extraPageTemplate, "", extraTestItem)
 	})
+	validKey, invalidKey := "example", ""
 	for _, q := range []extraQuery{
 		{Profile: p, Name: "demo", UID: "id-1"},
 		{Profile: p, Namespace: "prod", Name: "demo", UID: "id-1", Confirm: true},
 		{Profile: p, Name: "demo", Confirm: true},
 		{Profile: p, Name: "../demo", UID: "id-1", Confirm: true},
 		{Profile: p, Name: "sh.helm.release.v1.demo.v1", UID: "id-1", Confirm: true},
+		{Profile: p, Name: "demo", UID: "id-1", Confirm: true, Key: &invalidKey},
+		{Profile: p, Name: "demo", UID: "id-1", Confirm: true, KeysOnly: true, Key: &validKey},
+		{Profile: p, Name: "demo", UID: "id-1", Confirm: true, ResourceVersion: "23"},
 	} {
 		if runExtra(t, s, "revealSecret", q).Stage != "config" || calls.Load() != 0 {
 			t.Fatal("invalid reveal reached API")

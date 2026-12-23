@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"sigs.k8s.io/yaml"
 )
 
 // Exercise public RPC paths against an isolated HTTPS API, including a
@@ -82,14 +85,17 @@ func TestPlatformCatalog(t *testing.T) {
 			if row.Status != tc.status || row.Ready != tc.ready || row.Detail != tc.detail || row.Namespace != ns {
 				t.Fatalf("fields: %+v", row)
 			}
+			listed, err := json.Marshal(row)
+			if err != nil || strings.Contains(string(listed), "hidden-value") {
+				t.Fatal("catalog summary included raw manifest content")
+			}
 			q.UID, q.Name = row.UID, row.Name
 			var doc textResult
 			readRPC(t, s, "document", q, &doc)
-			if doc.Error != "" || !strings.Contains(doc.Text, tc.name) || strings.Contains(doc.Text, "hidden-value") || strings.Contains(doc.Text, "aGlkZGVuLXZhbHVl") || strings.Contains(doc.Text, "last-applied") {
-				t.Fatal("unsafe or invalid preview")
-			}
-			if tc.resource == "configmaps" && (!strings.Contains(doc.Text, "app.conf") || !strings.Contains(doc.Text, "blob") || strings.Count(doc.Text, redacted) != 3) {
-				t.Fatal("expected only masked data, binaryData, and annotation keys")
+			raw, err := yaml.YAMLToJSON([]byte(doc.Text))
+			if doc.Error != "" || doc.Truncated || err != nil ||
+				!reflect.DeepEqual(decodeWorkload(raw), decodeWorkload([]byte(obj))) {
+				t.Fatal("read-only YAML omitted or changed fields from the API object")
 			}
 			deny.Store(true)
 			readRPC(t, s, "catalog", q, &out)

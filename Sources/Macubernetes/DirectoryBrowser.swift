@@ -93,8 +93,9 @@ struct DirectoryBrowser: View {
                     rows: rows, counts: counts, nodes: byNode, scope: s.profile.namespace,
                     fallback: fallback, pods: openPods,
                     nodeAvailable: { byNode && s.selectedTab == nil && origin.contains($0, in: s) },
-                    terminal: { openNode($0, origin: origin, configure: false) },
-                    configure: { openNode($0, origin: origin, configure: true) }
+                    terminal: { store.openNodeShell(origin, $0) },
+                    sshTerminal: { openNodeSSH($0, origin: origin, configure: false) },
+                    configureSSH: { openNodeSSH($0, origin: origin, configure: true) }
                 ).id(s.id + s.route.rawValue)
             }
         }
@@ -113,7 +114,7 @@ struct DirectoryBrowser: View {
         .task(id: key) { await load(key) }
     }
 
-    private func openNode(_ node: ResourceRow, origin: NodeTerminalOrigin, configure: Bool) {
+    private func openNodeSSH(_ node: ResourceRow, origin: NodeTerminalOrigin, configure: Bool) {
         guard store.selection == origin.profile.id, byNode, s.selectedTab == nil, origin.contains(node, in: s)
         else { return }
         let target = store.nodeSSH.target(profile: s.profile, node: node)
@@ -236,7 +237,7 @@ private struct DirectoryTable: View {
     let rows: [ResourceRow], counts: [String: Int], nodes: Bool, scope: String, fallback: Bool
     let pods: (String) -> Void
     let nodeAvailable: (ResourceRow) -> Bool
-    let terminal, configure: (ResourceRow) -> Void
+    let terminal, sshTerminal, configureSSH: (ResourceRow) -> Void
     @LocalState private var hovered: String?
 
     var body: some View {
@@ -250,10 +251,10 @@ private struct DirectoryTable: View {
                     LazyVStack(spacing: 0) {
                         ForEach(rows) { row in
                             let scopedOut = !nodes && !scope.isEmpty && scope != row.name
-                            let ssh = nodeAvailable(row)
+                            let canOpenTerminal = nodeAvailable(row)
                             let content = columns(row, wide: wide, scopedOut: scopedOut)
                                 .overlay(alignment: .leading) {
-                                    if ssh {
+                                    if canOpenTerminal {
                                         Image(systemName: "terminal").font(.system(size: 10))
                                             .foregroundStyle(.secondary).padding(.leading, 12)
                                             .allowsHitTesting(false)
@@ -262,7 +263,7 @@ private struct DirectoryTable: View {
                                 .font(.system(size: 12)).frame(height: 25)
                                 .contentShape(Rectangle())
                             Button {
-                                if ssh { terminal(row) } else { pods(row.name) }
+                                if canOpenTerminal { terminal(row) } else { pods(row.name) }
                             } label: {
                                 content.background(
                                     hovered == row.name ? Color.accentColor.opacity(0.07) : Color.clear)
@@ -274,12 +275,15 @@ private struct DirectoryTable: View {
                             .help(
                                 scopedOut
                                     ? "当前连接仅订阅 \(scope) 的 Pod"
-                                    : ssh ? "打开 \(row.name) 的节点 SSH 终端" : "查看 \(row.name) 中的 Pod"
+                                    : canOpenTerminal
+                                        ? "通过 Kubernetes 在 \(row.name) 启动临时特权调试 Pod 并打开节点 Shell"
+                                        : "查看 \(row.name) 中的 Pod"
                             )
                             .contextMenu {
-                                if nodes && ssh {
-                                    Button("节点 SSH 终端") { terminal(row) }
-                                    Button("配置 SSH 目标…") { configure(row) }
+                                if canOpenTerminal {
+                                    Button("打开节点 Shell") { terminal(row) }
+                                    Button("节点 SSH 终端") { sshTerminal(row) }
+                                    Button("配置 SSH 目标…") { configureSSH(row) }
                                 }
                                 Button("查看 Pods") { pods(row.name) }.disabled(scopedOut)
                                 Button("复制名称") {

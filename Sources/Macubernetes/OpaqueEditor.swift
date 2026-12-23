@@ -36,8 +36,8 @@ struct OpaqueReply: Decodable {
     let keys, added, updated, removed: [String]
 }
 
-/// Only newly entered values exist in this sheet. No Secret values are fetched,
-/// saved to Session, sent to diagnostics, or included in the review model.
+/// A focused editor may read one value into its draft. Values are never stored
+/// in Session, sent to diagnostics, or included in the review model.
 @MainActor final class OpaqueEditor: ObservableObject, Identifiable {
     enum Phase {
         case naming, loading, draft, validating, preview, sending, checking
@@ -48,6 +48,8 @@ struct OpaqueReply: Decodable {
     let profile: Profile
     let uid: String
     let fixedNamespace: Bool
+    let focus: SecretKeyTarget?
+    private let item: ExtraMetadata?
     private weak var owner: Workspace?
     private let client: EngineRPC
     private let generation, accessEpoch, connectionEpoch: UUID
@@ -61,14 +63,18 @@ struct OpaqueReply: Decodable {
     @Published var confirmation = ""
     @Published var understood = false
     @Published private(set) var dismissRequested = false
+    @Published private(set) var loadingCurrentValue = false
     private var task: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
+    private var currentValueTask: Task<Void, Never>?
     private var dispatched = false
 
-    init?(store: Workspace, action: OpaqueAction, scope: String, item: ExtraMetadata?) {
+    init?(
+        store: Workspace, action: OpaqueAction, scope: String, item: ExtraMetadata?, focus: SecretKeyTarget? = nil
+    ) {
         guard let client = store.rpc, let session = store.current, session.isOnline,
             session.route == .secrets, session.currentDocument == nil,
-            (action == .create) == (item == nil)
+            (action == .create) == (item == nil), focus == nil || action == .edit
         else { return nil }
         let allowed = session.profile.namespace
         let ns = item?.namespace ?? (allowed.isEmpty ? scope : allowed)
@@ -78,6 +84,8 @@ struct OpaqueReply: Decodable {
         if let item, !Self.mayManage(item) { return nil }
         self.owner = store
         self.action = action
+        self.item = item
+        self.focus = focus
         self.client = client
         self.generation = session.generation
         self.accessEpoch = session.accessEpoch
@@ -174,7 +182,54 @@ struct OpaqueReply: Decodable {
         }
     }
 
-    func prepare() { if phase == .draft { perform("previewSecret") } }
+    func loadCurrentValue() {
+        guard phase == .draft, online, !loadingCurrentValue, let focus, let item,
+            entries.contains(where: {
+                $0.key == focus.key && $0.operation == .update && $0.value.isEmpty && !$0.empty
+            })
+        else { return }
+        loadingCurrentValue = true
+        info = ""
+        currentValueTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if !Task.isCancelled {
+                    currentValueTask = nil
+                    loadingCurrentValue = false
+                }
+            }
+            do {
+                let result = try await ExplicitReveal.request(item, target: focus, client: client, profile: profile)
+                guard !Task.isCancelled, phase == .draft, online else { return }
+                guard let field = result.values?.first, result.stage.isEmpty, result.error.isEmpty else {
+                    if ["auth", "rbac", "stale"].contains(result.stage) {
+                        invalidate()
+                        if result.stage == "auth", let owner, let index = owner.index, matches {
+                            owner.sessions[index].clearSensitiveSnapshots()
+                        }
+                    }
+                    info = result.error
+                    return
+                }
+                guard let index = entries.firstIndex(where: { $0.key == focus.key && $0.operation == .update })
+                else { return }
+                entries[index].base64 = field.encoding == "Base64"
+                entries[index].value = field.value
+                if field.value.isEmpty { info = "当前值为空。如需写入空值，请勾选「写入空值」。" }
+            } catch {
+                guard !Task.isCancelled, phase == .draft, online else { return }
+                info = "未能读取当前值。"
+            }
+        }
+    }
+
+    func cancelCurrentValueLoad() {
+        currentValueTask?.cancel()
+        currentValueTask = nil
+        loadingCurrentValue = false
+    }
+
+    func prepare() { if phase == .draft && !loadingCurrentValue { perform("previewSecret") } }
     func revise() {
         guard phase == .preview else { return }
         expiry?.cancel()
@@ -189,6 +244,7 @@ struct OpaqueReply: Decodable {
 
     private func clearInputs() {
         expiry?.cancel()
+        cancelCurrentValueLoad()
         entries = []
         confirmation = ""
         understood = false
@@ -245,7 +301,9 @@ struct OpaqueReply: Decodable {
                 var body: [String: any Sendable] = [
                     "namespace": namespace, "name": name, "uid": uid,
                 ]
-                if !loading {
+                if loading {
+                    if let focus { body["resourceVersion"] = focus.version }
+                } else {
                     body["action"] = action.rawValue
                     body["resourceVersion"] = version
                     if !checking { body["edits"] = changes }
@@ -300,8 +358,14 @@ struct OpaqueReply: Decodable {
         info = [result.error, result.hint].filter { !$0.isEmpty }.joined(separator: "  ")
         switch (phase, result.state) {
         case (.loading, "loaded") where !result.resourceVersion.isEmpty:
+            if let focus, focus.version != result.resourceVersion || !result.keys.contains(focus.key) {
+                invalidate()
+                return
+            }
             version = result.resourceVersion
-            entries = result.keys.sorted().map { OpaqueEntry(key: $0, operation: .keep) }
+            entries = result.keys.sorted().map {
+                OpaqueEntry(key: $0, operation: focus?.key == $0 ? .update : .keep)
+            }
             phase = .draft
             return
         case (.validating, "preview") where !result.token.isEmpty:

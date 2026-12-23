@@ -10,20 +10,26 @@ private struct ShellSurface: NSViewRepresentable {
 struct StreamPanel: View {
     @ObservedObject var stream: PodStream
     var body: some View {
-        if stream.kind == .terminal {
+        if stream.kind.isTerminal {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Label(stream.pod.name, systemImage: "terminal").fontWeight(.medium).lineLimit(1)
-                        .truncationMode(.middle).help(stream.pod.namespace + "/" + stream.pod.name)
-                    Text(stream.pod.namespace + " / " + stream.container)
-                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    if let pod = stream.pod {
+                        Label(pod.name, systemImage: "terminal").fontWeight(.medium).lineLimit(1)
+                            .truncationMode(.middle).help(pod.namespace + "/" + pod.name)
+                        Text(pod.namespace + " / " + stream.container)
+                            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    } else {
+                        Label(stream.target.name, systemImage: "server.rack").fontWeight(.medium).lineLimit(1)
+                        Text("Kubernetes 节点 Shell · 临时特权调试 Pod")
+                            .foregroundStyle(.secondary).lineLimit(1)
+                    }
                     if !stream.shell.isEmpty {
                         Text(stream.shell).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if stream.pod.terminalContainers.count > 1 {
+                    if let pod = stream.pod, pod.terminalContainers.count > 1 {
                         Menu("其他容器") {
-                            ForEach(stream.pod.terminalContainers.filter { $0 != stream.container }, id: \.self) {
+                            ForEach(pod.terminalContainers.filter { $0 != stream.container }, id: \.self) {
                                 name in
                                 Button(name) { stream.openContainer(name) }
                             }
@@ -36,10 +42,12 @@ struct StreamPanel: View {
                 ShellSurface(stream: stream).disabled(stream.phase != .running)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(10).background(Color(red: 0.095, green: 0.105, blue: 0.12))
-            }.accessibilityIdentifier("workspace.pod-shell").onAppear { stream.focusIfActive() }
-        } else {
+            }
+            .accessibilityIdentifier(stream.kind == .nodeShell ? "workspace.node-kubernetes-shell" : "workspace.pod-shell")
+            .onAppear { stream.focusIfActive() }
+        } else if let pod = stream.pod {
             VStack(alignment: .leading, spacing: 14) {
-                Label(stream.pod.name, systemImage: "arrow.left.arrow.right").font(.headline).lineLimit(1)
+                Label(pod.name, systemImage: "arrow.left.arrow.right").font(.headline).lineLimit(1)
                 if stream.phase == .initial {
                     HStack {
                         Text("127.0.0.1").monospaced()
@@ -65,7 +73,7 @@ struct StreamPanel: View {
                 }
                 Spacer(minLength: 0)
                 HStack {
-                    Text(stream.profile.name + " / " + stream.pod.namespace).lineLimit(1).foregroundStyle(
+                    Text(stream.profile.name + " / " + pod.namespace).lineLimit(1).foregroundStyle(
                         .secondary)
                     Spacer()
                     action

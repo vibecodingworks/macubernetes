@@ -178,9 +178,17 @@ struct Session: Identifiable {
     var node = "" { didSet { if node != oldValue { refilter() } } }
     var search = "" { didSet { if search != oldValue { refilter() } } }
     private(set) var filtered: [Pod] = []
-    var route: Route = .pods { didSet { selectedTab = nil } }
+    var route: Route = .pods {
+        didSet {
+            selectedTab = nil
+            if route != .customresourcedefinitions, customResourcePin != nil {
+                closeCustomResourceList()
+            }
+        }
+    }
     var catalog: [Route: CatalogListing] = [:]
     var customResources: CustomResourceListing?
+    var customResourcePin: String?
     var tooManyTabs = false
     var documents: [ResourceDocument] = []
     var selectedTab: UUID?

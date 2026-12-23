@@ -140,6 +140,11 @@ extension Session {
         customResources = nil
     }
 
+    mutating func closeCustomResourceList() {
+        customResourcePin = nil
+        customResources = nil
+    }
+
     mutating func openCustomResourceDocument(_ id: String) {
         guard isOnline, route == .customresourcedefinitions, currentDocument == nil,
             let listing = customResources, listing.definition.belongs(to: self),
@@ -246,7 +251,7 @@ struct CustomResourceBrowser: View {
         HStack(spacing: 8) {
             Button {
                 guard store.selection == s.id, s.customResources?.definition == definition else { return }
-                s.customResources = nil
+                s.closeCustomResourceList()
             } label: {
                 Label("CRD", systemImage: "chevron.left")
             }.controlSize(.small).accessibilityLabel("返回自定义资源定义")
@@ -257,6 +262,13 @@ struct CustomResourceBrowser: View {
             if !listing.apiVersion.isEmpty {
                 Text("\(listing.filtered.count)").monospacedDigit().foregroundStyle(.secondary)
             }
+            let pinned = store.isCustomResourcePinned(definition.name, in: s.id)
+            IconAction(pinned ? "pin.fill" : "pin", pinned ? "取消固定" : "固定到扩展") {
+                guard isCurrent(key) else { return }
+                store.toggleCustomResourcePin(definition)
+            }
+            .disabled(!key.online)
+            .accessibilityIdentifier("custom.instances.pin")
             namespacePicker(key, listing)
             Spacer(minLength: 2)
             TextField(

@@ -18,6 +18,7 @@ struct ChangeReply: Decodable, Sendable {
     let state, stage, error, before, after, resourceVersion, token, hint: String
     let expires: Int64
     let readDenied: Bool?
+    let configMap: ConfigMapData?
 }
 
 @MainActor func confirmPendingChangeClose(hasReceipt: Bool) -> Bool {
@@ -56,7 +57,7 @@ extension Workspace {
         var names = Set((drafts + receipts).map { $0.profile.name })
         if secretReceipt, let secret { names.insert(secret.profile.name) }
         var details = [String]()
-        if !drafts.isEmpty { details.append("未保存的 YAML 草稿将被清除。") }
+        if !drafts.isEmpty { details.append("未保存的编辑草稿将被清除。") }
         if !receipts.isEmpty || secretReceipt {
             details.append("待核对的变更回执将失效。请先核对结果，避免重复提交。")
         }
@@ -104,7 +105,8 @@ extension Workspace {
     }
 
     @discardableResult func changeWindow(
-        _ s: Session, _ doc: ResourceDocument, _ action: ChangeAction
+        _ s: Session, _ doc: ResourceDocument, _ action: ChangeAction,
+        configMapData: Bool = false, configMapKey: String? = nil
     ) -> ChangeWindow? {
         // A SwiftUI action may retain the previous document after its Session binding changes.
         // Require the originating tab in the current connection and use its current contents.
@@ -118,7 +120,8 @@ extension Workspace {
                 $0.id == doc.id && $0.uid == doc.uid && $0.resource == doc.resource
                     && $0.namespace == doc.namespace && $0.name == doc.name
             }),
-            source.canEditYAML, action == .apply || source.supportsChanges
+            source.canEditYAML, action == .apply || source.supportsChanges,
+            !configMapData || (source.isConfigMap && action == .apply && source.configMap?.immutable == false)
         else {
             alertText = "实例或对象已过期，请刷新后再试。"
             return nil
@@ -128,10 +131,11 @@ extension Workspace {
                 && (!$0.terminal || $0.awaitingResult
                     || ($0.action == .apply && action == .apply && $0.inlineDocumentID == doc.id))
         }) {
-            if existing.action != action {
-                alertText = "此对象已有“\(existing.action.title)”操作。请先结束该操作再发起其他变更。"
+            if existing.action != action || existing.editsConfigMapData != configMapData {
+                alertText = "此对象已有“\(existing.title)”操作。请先结束该操作再发起其他变更。"
                 return nil
             }
+            if let configMapKey { existing.configMapKey = configMapKey }
             existing.window?.makeKeyAndOrderFront(nil)
             return existing
         }
@@ -139,7 +143,9 @@ extension Workspace {
             alertText = "请先关闭不再使用的变更编辑器。"
             return nil
         }
-        let item = ChangeWindow(owner: self, rpc: rpc, s: sessions[i], doc: source, action: action)
+        let item = ChangeWindow(
+            owner: self, rpc: rpc, s: sessions[i], doc: source, action: action,
+            configMapData: configMapData, configMapKey: configMapKey)
         changes[item.id] = item
         item.present()
         return item
@@ -157,6 +163,8 @@ extension Workspace {
         uid: String
     let action: ChangeAction
     let inlineDocumentID: UUID?
+    let editsConfigMapData: Bool
+    var title: String { editsConfigMapData ? "编辑 ConfigMap 数据" : action.title }
     var initial: String
     var window: NSWindow?
     @Published var replicas = ""
@@ -167,10 +175,19 @@ extension Workspace {
         }
     }
     private var originalYAML = ""
+    @Published var configMapDraft: ConfigMapDraft? {
+        didSet {
+            window?.isDocumentEdited = hasDraft
+            if phase == "draft" && !info.isEmpty { info = "" }
+        }
+    }
+    @Published var configMapKey: String?
     var hasDraft: Bool {
-        action == .apply && !originalYAML.isEmpty
-            && !["committed", "verified", "invalid", "ambiguous", "unverified", "checking"].contains(phase)
-            && !yaml.utf8.elementsEqual(originalYAML.utf8)
+        guard action == .apply,
+            !["committed", "verified", "invalid", "ambiguous", "unverified", "checking"].contains(phase)
+        else { return false }
+        if editsConfigMapData { return configMapDraft?.changed == true }
+        return !originalYAML.isEmpty && !yaml.utf8.elementsEqual(originalYAML.utf8)
     }
     // Losing the connection invalidates a receipt, but cannot undo a dispatched write.
     private var needsManualCheck = false
@@ -197,6 +214,9 @@ extension Workspace {
         switch action {
         case .scale: return (0...10000).contains(Int(replicas) ?? -1)
         case .apply:
+            if editsConfigMapData {
+                return hasDraft && !outdated && !version.isEmpty && configMapDraft?.values != nil
+            }
             return hasDraft && !outdated && !version.isEmpty && !yaml.isEmpty && yaml.utf8.count <= 512 * 1024
         default: return true
         }
@@ -206,7 +226,10 @@ extension Workspace {
             && confirmation == target && (action != .delete || deletionAcknowledged)
             && Date().timeIntervalSince1970 < Double(preview?.expires ?? 0)
     }
-    init(owner: Workspace, rpc: EngineRPC, s: Session, doc: ResourceDocument, action: ChangeAction) {
+    init(
+        owner: Workspace, rpc: EngineRPC, s: Session, doc: ResourceDocument, action: ChangeAction,
+        configMapData: Bool = false, configMapKey: String? = nil
+    ) {
         self.owner = owner
         self.rpc = rpc
         self.profile = s.profile
@@ -220,7 +243,9 @@ extension Workspace {
         self.uid = doc.uid
         self.action = action
         self.inlineDocumentID = action == .apply ? doc.id : nil
-        self.initial = doc.body
+        self.editsConfigMapData = configMapData
+        self.configMapKey = configMapKey
+        self.initial = action == .apply ? "" : doc.body
         super.init()
     }
     func present() {
@@ -232,7 +257,7 @@ extension Workspace {
             contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
-        w.title = "\(action.title) · \(profile.name) / \(target)"
+        w.title = "\(title) · \(profile.name) / \(target)"
         w.delegate = self
         let host = NSHostingView(
             rootView: ChangeView(model: self).background(Color(nsColor: .windowBackgroundColor)))
@@ -254,7 +279,7 @@ extension Workspace {
         guard !qaMode else { return false }
         let alert = NSAlert()
         alert.messageText = "放弃对 " + target + " 的修改？"
-        alert.informativeText = "草稿仅保存在当前 YAML 标签中。" + action + "后无法恢复。"
+        alert.informativeText = "草稿仅保存在当前资源标签中。" + action + "后无法恢复。"
         alert.addButton(withTitle: "继续编辑").keyEquivalent = "\r"
         alert.addButton(withTitle: "放弃并" + action).hasDestructiveAction = true
         return alert.runModal() == .alertSecondButtonReturn
@@ -276,6 +301,7 @@ extension Workspace {
         guard action == .apply, ["draft", "error"].contains(phase), confirmDiscard("重新读取") else { return }
         originalYAML = ""
         yaml = ""
+        configMapDraft = nil
         outdated = false
         version = ""
         run("editDocument")
@@ -319,6 +345,7 @@ extension Workspace {
         initial = ""
         originalYAML = ""
         yaml = ""
+        configMapDraft = nil
         confirmation = ""
         deletionAcknowledged = false
         if phase == "committed" || phase == "verified" {
@@ -362,13 +389,18 @@ extension Workspace {
                     "uid": self.uid,
                     "action": self.action.rawValue, "resourceVersion": self.version,
                 ]
-                if self.action == .apply { input["fullDocument"] = true }
+                if self.action == .apply && !self.editsConfigMapData { input["fullDocument"] = true }
                 if sending || checking {
                     input["token"] = token
                     input["confirmation"] = self.confirmation
                 } else if operation == "previewMutation" {
                     if self.action == .scale { input["replicas"] = Int(self.replicas) }
-                    if self.action == .apply { input["yaml"] = self.yaml }
+                    if self.editsConfigMapData {
+                        guard let values = self.configMapDraft?.values else { throw Failure("invalid data") }
+                        input["configMapData"] = values
+                    } else if self.action == .apply {
+                        input["yaml"] = self.yaml
+                    }
                 }
                 let payload = try await self.profile.scopedPayload(input)
                 try Task.checkCancellation()
@@ -404,8 +436,17 @@ extension Workspace {
         case "loaded" where phase == "loading":
             editHint = response.hint
             info = ""
-            originalYAML = response.before
-            yaml = response.before
+            if editsConfigMapData {
+                guard let data = response.configMap else {
+                    info = "服务端未返回 ConfigMap 键值。请重新读取。"
+                    phase = "error"
+                    return
+                }
+                configMapDraft = ConfigMapDraft(data)
+            } else {
+                originalYAML = response.before
+                yaml = response.before
+            }
             version = response.resourceVersion
             phase = "draft"
         case "preview" where phase == "validating" && !response.token.isEmpty:
@@ -451,7 +492,7 @@ extension Workspace {
         guard let owner, let i = sessionIndex else {
             return
         }
-        let note = "\(action.title) · \(resource) · \(target) · \(phase) · \(id.uuidString.prefix(8))"
+        let note = "\(title) · \(resource) · \(target) · \(phase) · \(id.uuidString.prefix(8))"
         owner.sessions[i].log("CHANGE", note, phase != "committed" && phase != "verified")
         if ["committed", "verified", "ambiguous", "unverified"].contains(phase) {
             for j in owner.sessions[i].documents.indices {

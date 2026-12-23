@@ -3,6 +3,95 @@ import ApplicationServices
 import Darwin
 
 extension AppDelegate {
+    func checkNodeShell() async throws {
+        let w = workspace
+        guard qaMode, w.selection == "tunnel", let alpha = w.current, alpha.profile.demo,
+            let node = alpha.directory[.nodes]?.items.first, node.uid?.isEmpty == false,
+            w.nodeSSH.target(profile: alpha.profile, node: node) == nil
+        else { throw Failure("isolated node shell fixtures") }
+        let origin = NodeTerminalOrigin(alpha)
+        func wait(_ label: String, _ test: () -> Bool) async throws {
+            for _ in 0..<120 {
+                if test() { return }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw Failure("node shell " + label)
+        }
+        var stale = node
+        stale.uid = "old-node-shell-uid"
+        guard w.openNodeShell(origin, stale) == nil else { throw Failure("stale Node opened a shell") }
+        let opened: PodStream?
+        if AXIsProcessTrusted() {
+            let app = AXUIElementCreateApplication(getpid())
+            func attribute(_ name: String, on element: AXUIElement) -> CFTypeRef? {
+                var result: CFTypeRef?
+                return AXUIElementCopyAttributeValue(element, name as CFString, &result) == .success ? result : nil
+            }
+            func findRow(in element: AXUIElement, depth: Int = 0) -> AXUIElement? {
+                guard depth < 24 else { return nil }
+                if attribute(kAXIdentifierAttribute, on: element) as? String == "directory.row." + node.name {
+                    return element
+                }
+                let children = attribute(kAXChildrenAttribute, on: element) as? [AXUIElement] ?? []
+                return children.lazy.compactMap { findRow(in: $0, depth: depth + 1) }.first
+            }
+            try await wait("activate Node row") {
+                guard let row = findRow(in: app) else { return false }
+                return AXUIElementPerformAction(row, kAXPressAction as CFString) == .success
+            }
+            try await wait("Node row opens the workspace tab") {
+                w.current.flatMap { w.selectedRemoteShell(in: $0) }?.kind == .nodeShell
+            }
+            opened = w.current.flatMap { w.selectedRemoteShell(in: $0) }
+            print("PASS Node row press opens the Kubernetes Shell workspace tab")
+        } else {
+            opened = w.openNodeShell(origin, node)
+        }
+        guard let shell = opened, shell.kind == .nodeShell, shell.window == nil,
+            w.current?.selectedTab == shell.tabID
+        else { throw Failure("node shell did not select an in-window terminal tab") }
+        defer {
+            shell.close()
+            try? w.simulateForCheck("normal")
+            w.selection = "tunnel"
+        }
+        try await wait("mounted in main window") { shell.terminal.window === window }
+        w.selection = "direct"
+        try await wait("hidden in another instance") { shell.terminal.window == nil }
+        guard w.openNodeShell(origin, node) == nil, w.current.map({ w.shellTabs(in: $0).isEmpty }) == true
+        else { throw Failure("node shell crossed instances") }
+        try await wait("ready") {
+            shell.phase == .ended || shell.testTail.contains("Macubernetes Lab · simulated shell")
+        }
+        guard shell.phase == .running, shell.shell == "/bin/sh" else {
+            throw Failure("node shell failed · " + shell.message)
+        }
+        shell.send(source: shell.terminal, data: Array("hello\r".utf8)[...])
+        try await wait("input") { shell.testTail.contains("Hello from Macubernetes Lab") }
+        w.selection = "tunnel"
+        try await wait("restored original Node Shell tab") { shell.terminal.window === window }
+        try snapshot("node-shell")
+        shell.send(source: shell.terminal, data: Array("exit\r".utf8)[...])
+        try await wait("exit") { shell.phase == .ended }
+        guard shell.testTail.contains("logout"), shell.message == "会话已结束" else {
+            throw Failure("node shell exit · " + shell.message)
+        }
+        guard w.closeWorkspaceTabs([shell.tabID], in: alpha.id), w.streams[shell.id] == nil else {
+            throw Failure("closing Kubernetes Node Shell tab did not remove the session")
+        }
+        try w.simulateForCheck("node-shell-forbidden")
+        try await Task.sleep(for: .milliseconds(180))
+        guard let denied = w.openNodeShell(origin, node) else { throw Failure("node shell permission tab") }
+        defer { denied.close() }
+        try await wait("create denied") { denied.phase == .ended }
+        guard denied.message.contains("拒绝创建节点调试 Pod"), denied.testTail.isEmpty,
+            w.current?.directory[.nodes]?.items.first?.uid == node.uid, w.current?.isOnline == true
+        else { throw Failure("node shell create failure · " + denied.message) }
+        print(
+            "PASS Kubernetes Node Shell without SSH, instance and UID checks, input, exit and create policy refusal"
+        )
+    }
+
     func checkNodeTerminal() async throws {
         let w = workspace
         guard qaMode, w.selection == "tunnel", let alpha = w.current, alpha.profile.demo,
@@ -51,33 +140,7 @@ extension AppDelegate {
             profile: alpha.profile, node: node)
         var replacedConnection = alpha.profile
         replacedConnection.file = "managed://replacement-test-copy"
-        let opened: NodeTerminal?
-        if AXIsProcessTrusted() {
-            let app = AXUIElementCreateApplication(getpid())
-            func attribute(_ name: String, on element: AXUIElement) -> CFTypeRef? {
-                var result: CFTypeRef?
-                return AXUIElementCopyAttributeValue(element, name as CFString, &result) == .success ? result : nil
-            }
-            func findRow(in element: AXUIElement, depth: Int = 0) -> AXUIElement? {
-                guard depth < 24 else { return nil }
-                if attribute(kAXIdentifierAttribute, on: element) as? String == "directory.row." + node.name {
-                    return element
-                }
-                let children = attribute(kAXChildrenAttribute, on: element) as? [AXUIElement] ?? []
-                return children.lazy.compactMap { findRow(in: $0, depth: depth + 1) }.first
-            }
-            try await wait("activate Node row") {
-                guard let row = findRow(in: app) else { return false }
-                return AXUIElementPerformAction(row, kAXPressAction as CFString) == .success
-            }
-            try await wait("Node row opens the workspace tab") {
-                w.current.flatMap { w.selectedNodeShell(in: $0) } != nil
-            }
-            opened = w.current.flatMap { w.selectedNodeShell(in: $0) }
-            print("PASS Node row press opens the configured SSH target in the workspace tab")
-        } else {
-            opened = w.openNodeTerminal(origin, node)
-        }
+        let opened = w.openNodeTerminal(origin, node)
         guard let terminal = opened,
             w.nodeSSH.target(profile: w.sessions[1].profile, node: node) == nil,
             w.nodeSSH.target(profile: replacedConnection, node: node) == nil
@@ -103,6 +166,7 @@ extension AppDelegate {
         }
         terminal.shell.sendInput("exit\r")
         try await wait("interactive exit") { terminal.ended }
+        w.sessions[0].selectedTab = nil
         guard terminal.shell.screenContains("Hello from Macubernetes Lab"),
             let closing = w.openNodeTerminal(origin, node)
         else { throw Failure("Node SSH transcript disappeared before target changed") }

@@ -138,13 +138,14 @@ extension AppDelegate {
         print("PASS live log stream")
         let body = try await profile.scopedPayload([
             "resource": "pods", "name": pod.name, "namespace": pod.namespace, "uid": pod.uid, "action": "apply",
+            "fullDocument": true,
         ])
         let raw = try await rpc.call("editDocument", body, timeout: 14)
         let editable = try JSONDecoder().decode(ChangeReply.self, from: Data(raw.utf8))
-        guard editable.state == "loaded", !editable.before.isEmpty, !editable.resourceVersion.isEmpty else {
+        guard editable.state == "loaded", editable.before.contains("kind: Pod"), !editable.resourceVersion.isEmpty else {
             throw Failure("editable-get-" + editable.stage)
         }
-        print("PASS Pod editable fields via GET only")
+        print("PASS full Pod editor YAML via GET only")
         let deployments = try await CatalogResponse.fetch(
             rpc, profile: profile, resource: "deployments", namespace: pod.namespace)
         guard deployments.snapshot != nil, deployments.error.isEmpty else {

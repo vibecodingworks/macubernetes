@@ -9,8 +9,13 @@ extension AppDelegate {
         else { throw Failure("CRD check needs two isolated Lab instances") }
         let priorRoute = w.sessions[i].route
         let priorNamespaces = w.sessions[i].resourceNamespaces
+        let priorGroups = w.layout.expandedGroups
+        let widgetName = "widgets.lab.example.invalid"
         defer {
             w.selection = "tunnel"
+            w.removeCustomResourcePin(widgetName, from: "tunnel")
+            w.layout.expandedGroups = priorGroups
+            w.sessions[i].closeCustomResourceList()
             w.sessions[i].clearCustomResourceViews()
             w.sessions[i].setResourceNamespaces(priorNamespaces)
             w.sessions[i].documents.removeAll {
@@ -78,8 +83,17 @@ extension AppDelegate {
         }
 
         w.sessions[i].route = .customresourcedefinitions
-        let widget = try await definition("widgets.lab.example.invalid")
+        let widget = try await definition(widgetName)
         try await selectDefinition(widget)
+        try await press("custom.definition.pin") {
+            guard let target = w.current?.currentCustomDefinition(name: widget.name, uid: widget.uid)
+            else { throw Failure("missing CRD to pin") }
+            w.toggleCustomResourcePin(target)
+        }
+        try await until("save pin for selected instance") {
+            let saved = appPreferences.dictionary(forKey: Workspace.customResourcePinsKey) as? [String: [String]]
+            return saved?["tunnel"] == [widgetName] && !w.isCustomResourcePinned(widgetName, in: "direct")
+        }
         try await press("custom.definition.instances") {
             guard let target = w.current?.currentCustomDefinition(name: widget.name, uid: widget.uid)
             else { throw Failure("missing namespaced definition action") }
@@ -116,12 +130,13 @@ extension AppDelegate {
         try await until("custom resource read-only YAML") {
             guard let doc = w.current?.currentDocument else { return false }
             return doc.namespace == "platform" && doc.body.contains("kind: Widget") && doc.body.contains("size: 3")
-                && !doc.body.contains("synthetic-custom-token") && !doc.supportsYAMLEdit && !doc.supportsChanges
+                && doc.body.contains("accessToken: synthetic-custom-token") && !doc.body.contains("[REDACTED]")
+                && !doc.supportsYAMLEdit && !doc.supportsChanges
         }
         try snapshot("crd-widget-yaml")
         guard let doc = w.current?.currentDocument else { throw Failure("missing custom YAML tab") }
         w.sessions[i].closeTab(doc.id)
-        try await press("custom.instances.back") { w.sessions[i].customResources = nil }
+        try await press("custom.instances.back") { w.sessions[i].closeCustomResourceList() }
         let report = try await definition("reports.lab.example.invalid")
         try await selectDefinition(report)
         try await press("catalog.yaml") { w.sessions[i].open(report) }
@@ -147,9 +162,26 @@ extension AppDelegate {
         }
         w.selection = "tunnel"
         try await until("instance selection restored") { w.current?.customResources?.definition.uid == report.uid }
-        print(
-            "PASS native CRD namespace multi-select, independent cluster scope, read-only YAML and instance isolation"
-        )
+        w.sessions[i].route = .pods
+        try await press("custom.pin." + widgetName) {
+            w.openCustomResourcePin(widgetName, in: "tunnel")
+        }
+        try await until("open pinned CRD from sidebar") {
+            w.current?.route == .customresourcedefinitions
+                && w.current?.customResources?.definition.uid == widget.uid
+                && w.current?.customResources?.scopes == namespaces.sorted()
+                && table(in: content, headings: ["Name", "Namespace", "Age"])?.numberOfRows == 2
+        }
+        try await press("custom.instances.pin") {
+            guard let target = w.current?.customResources?.definition else { throw Failure("missing pinned CRD") }
+            w.toggleCustomResourcePin(target)
+        }
+        try await until("cancel pin from instance list") {
+            let saved = appPreferences.dictionary(forKey: Workspace.customResourcePinsKey) as? [String: [String]]
+            return !w.isCustomResourcePinned(widgetName, in: "tunnel") && saved?["tunnel"] == nil
+        }
+        print("PASS native CRD namespace multi-select, independent cluster scope, complete read-only YAML and instance isolation")
+        print("PASS saved per-instance CRD pins, direct instance navigation and unpin")
         print(
             ax
                 ? "PASS CRD definition and detail actions via accessibility"

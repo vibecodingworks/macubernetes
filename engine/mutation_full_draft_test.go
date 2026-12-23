@@ -70,3 +70,43 @@ func TestFullDraftDisplaysAndVerifiesProtectedFields(t *testing.T) {
 		})
 	}
 }
+
+func TestFullDraftAllowsAutomountServiceAccountTokenFlag(t *testing.T) {
+	s, q, lab := mutationFixture(t, "apply")
+	const key = "automountServiceAccountToken"
+	spec := fields(fields(lab.obj.spec()["template"])["spec"])
+	spec[key] = true
+	container := fields(spec["containers"].([]any)[0])
+	container["args"] = []any{"arg-canary"}
+	container["env"] = []any{map[string]any{"name": "LAB", "value": "env-canary"}}
+
+	q.FullDocument = true
+	loaded := s.mutate(t.Context(), "editDocument", q)
+	if loaded.State != "loaded" || !strings.Contains(loaded.Before, key+": true") ||
+		!strings.Contains(loaded.Before, "arg-canary") || !strings.Contains(loaded.Before, "env-canary") {
+		t.Fatal("complete Deployment YAML omitted original fields", loaded.Stage)
+	}
+	good := strings.Replace(loaded.Before, key+": true", key+": false", 1)
+	q.ResourceVersion = loaded.ResourceVersion
+	for _, guarded := range []string{"env-canary", "arg-canary"} {
+		q.YAML = strings.Replace(good, guarded, "unauthorized-change", 1)
+		if r := callMutation(t, s, "previewMutation", q); r.Stage != "protected" {
+			t.Fatal("allowed a protected container field to change", r.Stage)
+		}
+	}
+	lab.expect(t, 0, 0)
+	q.YAML = good
+	preview := callMutation(t, s, "previewMutation", q)
+	if preview.State != "preview" || !strings.Contains(preview.After, key+": false") {
+		t.Fatal("did not preview the boolean flag change", preview.Stage)
+	}
+	q.YAML, q.Token, q.Confirmation = "", preview.Token, q.Namespace+"/"+q.Name
+	if result := callMutation(t, s, "commitMutation", q); result.State != "committed" {
+		t.Fatal("could not save the boolean flag change", result.Stage)
+	}
+	lab.expect(t, 1, 1)
+	flags := visibleEditFields(map[string]any{key: "ordinary-text", "password": true})
+	if len(flags) != 0 {
+		t.Fatal("allowed a string under a flag name or a boolean under an unrelated key")
+	}
+}

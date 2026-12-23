@@ -16,6 +16,19 @@ func withoutManagedFields(obj workload) workload {
 	return out
 }
 
+func (w workloadTarget) fullDraftHint(obj workload) string {
+	switch w.Resource {
+	case "configmaps":
+		if obj["immutable"] == true {
+			return "此 ConfigMap 不可变，仅允许编辑标签。"
+		}
+		return "可编辑标签和 data 中的普通文本。疑似凭据、binaryData 及其他字段需保持原值。"
+	case "pods":
+		return "可编辑标签和现有容器的 image。其他字段需保持原值。控制器重建 Pod 后可能恢复原配置。"
+	}
+	return "可编辑标签和受支持的 spec 字段。状态、对象标识及受保护字段需保持原值。"
+}
+
 func (w workloadTarget) fullDraft(obj workload) (string, *problem) {
 	raw, err := json.Marshal(withoutManagedFields(obj))
 	if err != nil || len(raw) > maxMutationBytes {

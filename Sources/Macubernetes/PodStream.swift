@@ -4,8 +4,28 @@ import SwiftUI
 import Transport
 
 enum StreamKind: String {
-    case terminal, forward
-    var title: String { self == .terminal ? "容器终端" : "端口转发" }
+    case terminal, forward, nodeShell
+
+    var title: String {
+        switch self {
+        case .terminal: "容器终端"
+        case .forward: "端口转发"
+        case .nodeShell: "节点 Shell"
+        }
+    }
+    var isTerminal: Bool { self != .forward }
+}
+
+enum StreamTarget: Sendable {
+    case pod(Pod)
+    case node(ResourceRow, uid: String)
+
+    var name: String {
+        switch self {
+        case .pod(let pod): pod.name
+        case .node(let node, _): node.name
+        }
+    }
 }
 
 struct StreamEvent: Decodable, Sendable {
@@ -19,7 +39,7 @@ extension Workspace {
     @discardableResult func openStream(_ session: Session, _ pod: Pod, _ kind: StreamKind, container: String? = nil)
         -> PodStream?
     {
-        guard let rpc, session.isOnline,
+        guard kind != .nodeShell, let rpc, session.isOnline,
             let live = sessions.first(where: { $0.profile == session.profile }),
             live.isOnline, live.generation == session.generation, live.accessEpoch == session.accessEpoch,
             live.connectionEpoch == session.connectionEpoch, let index = live.snapshot.index[pod.uid],
@@ -28,20 +48,35 @@ extension Workspace {
             alertText = "实例已断开，请重新连接后再操作。"
             return nil
         }
-        guard streams.count < 16 else {
-            alertText = "请先关闭部分终端标签或端口转发窗口。"
-            return nil
-        }
         let current = live.pods[index]
         let selected = container ?? current.terminalContainers.first ?? ""
         if kind == .terminal && !current.terminalContainers.contains(selected) {
             alertText = "所选容器未运行。"
             return nil
         }
-        let stream = PodStream(owner: self, session: live, pod: current, rpc: rpc, kind: kind, container: selected)
+        return presentStream(live, .pod(current), rpc, kind, container: selected)
+    }
+
+    @discardableResult func openNodeShell(_ origin: NodeTerminalOrigin, _ node: ResourceRow) -> PodStream? {
+        guard let rpc, let session = current, session.route == .nodes, session.selectedTab == nil,
+            origin.contains(node, in: session),
+            let uid = node.uid
+        else { return nil }
+        return presentStream(session, .node(node, uid: uid), rpc, .nodeShell)
+    }
+
+    private func presentStream(
+        _ session: Session, _ target: StreamTarget, _ rpc: EngineRPC, _ kind: StreamKind, container: String = ""
+    ) -> PodStream? {
+        guard streams.count < 16 else {
+            alertText = "请先关闭部分终端标签或端口转发窗口。"
+            return nil
+        }
+        let stream = PodStream(
+            owner: self, session: session, target: target, rpc: rpc, kind: kind, container: container)
         streams[stream.id] = stream
-        if kind == .terminal {
-            selectWorkspaceShell(stream.tabID, instance: live.id)
+        if kind.isTerminal {
+            selectWorkspaceShell(stream.tabID, instance: session.id)
             stream.start()
         } else {
             stream.presentForward()
@@ -50,14 +85,18 @@ extension Workspace {
     }
 }
 
-/// A session is bound to a single Pod UID and connection generation. It is never reused.
+/// A stream is bound to a single resource UID and connection generation. It is never reused.
 @MainActor final class PodStream: NSObject, ObservableObject, NSWindowDelegate, TerminalViewDelegate {
     enum Phase { case initial, starting, running, ended }
     let tabID = UUID()
     let opened = ContinuousClock.now
     var id: String { tabID.uuidString }
     let accessEpoch, connectionEpoch: UUID
-    let profile: Profile, generation: UUID, pod: Pod, kind: StreamKind, rpc: EngineRPC
+    let profile: Profile, generation: UUID, target: StreamTarget, kind: StreamKind, rpc: EngineRPC
+    var pod: Pod? {
+        if case .pod(let pod) = target { return pod }
+        return nil
+    }
     private weak var workspace: Workspace?
     private(set) var window: NSWindow?
     @Published private(set) var phase: Phase = .initial
@@ -82,20 +121,23 @@ extension Workspace {
         t.terminalDelegate = self
         return t
     }()
-    init(owner: Workspace, session: Session, pod: Pod, rpc: EngineRPC, kind: StreamKind, container: String) {
+    init(
+        owner: Workspace, session: Session, target: StreamTarget, rpc: EngineRPC, kind: StreamKind,
+        container: String
+    ) {
         self.workspace = owner
         self.profile = session.profile
         self.accessEpoch = session.accessEpoch
         self.connectionEpoch = session.connectionEpoch
         self.generation = session.generation
-        self.pod = pod
+        self.target = target
         self.rpc = rpc
         self.kind = kind
         self.container = container
         super.init()
     }
     func presentForward() {
-        guard kind == .forward else { return }
+        guard kind == .forward, let pod else { return }
         let w = NSWindow(
             contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         w.title = "\(kind.title) · \(profile.name) / \(pod.namespace) / \(pod.name)"
@@ -146,7 +188,7 @@ extension Workspace {
         if !sessions.contains(where: { $0.profile == profile && $0.accessEpoch == accessEpoch }) {
             guard !discarding else { return }
             discarding = true
-            if kind == .terminal {
+            if kind.isTerminal {
                 terminal.resetToInitialState()
                 terminal.clearScrollback()
                 testTail = ""
@@ -157,12 +199,20 @@ extension Workspace {
             return
         }
         guard phase != .ended else { return }
-        guard workspace?.rpc === rpc, let s = sessions.first(where: matches),
-            let i = s.snapshot.index[pod.uid],
-            s.pods[i].namespace == pod.namespace, s.pods[i].name == pod.name
+        guard workspace?.rpc === rpc, let s = sessions.first(where: matches), targetExists(in: s)
         else {
-            finish("连接中断或 Pod 已变更。请从实例重新打开。")
+            let resource = kind == .nodeShell ? "节点" : "Pod"
+            finish("连接中断或\(resource)已变更。请从实例重新打开。")
             return
+        }
+    }
+    private func targetExists(in session: Session) -> Bool {
+        switch target {
+        case .pod(let pod):
+            guard let i = session.snapshot.index[pod.uid] else { return false }
+            return session.pods[i].namespace == pod.namespace && session.pods[i].name == pod.name
+        case .node(let node, _):
+            return NodeTerminalOrigin(session).contains(node, in: session)
         }
     }
     private func matches(_ s: Session) -> Bool {
@@ -170,28 +220,39 @@ extension Workspace {
             && s.connectionEpoch == connectionEpoch && s.isOnline
     }
     func openContainer(_ container: String) {
-        guard let workspace, let live = workspace.sessions.first(where: matches) else { return }
+        guard let pod, let workspace, let live = workspace.sessions.first(where: matches) else { return }
         workspace.openStream(live, pod, .terminal, container: container)
     }
     var valid: Bool {
-        if kind == .terminal { return !container.isEmpty }
-        return (1...65535).contains(Int(remote) ?? -1)
-            && (local.isEmpty || (1...65535).contains(Int(local) ?? -1))
+        switch kind {
+        case .terminal: return !container.isEmpty
+        case .nodeShell: return true
+        case .forward:
+            return (1...65535).contains(Int(remote) ?? -1)
+                && (local.isEmpty || (1...65535).contains(Int(local) ?? -1))
+        }
     }
     func start() {
         guard phase == .initial, valid, let workspace else { return }
         verify(workspace.sessions)
         guard phase == .initial else { return }
         phase = .starting
-        message = "正在连接"
+        message = kind == .nodeShell ? "正在启动节点调试 Pod…" : "正在连接"
         reader = Task {
-            [weak self, kind, rpc, profile, id, pod, container, columns, rows, local, remote] in
+            [weak self, kind, rpc, profile, id, target, container, columns, rows, local, remote] in
             do {
-                let payload = try await profile.scopedPayload([
-                    "streamID": id, "namespace": pod.namespace, "name": pod.name, "uid": pod.uid,
-                    "container": container, "columns": columns, "rows": rows,
-                    "localPort": Int(local) ?? 0, "remotePort": Int(remote) ?? 0,
-                ])
+                var fields: [String: Any] = ["streamID": id, "name": target.name, "columns": columns, "rows": rows]
+                switch target {
+                case .pod(let pod):
+                    fields["namespace"] = pod.namespace
+                    fields["uid"] = pod.uid
+                    fields["container"] = container
+                    fields["localPort"] = Int(local) ?? 0
+                    fields["remotePort"] = Int(remote) ?? 0
+                case .node(_, let uid):
+                    fields["uid"] = uid
+                }
+                let payload = try await profile.scopedPayload(fields)
                 try Task.checkCancellation()
                 for try await line in rpc.subscribe(payload, command: kind.rawValue) {
                     try Task.checkCancellation()
@@ -203,7 +264,10 @@ extension Workspace {
                 }
                 self?.finish("会话已结束")
             } catch {
-                if !Task.isCancelled { self?.finish("会话中断，请从 Pod 重新打开。") }
+                if !Task.isCancelled {
+                    let resource = kind == .nodeShell ? "节点" : "Pod"
+                    self?.finish("会话中断，请从\(resource)重新打开。")
+                }
             }
         }
     }
@@ -215,23 +279,23 @@ extension Workspace {
             shell = e.shell ?? ""
             phase = .running
             message = "已连接"
-            if kind == .terminal {
+            if kind.isTerminal {
                 resize()
                 focusIfActive()
             }
-        case "output" where kind == .terminal:
+        case "output" where kind.isTerminal:
             terminal.feed(text: e.text)
             if qaMode { testTail = String((testTail + e.text).suffix(4096)) }
         case "closed": finish("会话已结束")
         default:
             finish(e.error.isEmpty ? "会话异常，请重新打开。" : e.error)
-            // A detached window can belong to a different instance than the sidebar selection.
+            // The stream can belong to an instance hidden by the sidebar selection.
             guard e.state == "error", let workspace, workspace.rpc === rpc,
                 let i = workspace.sessions.firstIndex(where: matches)
             else { return }
             if e.stage == "auth" {
                 workspace.sessions[i].clearSensitiveSnapshots()
-            } else if e.stage == "rbac", e.readDenied == true {
+            } else if e.stage == "rbac", e.readDenied == true, let pod {
                 workspace.sessions[i].revokeDocumentAccess(
                     resource: "pods", namespace: pod.namespace, message: e.error)
             }
@@ -258,7 +322,7 @@ extension Workspace {
         var data = body
         data["streamID"] = id
         guard let json = try? JSONSerialization.data(withJSONObject: data), pending.count < 128 else {
-            finish("输入队列已满，会话已停止。请检查容器执行结果。")
+            finish("输入队列已满，会话已停止。请检查远程执行结果。")
             return
         }
         if action == "terminalResize", pending.last?.command == action { pending.removeLast() }
@@ -277,7 +341,7 @@ extension Workspace {
                         return
                     }
                 } catch {
-                    self.finish("输入状态未知，会话已停止。请检查容器执行结果。")
+                    self.finish("输入状态未知，会话已停止。请检查远程执行结果。")
                 }
             }
         }

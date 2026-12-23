@@ -209,6 +209,8 @@ struct CatalogResponse: Sendable {
             return Self(snapshot: nil, error: reply.error, stage: reply.stage)
         }
         let cluster = CatalogScope.clusterWide(resource)
+        // A fixed namespace still permits CRD definition discovery. The
+        // namespace restriction applies when listing the custom instances.
         let scope = cluster ? "" : (profile.namespace.isEmpty ? namespace : profile.namespace)
         guard let rows = reply.items,
             rows.allSatisfy({

@@ -80,7 +80,7 @@ struct ExtraListing: Sendable {
             let items: [ExtraMetadata]
             let error, stage: String
         }
-        let payload = try await extraPayload(profile, namespace: namespace)
+        let payload = try await profile.scopedPayload(["namespace": namespace])
         try Task.checkCancellation()
         let raw = try await client.call(helm ? "helm" : "secrets", payload, timeout: 12)
         try Task.checkCancellation()
@@ -108,38 +108,55 @@ struct ExtraListing: Sendable {
     }
 }
 
-private func extraPayload(_ profile: Profile, namespace: String, reveal: ExtraMetadata? = nil)
-    async throws
-    -> String
-{
-    var body: [String: any Sendable] = ["namespace": namespace]
-    if let reveal {
-        body["name"] = reveal.name
-        body["uid"] = reveal.uid
-        body["confirm"] = true
-    }
-    return try await profile.scopedPayload(body)
+struct SecretKeyTarget: Equatable, Sendable {
+    let key, version: String
 }
 
-// Decodable only. The short-lived reveal subview is the sole owner of these fields.
 struct ExplicitReveal: Decodable, Sendable {
-    struct Field: Decodable, Identifiable, Sendable {
+    struct Field: Decodable, Sendable {
         let key, value, encoding: String
-        var id: String { key }
     }
+    let keys: [String]?
     let values: [Field]?
+    let resourceVersion: String?
+    let editable: Bool?
     let error, stage: String
 
-    static func request(_ item: ExtraMetadata, client: EngineRPC, profile: Profile) async throws
-        -> Self
-    {
+    static func request(
+        _ item: ExtraMetadata, target: SecretKeyTarget? = nil, client: EngineRPC, profile: Profile
+    ) async throws -> Self {
         guard !item.helm, !item.namespace.isEmpty, !item.name.isEmpty, !item.uid.isEmpty,
             profile.namespace.isEmpty || profile.namespace == item.namespace
         else { throw Failure("请选择此连接范围内的普通 Secret。") }
-        let payload = try await extraPayload(profile, namespace: item.namespace, reveal: item)
+        var body: [String: any Sendable] = [
+            "namespace": item.namespace, "name": item.name, "uid": item.uid, "confirm": true,
+        ]
+        if let target {
+            body["key"] = target.key
+            body["resourceVersion"] = target.version
+        } else {
+            body["keysOnly"] = true
+        }
+        let payload = try await profile.scopedPayload(body)
         try Task.checkCancellation()
         let raw = try await client.call("revealSecret", payload, timeout: 6)
         try Task.checkCancellation()
-        return try JSONDecoder().decode(Self.self, from: Data(raw.utf8))
+        let result = try JSONDecoder().decode(Self.self, from: Data(raw.utf8))
+        guard result.error.isEmpty, result.stage.isEmpty else { return result }
+        guard let version = result.resourceVersion, !version.isEmpty else {
+            throw Failure("未收到有效的 Secret 版本。")
+        }
+        if let target {
+            guard version == target.version, let fields = result.values, fields.count == 1,
+                fields.first?.key == target.key, let encoding = fields.first?.encoding,
+                encoding == "UTF-8" || encoding == "Base64", result.keys?.isEmpty != false
+            else { throw Failure("Secret 键响应与请求不匹配。") }
+        } else {
+            let keys = result.keys ?? []
+            guard result.values?.isEmpty != false, Set(keys).count == keys.count else {
+                throw Failure("Secret 键列表无效。")
+            }
+        }
+        return result
     }
 }

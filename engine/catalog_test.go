@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -150,15 +151,15 @@ func TestRejectUnsafeReadQueries(t *testing.T) {
 	}
 }
 
-func TestDocumentIdentityAndRedaction(t *testing.T) {
+func TestDocumentIdentityAndKubeYAML(t *testing.T) {
 	src := `{"apiVersion":"apps/v1","kind":"Deployment",
- "metadata":{"name":"test","namespace":"development","uid":"1","labels":{"app":"visible","api_key":"hide-me"},"managedFields":[{"manager":"hide-me"}],"annotations":{"kubectl.kubernetes.io/last-applied-configuration":"hide-me","custom":"hide-me"}},
+ "metadata":{"name":"test","namespace":"development","uid":"1","labels":{"app":"visible","api_key":"hide-me"},"managedFields":[{"manager":"hide-managed-fields"}],"annotations":{"kubectl.kubernetes.io/last-applied-configuration":"hide-me","custom":"hide-me"}},
  "spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/last-applied-configuration":"hide-me"}},"spec":{
  "containers":[{"name":"demo","command":["hide-me"],"args":["--test","hide-me"],"env":[{"name":"PLAIN","value":"hide-me"}],
  "livenessProbe":{"httpGet":{"httpHeaders":[{"name":"example","value":"hide-me"}]}}}]}}},
- "status":{"message":"https://admin:hide-me@local.invalid"}}`
+ "status":{"message":"https://admin:hide-me@local.invalid","fixtureNumber":9223372036854775807}}`
 	s, p, _ := resourceFixture(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/prefix/apis/apps/v1/namespaces/development/deployments/test" {
+		if r.Method != http.MethodGet || r.URL.Path != "/prefix/apis/apps/v1/namespaces/development/deployments/test" {
 			http.NotFound(w, r)
 			return
 		}
@@ -170,13 +171,12 @@ func TestDocumentIdentityAndRedaction(t *testing.T) {
 	if out.Error != "" || out.Truncated || !strings.Contains(out.Text, "visible") || !strings.Contains(out.Text, "kind: Deployment") {
 		t.Fatal(out)
 	}
-	if _, err := yaml.YAMLToJSON([]byte(out.Text)); err != nil {
-		t.Fatal(err)
-	}
-	for _, bad := range []string{"last-applied-configuration", "managedFields", "hide-me"} {
-		if strings.Contains(out.Text, bad) {
-			t.Fatalf("preview leaked %q", bad)
-		}
+	converted, err := yaml.YAMLToJSON([]byte(out.Text))
+	want := decodeWorkload([]byte(src))
+	delete(want.meta(), "managedFields")
+	if err != nil || !reflect.DeepEqual(decodeWorkload(converted), want) ||
+		strings.Contains(out.Text, "hide-managed-fields") || strings.Contains(out.Text, redacted) {
+		t.Fatal("document differs from the original Kubernetes object after managedFields omission")
 	}
 	q.UID = "replaced"
 	readRPC(t, s, "document", q, &out)

@@ -100,7 +100,7 @@ extension AppDelegate {
             throw Failure("right-click did not identify the runnable Pod")
         }
         try click(runnableMenu, .terminal)
-        guard let stream = w.current.flatMap({ w.selectedPodShell(in: $0) }), stream.pod.uid == runnable.uid,
+        guard let stream = w.current.flatMap({ w.selectedRemoteShell(in: $0) }), stream.pod?.uid == runnable.uid,
             stream.window == nil
         else { throw Failure("one native menu click did not select a Pod Shell tab") }
         for _ in 0..<90 {

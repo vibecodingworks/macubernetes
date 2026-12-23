@@ -18,12 +18,12 @@ func checkPlatformDocument(t *testing.T, c engineClient, p obj, r catalogKind, r
 		req := objectRequest(p, r.resource, row.Namespace, row.Name, row.UID)
 		text := c.read(t, "document", req, "").Text
 		for _, marker := range []string{configCanary, binaryCanary, annotationCanary} {
-			if strings.Contains(text, marker) || strings.Contains(row.Detail, marker) {
-				t.Fatal("ConfigMap fixture value escaped masking")
+			if !strings.Contains(text, marker) || strings.Contains(row.Detail, marker) {
+				t.Fatal("ConfigMap object value must be available in YAML only")
 			}
 		}
-		if !strings.Contains(text, "[REDACTED]") || !strings.Contains(row.Detail, "sample.bin") || row.Ready != "4" {
-			t.Fatal("expected ConfigMap keys, count and redacted preview")
+		if strings.Contains(text, "[REDACTED]") || !strings.Contains(row.Detail, "sample.bin") || row.Ready != "4" {
+			t.Fatal("expected complete ConfigMap YAML alongside a key-only list row")
 		}
 	}
 }
@@ -88,7 +88,7 @@ func TestEnginePlatform(t *testing.T) {
 				t.Fatal("expected an empty sandbox")
 			}
 		}
-		t.Log(p["context"], "verified ConfigMap masking, storage, RBAC, CRD definitions and multi-container metrics")
+		t.Log(p["context"], "verified ConfigMap YAML and key-only list rows, storage, RBAC, CRD definitions and multi-container metrics")
 	}
 	l.waitSessions(t, 1)
 	for mode, stage := range map[string]string{"metrics-unavailable": "metrics", "metrics-forbidden": "rbac"} {

@@ -129,8 +129,8 @@ func checkLogs(t *testing.T, c engineClient, p obj, id string, rows []pod) obj {
 	c.checkDocument(t, p, "pods", "Pod", sample.Namespace, sample.Name, sample.UID)
 	q := objectRequest(p, "pods", sample.Namespace, sample.Name, sample.UID)
 	doc := c.read(t, "document", q, "")
-	if strings.Contains(doc.Text, "synthetic-value-canary") || !strings.Contains(doc.Text, "[REDACTED]") {
-		t.Fatal("Pod environment literal was not masked")
+	if !strings.Contains(doc.Text, "synthetic-value-canary") || strings.Contains(doc.Text, "[REDACTED]") {
+		t.Fatal("Pod YAML did not retain the environment value from the API")
 	}
 	q["container"] = "api-gateway"
 	full := c.read(t, "podLogs", q, "")

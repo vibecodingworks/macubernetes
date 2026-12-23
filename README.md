@@ -2,13 +2,13 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**Macubernetes is a fast, fluid Kubernetes GUI for macOS 15 and later, built with SwiftUI and AppKit.** We think it’s the best way to manage Kubernetes on a Mac. Bar none.
+**Macubernetes is a fast, fluid Kubernetes GUI for macOS 15 and later, built with SwiftUI and AppKit.** It’s the best way to manage Kubernetes on a Mac. Bar none.
 
 Press ⌘1 and ⌘2 to switch between clusters. Each Pod list remembers where you scrolled. Open Pod YAML and press ⌘J to follow logs underneath it. Select an error and it stays in view while you check the image and probes above.
 
-**0.4.0 · Build 14** · [Website and screenshots](https://vibecodingworks.github.io/macubernetes/en/) · [Release notes](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0) · [User guide (Chinese)](docs/M3.md) · [Test results and SHA-256 (Chinese)](docs/ACCEPTANCE-M3.md)
+**0.4.1 · Build 15** · [Website and screenshots](https://vibecodingworks.github.io/macubernetes/en/) · [Release notes](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.1) · [User guide (Chinese)](docs/M3.md) · [Test results and SHA-256 (Chinese)](docs/ACCEPTANCE-M3.md)
 
-[Download for Apple Silicon (arm64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0/Macubernetes-0.4.0-macOS-arm64.dmg) · [Download for Intel (x86_64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.0/Macubernetes-0.4.0-macOS-x86_64.dmg)
+[Download for Apple Silicon (arm64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.1/Macubernetes-0.4.1-macOS-arm64.dmg) · [Download for Intel (x86_64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.1/Macubernetes-0.4.1-macOS-x86_64.dmg)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png">
@@ -43,7 +43,7 @@ You can [try the outage lab](https://vibecodingworks.github.io/macubernetes/en/#
 3. Return to **Lab Alpha** and restore the network to see it reconnect. Press ⌘J to open the [diagnostics and resource changes panel](docs/screenshots/console.png). Reopen terminals and port forwards manually. Macubernetes never retries writes automatically.
 4. When you’re done, turn off the [lab environment](lab/README.md) in the More menu at the bottom left. The app remembers your choice.
 
-**What was tested?** In the [Build 14 outage test](docs/ACCEPTANCE-M3.md), two simulated clusters each had 10,000 Pods. When the API behind SSH stopped responding for 60 seconds, the other cluster continued to stream updates, run terminals and forward ports. The separate real-cluster checks were read-only.
+**What was tested?** In the [Build 14 outage test](docs/ACCEPTANCE-M3.md#构建-14--用户反馈验收), two simulated clusters each had 10,000 Pods. When the API behind SSH stopped responding for 60 seconds, the other cluster continued to stream updates, run terminals and forward ports. The separate real-cluster checks were read-only.
 
 ## Connect a cluster
 
@@ -67,7 +67,7 @@ Review the context, API server, identity and namespace. **Test Connection** chec
 
 ## Workspace
 
-Sort or filter the Pod table. Overview summarizes the current Pod scope. [Nodes](docs/screenshots/nodes.png) and Namespaces query the API independently. If access is restricted, the app labels the limited view derived from loaded Pods. For larger clusters, narrow the scope to a namespace. Offline snapshots stay in memory. If the API rejects authentication or authorization for the main subscription, the app clears the corresponding snapshot.
+Sort or filter the Pod table. Overview summarizes the current Pod scope. [Nodes](docs/screenshots/nodes.png) and Namespaces query the API independently. If access is restricted, the app labels the limited view derived from loaded Pods. The same namespace picker is available across namespaced resource lists. Choose several namespaces per connection or clear the selection to see all namespaces your identity can list. A connection fixed to one namespace retains that scope. Offline snapshots stay in memory. If the API rejects authentication or authorization for the main subscription, the app clears the corresponding snapshot.
 
 ### View YAML and logs together
 
@@ -84,33 +84,36 @@ Each cluster supports up to 12 document tabs. Tabs track resource UIDs, so reope
 
 ### Edit and confirm changes
 
-Press ⇧⌘E in a [YAML snapshot](docs/screenshots/yaml.png) to open the [editor](docs/screenshots/pod-edit.png). The editor fetches the latest editable fields and checks syntax locally. **⌘S requests a server-side dry run.** Review the diff and destination, type the full `namespace/name` and confirm the save. On a version conflict, reload, review and preview again. If the outcome is unclear, check the live resource before submitting another change.
+Press ⇧⌘E in a [YAML snapshot](docs/screenshots/yaml.png) to edit it in the same tab. The editor reloads the full resource and checks syntax locally. Kubernetes-managed and protected fields must keep their original values. **⌘S requests a server-side dry run.** Review the diff and destination, type the full `namespace/name` and confirm the save. On a version conflict, reload, review and preview again. If the outcome is unclear, check the live resource before submitting another change.
 
 ![Pod change preview showing only the team label changing from platform to console](docs/screenshots/pod-save.png)
 
 | Existing resource | Editable fields |
 | --- | --- |
 | Pod | Labels and image references for regular and init containers. A controller may revert these changes when it recreates a Pod. Edit the workload template for lasting changes. |
-| [Deployment](docs/screenshots/deployments.png), StatefulSet, DaemonSet | Labels and visible `spec` fields, including images. Containers with protected fields retain their names, count and order. The patch preserves hidden fields. |
-| Service, Ingress, ReplicaSet, Job, CronJob, PVC | Labels and the fields of `spec` that can be safely displayed. The API enforces immutability rules. |
+| [Deployment](docs/screenshots/deployments.png), StatefulSet, DaemonSet | Labels and supported `spec` fields, including images and replicas. Protected fields retain their original values. Containers with protected fields retain their names, count and order. |
+| Service, Ingress, ReplicaSet, Job, CronJob, PVC | Labels and supported fields of `spec`. The API enforces immutability rules. |
 | ConfigMap | Labels and ordinary text entries in `data`. Suspected credentials and `binaryData` retain their values. Immutable ConfigMaps allow label edits. |
 
-Read-only YAML previews are limited to 2 MiB and may contain redactions. Avoid using them as deployment manifests. Edits are limited to 512 KiB. The API server enforces permissions, version checks and admission policies.
+Open a ConfigMap to see its keys. Expand a row to read its value or use the pencil to edit that key. **Edit Data** also lets you add and remove keys. Switch to **YAML** for metadata and label edits.
 
-### Cluster terminals, container shells, node SSH and port forwarding
+Resource YAML shows the authorized API response and omits `metadata.managedFields`, as kubectl does by default. It includes inline values and leaves Secret references intact. Check for sensitive values before sharing a snapshot. Preview and edit limits are 2 MiB and 512 KiB. The API server enforces permissions, version checks and admission policies.
+
+### Cluster, container and node terminals
 
 - **Run commands on your Mac.** Select a connected cluster and press ⌘T to open a [local zsh session](docs/screenshots/context-terminal.png). Install `kubectl` separately. The shell uses a temporary HOME, a dedicated kubeconfig and the selected cluster’s direct connection or SSH tunnel. Switching clusters in the sidebar leaves the shell on its original target. Closing or disconnecting removes the temporary directory, so save files elsewhere. Commands have your local user and cluster identity permissions. Writes bypass the app’s confirmation dialog.
 - **Run commands in a container.** Click the [terminal icon](docs/screenshots/terminal.png) in the Pod inspector or use the Pod row’s context menu. The terminal immediately opens the default running container. The adjacent menu lets you choose a different container. The app tries another shell when the runtime confirms the executable is missing. Your identity needs permission to create `pods/exec` requests. Try `help` in the simulated container.
-- **Open a node shell.** Select a node and choose its SSH action. Provide a trusted OpenSSH host alias and verify its key in `known_hosts` before connecting. The app checks the Kubernetes Node UID and uses strict OpenSSH host key verification. Saving a replacement cluster configuration requires confirming the node target again.
+- **Open a Linux node shell.** In Nodes, choose **Node Shell**. Macubernetes uses the connection's Kubernetes credentials to start a temporary privileged debug Pod on that node and connect to the host shell. This requires permission to read the Node, create, read and delete Pods, and use `pods/exec`. The namespace's admission policy must allow the debug Pod. No node SSH credentials are needed.
+- **Connect to a node over SSH.** Choose **Node SSH** from the node's menu. Provide a trusted OpenSSH host alias and verify its key in `known_hosts`. The app checks the Kubernetes Node UID and uses strict OpenSSH host key verification. Saving a replacement cluster configuration requires confirming the node target again.
 - **Forward a port.** Click the double arrow to open [port forwarding](docs/screenshots/forward.png). Leave the local port blank to allocate one automatically. Try remote port 8080 in the lab. You need permission to create `pods/portforward` requests. The listener binds to `127.0.0.1` and is accessible to other local processes.
 
-Container shells and port forwards are tied to the cluster, namespace and Pod UID. Proxies must support SPDY upgrades. Disconnecting, replacing the target or closing the window ends the client stream. Input is never replayed. Whether a remote process continues to run depends on the container and command.
+Container and node shells open in tabs in the main window. Container shells and port forwards are tied to the cluster, namespace and Pod UID. Proxies must support SPDY upgrades. Disconnecting, replacing the target or closing the session ends the client stream. Input is never replayed. Whether a remote process continues to run depends on the container and command.
 
 ### Metrics, configuration and access
 
-The Pods table supports selecting several namespaces and sorting by total CPU or memory usage. [Pod Metrics](docs/screenshots/metrics.png) also shows usage totals and requires `metrics.k8s.io`. The CRD view opens custom resource instance lists and their read-only YAML. You can also inspect Events, PVCs, PVs, StorageClasses, roles and bindings, and server versions. The [Helm view](docs/screenshots/helm.png) shows release status and revision history for releases stored in Secrets.
+The Pods table can be sorted by total CPU or memory usage. [Pod Metrics](docs/screenshots/metrics.png) also shows usage totals and requires `metrics.k8s.io`. Pin a CRD from its definition or instance list to open its instance list directly under **Extensions** for that connection. You can also inspect Events, PVCs, PVs, StorageClasses, roles and bindings, and server versions. The [Helm view](docs/screenshots/helm.png) shows release status and revision history for releases stored in Secrets.
 
-The [Secrets list](docs/screenshots/metadata.png) requests metadata only. To read a Secret, select it and choose the option to reveal its contents for 15 seconds. Changing selection, losing focus or disconnecting hides the contents. You can create and delete ordinary mutable Opaque Secrets and manage their keys. See the [user guide (Chinese)](docs/M3.md) for restrictions.
+The [Secrets list](docs/screenshots/metadata.png) initially requests metadata only. Select a Secret to see its keys, then use a row’s eye button to reveal that value for 15 seconds. Changing selection, losing focus or disconnecting hides the value. On an editable Opaque Secret, use the row’s pencil to edit a key. See the [user guide (Chinese)](docs/M3.md) for restrictions.
 
 ### Shortcuts and settings
 

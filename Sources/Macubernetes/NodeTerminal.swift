@@ -111,7 +111,8 @@ extension Workspace {
 
     @discardableResult
     func openNodeTerminal(_ origin: NodeTerminalOrigin, _ node: ResourceRow) -> NodeTerminal? {
-        guard let session = current, origin.contains(node, in: session), let rpc,
+        guard let session = current, session.route == .nodes, session.selectedTab == nil,
+            origin.contains(node, in: session), let rpc,
             let target = nodeSSH.target(profile: session.profile, node: node), target.valid
         else { return nil }
         guard nodeTerminals.count < 12 else {
@@ -254,6 +255,6 @@ struct NodeTerminalView: View {
                 .background(Color(nsColor: terminal.shell.view.nativeBackgroundColor))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }.background(Color(nsColor: .windowBackgroundColor))
-            .accessibilityIdentifier("workspace.node-shell").onAppear { terminal.focusIfActive() }
+            .accessibilityIdentifier("workspace.node-ssh-shell").onAppear { terminal.focusIfActive() }
     }
 }

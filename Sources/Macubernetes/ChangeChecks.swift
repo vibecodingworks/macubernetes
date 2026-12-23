@@ -27,6 +27,10 @@ extension AppDelegate {
             w.sessions[0].route = route
         }
         try await until { w.sessions[0].currentDocument?.canEditYAML == true }
+        guard let values = w.sessions[0].currentDocument?.configMap,
+            values.text["region"] == "local", values.protected.contains("lab-token"),
+            values.binary.contains("sample.bin"), values.text["lab-token"] == nil
+        else { throw Failure("ConfigMap data view exposed protected values or omitted text") }
         let beta = w.sessions[1].profile
         let listing = try await CatalogResponse.fetch(
             rpc, profile: beta, resource: "configmaps", namespace: item.namespace)
@@ -59,10 +63,12 @@ extension AppDelegate {
             yaml.contains("data:") && yaml.contains("binaryData:") && yaml.contains("lab-token:")
                 && yaml.contains("sample.bin:") && protectedValues.allSatisfy { yaml.contains($0) }
         }
-        func readEditable(_ profile: Profile, _ document: ResourceDocument) async throws -> ChangeReply {
+        func readEditable(
+            _ profile: Profile, _ document: ResourceDocument, fullDocument: Bool = true
+        ) async throws -> ChangeReply {
             let payload = try await profile.scopedPayload([
                 "resource": "configmaps", "namespace": document.namespace, "name": document.name,
-                "uid": document.uid, "action": "apply", "fullDocument": true,
+                "uid": document.uid, "action": "apply", "fullDocument": fullDocument,
             ])
             let reply = try await rpc.call("editDocument", payload, timeout: 12)
             return try JSONDecoder().decode(ChangeReply.self, from: Data(reply.utf8))
@@ -142,8 +148,38 @@ extension AppDelegate {
             w.selection = "tunnel"
             try await until { w.sessions[0].documents.first(where: { $0.id == tab.id })?.canEditYAML == true }
         }
+        let text = "first line\n空行后保留换行\n\n"
+        for value in [text, "local"] {
+            guard
+                let m = w.changeWindow(
+                    w.sessions[0], tab, .apply, configMapData: true, configMapKey: "region"),
+                m.window == nil, m.inlineDocumentID == tab.id
+            else { throw Failure("ConfigMap inline key edit command") }
+            defer { m.closeNow() }
+            try await until { m.phase == "draft" }
+            guard let i = m.configMapDraft?.entries.firstIndex(where: { $0.key == "region" }),
+                !m.hasDraft, m.configMapDraft?.entries[i].value == (value == text ? "local" : text)
+            else { throw Failure("ConfigMap key draft initialization") }
+            m.configMapDraft?.entries[i].value = value
+            guard m.hasDraft, m.canPreview else { throw Failure("ConfigMap key draft not saveable") }
+            if value == text {
+                try await Task.sleep(for: .milliseconds(210))
+                try snapshot("configmap-data-edit", window?.contentView)
+            }
+            prepareSave(in: window!)
+            try await until { m.phase == "preview" && m.previewVisible }
+            let before = try await readEditable(alpha, tab, fullDocument: false)
+            guard before.configMap?.text["region"] == (value == text ? "local" : text), !m.canSubmit,
+                let preview = m.preview,
+                protectedValues.allSatisfy({ !preview.before.contains($0) && !preview.after.contains($0) })
+            else { throw Failure("ConfigMap key preview wrote, exposed protected data, or skipped confirmation") }
+            m.confirmation = m.target
+            m.submit()
+            try await until { m.phase == "committed" }
+            try await until { w.sessions[0].currentDocument?.configMap?.text["region"] == value }
+        }
         print(
-            "PASS ConfigMap full YAML in the native editor, protected fields rejected on write, dry run, isolated readback and restore"
+            "PASS ConfigMap key-value and full YAML in the original tab, protected fields rejected on write, multiline readback and restore"
         )
     }
 
@@ -169,13 +205,13 @@ extension AppDelegate {
             throw Failure("secret metadata")
         }
         let reveal = try await ExplicitReveal.request(synthetic, client: client, profile: p)
-        guard reveal.error.isEmpty, reveal.values?.isEmpty == false else {
-            throw Failure("synthetic reveal")
+        guard reveal.error.isEmpty, reveal.keys?.isEmpty == false, reveal.values == nil else {
+            throw Failure("synthetic Secret key list")
         }
         try await Task.sleep(for: .milliseconds(200))
         try snapshot("metadata")
         w.sessions[0].route = .pods
-        print("PASS Helm release history, metadata and explicit fixture-only reveal")
+        print("PASS Helm release history, Secret metadata and key inventory")
         guard DiffLine.compute("é", "e\u{301}").count == 2 else { throw Failure("unicode diff") }
         let diff = DiffLine.compute("a\nb\nc", "a\nx\nc")
         guard diff.map(\.sign) == [" ", "−", "+", " "] else { throw Failure("diff") }

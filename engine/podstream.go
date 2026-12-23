@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -52,14 +53,15 @@ type streamControl struct {
 type terminalSize struct{ Width, Height uint16 }
 
 type podStream struct {
-	ctx      context.Context
-	cancel   context.CancelCauseFunc
-	live     *activeClient
-	query    readQuery
-	terminal bool
-	ready    atomic.Bool
-	input    chan string
-	resize   chan terminalSize
+	ctx       context.Context
+	cancel    context.CancelCauseFunc
+	live      *activeClient
+	query     readQuery
+	terminal  bool
+	nodeShell bool
+	ready     atomic.Bool
+	input     chan string
+	resize    chan terminalSize
 }
 
 const (
@@ -135,7 +137,7 @@ func (s *server) podChanged(live *activeClient, pod Pod, deleted bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range s.streams {
-		if p.live != live {
+		if p.live != live || p.query.UID == "" {
 			continue
 		}
 		same := pod.UID == p.query.UID
@@ -172,7 +174,25 @@ func (s *server) register(id string, p *podStream) *problem {
 		}
 	}
 	s.streams[id] = p
+	if p.nodeShell {
+		if p.live.nodeShells == nil {
+			p.live.nodeShells = new(sync.WaitGroup)
+		}
+		p.live.nodeShells.Add(1)
+	}
 	return nil
+}
+
+func (s *server) unregisterStream(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.streams, id)
+}
+
+func (p *podStream) prepareTerminal(columns, rows int) {
+	p.input = make(chan string, 16)
+	p.resize = make(chan terminalSize, 1)
+	p.resize <- terminalSize{uint16(columns), uint16(rows)}
 }
 
 // Cancel only the upstream request if delivery stalls. The gRPC handler
@@ -215,7 +235,12 @@ func (s *server) subscribePod(req *pb.Request, stream pb.Engine_SubscribeServer)
 		}
 		return sendErr == nil
 	}
-	bad := s.runPodStream(stream.Context(), q, req.Command == "terminal", send)
+	var bad *problem
+	if req.Command == "nodeShell" {
+		bad = s.runNodeShell(stream.Context(), q, send)
+	} else {
+		bad = s.runPodStream(stream.Context(), q, req.Command == "terminal", send)
+	}
 	if bad != nil {
 		send(streamFailure(q.StreamID, bad))
 	} else {
@@ -249,18 +274,12 @@ func (s *server) runPodStream(parent context.Context, q streamRequest, terminal 
 	defer cancel(nil)
 	p := &podStream{ctx: ctx, cancel: cancel, live: live, query: query, terminal: terminal}
 	if terminal {
-		p.input = make(chan string, 16)
-		p.resize = make(chan terminalSize, 1)
-		p.resize <- terminalSize{uint16(q.Columns), uint16(q.Rows)}
+		p.prepareTerminal(q.Columns, q.Rows)
 	}
 	if bad = s.register(q.StreamID, p); bad != nil {
 		return bad
 	}
-	defer func() {
-		s.mu.Lock()
-		delete(s.streams, q.StreamID)
-		s.mu.Unlock()
-	}()
+	defer s.unregisterStream(q.StreamID)
 	stop := context.AfterFunc(live.lifetime, func() { cancel(streamOffline()) })
 	defer stop()
 	timer := time.AfterFunc(12*time.Second, func() { cancel(blocked("api", "建立会话超时，请检查网络和代理的 SPDY 支持。")) })

@@ -59,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.messageText = "仍有变更结果待确认，确定退出吗？"
         alert.informativeText = "退出无法撤销已发送的请求，也会丢失本次核对所需的回执。建议先留在应用中核对结果，避免重复提交。"
         if workspace.changes.values.contains(where: { $0.hasDraft }) {
-            alert.messageText = "仍有未保存的 YAML，确定退出吗？"
+            alert.messageText = "仍有未保存的变更，确定退出吗？"
             alert.informativeText = "退出后未保存的草稿和核对回执将丢失。退出无法撤回已经发送的请求。"
         }
         alert.addButton(withTitle: "留在应用中").keyEquivalent = "\r"
@@ -115,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func reload() {
         guard window.isKeyWindow, window.attachedSheet == nil else { return }
+        if let session = workspace.current, session.selectedTab != nil, session.currentDocument == nil { return }
         if let session = workspace.current, let doc = session.currentDocument,
             let model = workspace.inlineChange(sessionID: session.id, documentID: doc.id)
         {
@@ -183,6 +184,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NotificationCenter.default.post(name: .yamlJump, object: editor)
     }
     @objc func search() {
+        if window.isKeyWindow, let session = workspace.current,
+            session.selectedTab != nil, session.currentDocument == nil
+        { return }
         if let front = NSApp.keyWindow, let editor = YAMLTextView.inWindow(front),
             !(front.firstResponder is NSTextView
                 && (front.firstResponder as? NSTextView)?.identifier?.rawValue == "containerOutput")

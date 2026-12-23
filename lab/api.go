@@ -150,6 +150,9 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 		status(403, "Forbidden")
 		return
 	}
+	if l.nodeShellAPI(id, path, w, r, send, status) {
+		return
+	}
 	if (r.Method == "POST" || r.Method == "GET") && (strings.HasSuffix(path, "/exec") || strings.HasSuffix(path, "/portforward")) {
 		l.syntheticStreams(id, w, r, status)
 		return

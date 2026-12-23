@@ -8,14 +8,14 @@ extension Route {
 
 private struct CatalogRequest: Equatable {
     let id: String
-    let generation: UUID
+    let generation, access: UUID
     let route: Route
     let namespaces: [String]
-    let access: UUID
     let online: Bool
     let engine: ObjectIdentifier?
     let refresh: UUID
     let revision: UUID?
+    let pin: String?
 }
 
 struct CatalogBrowser: View {
@@ -24,6 +24,7 @@ struct CatalogBrowser: View {
     let open: (CatalogItem) -> Void
     @LocalState private var refresh = UUID()
     @LocalState private var loading: UUID?
+    @LocalState private var failedPin: CatalogRequest?
     @FocusState private var focused: Bool
 
     private var scope: NamespaceListScope {
@@ -39,10 +40,10 @@ struct CatalogBrowser: View {
     private var canShowYAML: Bool { !definitions || s.profile.namespace.isEmpty }
     private var request: CatalogRequest {
         CatalogRequest(
-            id: s.id, generation: s.connectionEpoch, route: s.route, namespaces: scope.requests,
-            access: s.accessEpoch, online: s.isOnline, engine: store.rpc.map(ObjectIdentifier.init),
-            refresh: refresh,
-            revision: page.revision)
+            id: s.id, generation: s.connectionEpoch, access: s.accessEpoch,
+            route: s.route, namespaces: scope.requests,
+            online: s.isOnline, engine: store.rpc.map(ObjectIdentifier.init), refresh: refresh,
+            revision: page.revision, pin: definitions ? s.customResourcePin : nil)
     }
 
     private func binding<Value: Equatable>(_ path: WritableKeyPath<CatalogListing, Value>) -> Binding<
@@ -64,8 +65,47 @@ struct CatalogBrowser: View {
         if definitions, let listing = s.customResources {
             CustomResourceBrowser(store: store, s: $s, definition: listing.definition)
                 .id(listing.definition)
+        } else if definitions, let name = s.customResourcePin {
+            pinned(name)
         } else {
             catalog
+        }
+    }
+
+    private func pinned(_ name: String) -> some View {
+        let key = request
+        let failed = failedPin == key
+        let message: String
+        if !key.online {
+            message = "连接后读取实例"
+        } else if failed {
+            message = page.error.isEmpty ? "此连接中没有可用的定义 \(name)。" : page.error
+        } else {
+            message = "正在查找自定义资源定义…"
+        }
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button {
+                    if request == key, store.selection == s.id { s.closeCustomResourceList() }
+                } label: {
+                    Label("CRD", systemImage: "chevron.left")
+                }.controlSize(.small).accessibilityLabel("返回自定义资源定义")
+                Text(verbatim: name).font(.system(size: 13, weight: .medium)).truncationMode(.middle)
+                    .lineLimit(1).help(name)
+                Spacer()
+                IconAction("arrow.clockwise", "刷新实例列表") { refresh = UUID() }
+                    .disabled(!key.online || loading != nil)
+            }.padding(.horizontal, 12).frame(height: 36)
+            Divider()
+            VStack(spacing: 8) {
+                if key.online && !failed { ProgressView().controlSize(.small) }
+                Text(message).foregroundStyle(.secondary).textSelection(.enabled)
+            }.font(.callout).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .task(id: key) { await load(key) }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("MacubernetesDirectoryRefresh"))) {
+            _ in
+            if request == key && key.online { refresh = UUID() }
         }
     }
 
@@ -166,28 +206,35 @@ struct CatalogBrowser: View {
                 }
             } else {
                 if definitions {
+                    let definition = listing.filtered.first(where: { $0.id == listing.selected }).flatMap {
+                        s.currentCustomDefinition(name: $0.name, uid: $0.uid)
+                    }
                     Button {
                         if let id = listing.selected { showInstances(id) }
                     } label: {
                         Label("浏览实例", systemImage: "list.bullet.rectangle")
                     }
-                    .controlSize(.small).disabled(
-                        listing.filtered.first(where: { $0.id == listing.selected }).flatMap {
-                            s.currentCustomDefinition(name: $0.name, uid: $0.uid)
-                        } == nil
-                    )
+                    .controlSize(.small).disabled(definition == nil)
                     .accessibilityIdentifier("custom.definition.instances")
                     .help("选择已就绪的定义后浏览实例，也可双击定义行")
+                    let pinned = definition.map { store.isCustomResourcePinned($0.name, in: s.id) } ?? false
+                    IconAction(pinned ? "pin.fill" : "pin", pinned ? "取消固定" : "固定到扩展") {
+                        guard let definition else { return }
+                        store.toggleCustomResourcePin(definition)
+                    }.disabled(definition == nil).accessibilityIdentifier("custom.definition.pin")
                 }
                 if canShowYAML {
                     Button {
                         if let id = listing.selected { showYAML(id) }
                     } label: {
-                        Label("YAML", systemImage: "doc.text").labelStyle(.titleAndIcon)
+                        Label(
+                            s.route == .configmaps ? "查看数据" : "YAML",
+                            systemImage: s.route == .configmaps ? "list.bullet.rectangle" : "doc.text"
+                        ).labelStyle(.titleAndIcon)
                     }
                     .controlSize(.small).disabled(restricted || !s.isOnline || listing.selected == nil)
                     .accessibilityIdentifier("catalog.yaml")
-                    .help(s.isOnline ? "选择资源后查看 YAML，也可双击列表行" : "恢复连接后可读取 YAML")
+                    .help(s.isOnline ? "选择资源后打开详情，也可双击列表行" : "恢复连接后可读取详情")
                 }
             }
             if loading != nil {
@@ -318,6 +365,16 @@ struct CatalogBrowser: View {
         var next = page
         next.accept(responses, newestFirst: key.route == .events)
         s.catalog[key.route] = next
+        if let name = key.pin {
+            let fresh = responses.first(where: { $0.namespace.isEmpty }).flatMap { try? $0.result.get() }
+            if let item = fresh?.snapshot?.items.first(where: { $0.name == name }),
+                let definition = s.currentCustomDefinition(name: name, uid: item.uid)
+            {
+                s.openCustomResources(definition)
+            } else {
+                failedPin = key
+            }
+        }
     }
 }
 
@@ -389,7 +446,7 @@ private struct CatalogTable: View {
                     Button("浏览实例") { browse(id) }.disabled(!canBrowse(item))
                 }
                 if route != .podmetrics && canShowYAML {
-                    Button("查看 YAML") { open(id) }.disabled(!online)
+                    Button(route == .configmaps ? "查看数据" : "查看 YAML") { open(id) }.disabled(!online)
                 }
                 Button(item.namespace.isEmpty ? "复制名称" : "复制命名空间和名称") { copy(id) }.disabled(!online)
             }

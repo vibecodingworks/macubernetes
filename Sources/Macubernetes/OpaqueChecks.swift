@@ -245,6 +245,40 @@ extension AppDelegate {
         try await Task.sleep(for: .milliseconds(180))
         w.secretWriter = nil
         print("PASS denied Secret readback purged key names and receipt, both subscriptions remained online")
+        let detail = try await ExplicitReveal.request(item, client: client, profile: profile)
+        guard detail.editable == true, let version = detail.resourceVersion,
+            let focused = OpaqueEditor(
+                store: w, action: .edit, scope: "default", item: item,
+                focus: SecretKeyTarget(key: "first", version: version))
+        else { throw Failure("focused Secret edit") }
+        focused.begin()
+        try await wait(focused, .draft)
+        guard focused.entries.map(\.operation) == [.update, .keep], focused.entries.allSatisfy({ $0.value.isEmpty })
+        else { throw Failure("focused Secret opened with existing values") }
+        focused.loadCurrentValue()
+        for _ in 0..<120 {
+            if !focused.loadingCurrentValue { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        guard focused.entries.first?.value == "changed-synthetic", focused.entries.last?.value.isEmpty == true
+        else { throw Failure("focused Secret editor loaded the wrong value") }
+        let multiline = "first line\n第二行\n"
+        focused.entries[0].value = multiline
+        focused.prepare()
+        try await wait(focused, .preview)
+        guard focused.review?.updated == ["first"], focused.review?.removed.isEmpty == true, !focused.canSubmit
+        else { throw Failure("focused Secret preview") }
+        focused.confirmation = focused.target
+        focused.submit()
+        try await wait(focused, .committed)
+        let updated = try await ExplicitReveal.request(item, client: client, profile: profile)
+        guard let updatedVersion = updated.resourceVersion, updatedVersion != version,
+            updated.keys == ["first", "third"]
+        else { throw Failure("focused Secret write identity") }
+        let value = try await ExplicitReveal.request(
+            item, target: SecretKeyTarget(key: "first", version: updatedVersion), client: client, profile: profile)
+        guard value.values?.first?.value == multiline else { throw Failure("multiline Secret readback") }
+        print("PASS focused Secret editing, explicit prefill, key-only preview and multiline readback")
         let remove = try open(.delete, item)
         try await wait(remove, .draft)
         guard remove.entries.map(\.key) == ["first", "third"] else {

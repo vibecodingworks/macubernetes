@@ -14,7 +14,7 @@ struct WorkArea: View {
                 if !tabs.isEmpty { WorkspaceTabs(store: store, s: $s, tabs: tabs) }
                 if let doc = s.currentDocument {
                     DocumentPage(store: store, s: $s, doc: doc).id(doc.id)
-                } else if let terminal = store.selectedPodShell(in: s) {
+                } else if let terminal = store.selectedRemoteShell(in: s) {
                     StreamPanel(stream: terminal).id(terminal.tabID)
                 } else if let terminal = store.selectedNodeShell(in: s) {
                     NodeTerminalView(terminal: terminal).id(terminal.id)

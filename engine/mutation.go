@@ -11,31 +11,33 @@ import (
 )
 
 type mutationRequest struct {
-	Profile         Profile `json:"profile"`
-	Resource        string  `json:"resource"`
-	Namespace       string  `json:"namespace"`
-	Name            string  `json:"name"`
-	UID             string  `json:"uid"`
-	Action          string  `json:"action"`
-	FullDocument    bool    `json:"fullDocument"`
-	Replicas        *int    `json:"replicas"`
-	YAML            string  `json:"yaml"`
-	ResourceVersion string  `json:"resourceVersion"`
-	Token           string  `json:"token"`
-	Confirmation    string  `json:"confirmation"`
+	Profile         Profile        `json:"profile"`
+	Resource        string         `json:"resource"`
+	Namespace       string         `json:"namespace"`
+	Name            string         `json:"name"`
+	UID             string         `json:"uid"`
+	Action          string         `json:"action"`
+	FullDocument    bool           `json:"fullDocument"`
+	Replicas        *int           `json:"replicas"`
+	YAML            string         `json:"yaml"`
+	ConfigMapData   map[string]any `json:"configMapData"`
+	ResourceVersion string         `json:"resourceVersion"`
+	Token           string         `json:"token"`
+	Confirmation    string         `json:"confirmation"`
 }
 
 type mutationResult struct {
-	ReadDenied      bool   `json:"readDenied,omitempty"`
-	State           string `json:"state"`
-	Stage           string `json:"stage"`
-	Error           string `json:"error"`
-	Before          string `json:"before"`
-	After           string `json:"after"`
-	ResourceVersion string `json:"resourceVersion"`
-	Token           string `json:"token"`
-	Expires         int64  `json:"expires"`
-	Hint            string `json:"hint"`
+	ReadDenied      bool           `json:"readDenied,omitempty"`
+	State           string         `json:"state"`
+	Stage           string         `json:"stage"`
+	Error           string         `json:"error"`
+	Before          string         `json:"before"`
+	After           string         `json:"after"`
+	ResourceVersion string         `json:"resourceVersion"`
+	Token           string         `json:"token"`
+	Expires         int64          `json:"expires"`
+	Hint            string         `json:"hint"`
+	ConfigMap       *configMapData `json:"configMap,omitempty"`
 }
 
 const (
@@ -83,7 +85,11 @@ func (q mutationRequest) inputDigest() [32]byte {
 	case "scale":
 		data, _ = json.Marshal(q.Replicas)
 	case "apply":
-		data = []byte(q.YAML)
+		if q.ConfigMapData != nil {
+			data, _ = json.Marshal(q.ConfigMapData)
+		} else {
+			data = []byte(q.YAML)
+		}
 	}
 	return sha256.Sum256(data)
 }
@@ -168,7 +174,7 @@ func (s *server) takePreview(live *activeClient, q mutationRequest, check bool) 
 	if q.Confirmation != q.Namespace+"/"+q.Name {
 		return empty, blocked("config", "请输入完整的 命名空间/资源名称 进行确认。")
 	}
-	if (q.Action == "scale" && q.Replicas != nil || q.Action == "apply" && q.YAML != "") && input != p.input {
+	if (q.Action == "scale" && q.Replicas != nil || q.Action == "apply" && (q.YAML != "" || q.ConfigMapData != nil)) && input != p.input {
 		return empty, blocked("stale", "输入已改变，请重新预览。")
 	}
 	// Atomic single use, even if validation, transport or readback fails.
@@ -196,6 +202,15 @@ func (s *server) mutate(parent context.Context, command string, q mutationReques
 	}
 	if q.Namespace == "" || len(q.YAML) > maxMutationBytes || len(q.Token) > 64 || len(q.ResourceVersion) > 256 {
 		return mutationFailure(blocked("config", "请指定命名空间并检查资源信息，YAML 不能超过 512 KiB。"))
+	}
+	if q.ConfigMapData != nil {
+		if q.FullDocument || q.Resource != "configmaps" || q.Action != "apply" || q.YAML != "" || q.ResourceVersion == "" {
+			return mutationFailure(blocked("config", "ConfigMap 键值编辑需要匹配的对象版本。"))
+		}
+		raw, err := json.Marshal(q.ConfigMapData)
+		if err != nil || len(raw) > maxMutationBytes {
+			return mutationFailure(blocked("validation", "ConfigMap 键值超过 512 KiB 或无法编码。"))
+		}
 	}
 	switch q.Action {
 	case "scale":
@@ -294,7 +309,7 @@ func (s *server) mutate(parent context.Context, command string, q mutationReques
 			var hint = target.editHint()
 			if q.FullDocument && q.mergeEdit() {
 				editor, bad = target.fullDraft(obj)
-				hint = "显示完整 YAML。仅允许提交此资源支持的字段变更，其余字段保持原样。" + hint
+				hint = target.fullDraftHint(obj)
 			} else {
 				editor, bad = target.display(obj)
 			}
@@ -304,13 +319,17 @@ func (s *server) mutate(parent context.Context, command string, q mutationReques
 			if ctx.Err() != nil || s.currentClient(q.Profile) != live {
 				return mutationFailure(streamOffline())
 			}
-			return mutationResult{State: "loaded", Before: editor, ResourceVersion: obj.version(), Hint: hint}
+			reply := mutationResult{State: "loaded", Before: editor, ResourceVersion: obj.version(), Hint: hint}
+			if q.Resource == "configmaps" && !q.FullDocument {
+				reply.ConfigMap = configMapContents(obj)
+			}
+			return reply
 		}
 		before, bad := target.display(obj)
 		if bad != nil {
 			return mutationFailure(bad)
 		}
-		if q.mergeEdit() {
+		if q.mergeEdit() && q.ConfigMapData == nil {
 			input, _ := json.Marshal(map[string]string{"yaml": q.YAML})
 			if diagnostic := lintYAML(ctx, string(input)); diagnostic.Message != "" {
 				return mutationFailure(blocked("validation", diagnostic.Message))

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -16,9 +17,10 @@ import (
 // This handle exists only while the matching subscription is online. It
 // borrows the Kubernetes client with its original TLS, credentials and tunnel.
 type activeClient struct {
-	profile  Profile
-	lifetime context.Context
-	client   *kube
+	profile    Profile
+	lifetime   context.Context
+	client     *kube
+	nodeShells *sync.WaitGroup // initialized while registering under server.mu
 }
 
 type resourceItem struct {
@@ -175,32 +177,48 @@ func (r clusterObject) item(resource string) resourceItem {
 }
 
 func (s *server) nodeIdentity(ctx context.Context, q readQuery) textResult {
-	_, bad := readOnline(ctx, s, q.Profile, func(ctx context.Context, k *kube) (bool, *problem) {
-		if q.Namespace != "" || q.UID == "" || len(q.UID) > 128 || len(validation.IsDNS1123Subdomain(q.Name)) != 0 {
-			return false, blocked("config", "请从节点列表重新选择。")
+	_, bad := readOnline(ctx, s, q.Profile, func(ctx context.Context, k *kube) (string, *problem) {
+		if q.Namespace != "" {
+			return "", blocked("config", "请从节点列表重新选择。")
 		}
-		var node struct {
-			Kind     string
-			Metadata objectMeta
-		}
-		body, bad := k.getAs(ctx, k.base+"/api/v1/nodes/"+q.Name, "application/json", readStatus("nodes"))
-		if bad != nil {
-			return false, bad
-		}
-		defer body.Close()
-		if err := json.NewDecoder(io.LimitReader(body, maxObjectBytes)).Decode(&node); err != nil {
-			return false, transient("api", "API 未返回完整的节点身份。")
-		}
-		if node.Kind != "Node" || node.Metadata.Name != q.Name || node.Metadata.UID != q.UID ||
-			node.Metadata.Namespace != "" || node.Metadata.DeletionTimestamp != nil {
-			return false, blocked("stale", "节点已被替换或删除，请刷新列表后重新选择。")
-		}
-		return true, nil
+		return k.nodeOS(ctx, q.Name, q.UID)
 	})
 	if bad != nil {
 		return textResult{Stage: bad.stage, Error: bad.message}
 	}
 	return textResult{}
+}
+
+func (k *kube) nodeOS(ctx context.Context, name, uid string) (string, *problem) {
+	if uid == "" || len(uid) > 128 || len(validation.IsDNS1123Subdomain(name)) != 0 {
+		return "", blocked("config", "请从节点列表重新选择。")
+	}
+	var node struct {
+		Kind     string
+		Metadata struct {
+			objectMeta
+			Labels map[string]string
+		}
+		Status struct {
+			NodeInfo struct{ OperatingSystem string }
+		}
+	}
+	body, bad := k.getAs(ctx, k.base+"/api/v1/nodes/"+name, "application/json", readStatus("nodes"))
+	if bad != nil {
+		return "", bad
+	}
+	defer body.Close()
+	if err := json.NewDecoder(io.LimitReader(body, maxObjectBytes)).Decode(&node); err != nil {
+		return "", transient("api", "API 未返回完整的节点身份。")
+	}
+	if node.Kind != "Node" || node.Metadata.Name != name || node.Metadata.UID != uid ||
+		node.Metadata.Namespace != "" || node.Metadata.DeletionTimestamp != nil {
+		return "", blocked("stale", "节点已被替换或删除，请刷新列表后重新选择。")
+	}
+	if os := node.Status.NodeInfo.OperatingSystem; os != "" {
+		return os, nil
+	}
+	return node.Metadata.Labels["kubernetes.io/os"], nil
 }
 
 func (k *kube) resourceList(ctx context.Context, resource string) ([]resourceItem, *problem) {

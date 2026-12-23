@@ -8,15 +8,15 @@
 
 实验 API 提供 Deployment、StatefulSet、DaemonSet、ReplicaSet、Job、CronJob、Service、Ingress 和 Event 的列表与详情。切换到 `platform` 可检查范围筛选，切换到 `sandbox` 可检查空结果。各资源类型使用独立的固定样例。实验服务没有控制器，不能根据副本数推断实际 Pod 数量。
 
-还可查看 ConfigMap、PersistentVolumeClaim、PersistentVolume、StorageClass、Role、RoleBinding、ClusterRole、ClusterRoleBinding 与 CustomResourceDefinition 的列表和单项预览。ConfigMap 包含文本键和二进制键。预览显示键名，编辑器会开放普通文本值。CRD 包含命名空间级和集群级的自定义资源实例及只读 YAML。Pod 指标按容器求和，默认列表中的 api-gateway 约为 75m CPU、96 MiB 内存。指标为合成的 15 秒快照，无单项 YAML。
+还可查看 ConfigMap、PersistentVolumeClaim、PersistentVolume、StorageClass、Role、RoleBinding、ClusterRole、ClusterRoleBinding 与 CustomResourceDefinition 的列表和单项预览。ConfigMap 包含文本键和二进制键。数据视图按键显示普通文本，YAML 视图显示完整清单，受保护内容在保存时须保持原值。CRD 包含命名空间级和集群级的自定义资源实例及只读 YAML。Pod 指标按容器求和，默认列表中的 api-gateway 约为 75m CPU、96 MiB 内存。指标为合成的 15 秒快照，无单项 YAML。
 
-如需查看 Secret 元数据或 Helm 版本，请打开 `default`。合成的 `demo` 版本 1 已被替代，版本 2 已部署。列表仅支持 Kubernetes `PartialObjectMetadataList`，Helm 记录不存储发布包。普通 Secret `demo-settings` 含 UTF-8 文本与二进制示例。列表不取值，单项显示需要确认。管理时引擎读取该对象以核对类型、键名和前置条件，预览与管理响应不包含值。切换到 `platform` 可看到独立的 `image-pull` 和 `ingress` 样例。
+如需查看 Secret 元数据或 Helm 版本，请打开 `default`。合成的 `demo` 版本 1 已被替代，版本 2 已部署。列表仅支持 Kubernetes `PartialObjectMetadataList`，Helm 记录不存储发布包。普通 Secret `demo-settings` 含 UTF-8 文本与二进制示例。列表不取值，选中 Secret 后可逐键显示，仅当前键会短时显示。管理时引擎读取该对象以核对类型、键名和前置条件，预览与管理响应不包含值。切换到 `platform` 可看到独立的 `image-pull` 和 `ingress` 样例。
 
 在实验集群中可在 `default`、`platform` 或 `sandbox` 创建一个普通 Opaque Secret，尝试添加、修改或移除键，再删除整个对象。请只用无实际用途的测试数据。预览不改变列表，确认提交后再刷新核对。两个集群各自保存一份内存状态，最多各 64 个 Secret（含初始样例）。重启实验服务即可丢弃所有编辑。Helm、系统命名空间、不可变、控制器管理或带保护标记的 Secret 不允许改动。
 
 试改工作负载时，可选择 `default/api-gateway` Deployment，先尝试预览，再按提示输入完整的 `default/api-gateway` 确认。Deployment 与 StatefulSet 支持改副本数。两者和 DaemonSet 均支持变更 YAML、滚动重启及删除。可用 `system/ingress` Deployment 和 `platform/registry` StatefulSet 分别检查删除保护、OnDelete 策略下的重启限制。
 
-也可在 Lab Alpha 或 Lab Beta 选择 `default` 下的 `api-gateway` Pod，在可编辑的 YAML 中把 `team: platform` 改为 `team: console`，或修改第一个容器的 `image`。预览、确认并保存后重新打开检查，随后可以再改回原值。Pod 只开放标签和镜像，容器顺序、端口与未显示的环境变量保持原样。模拟重启次数仍约每 5 秒变化，只有实际保存才会改变可编辑对象的版本。真实 Kubernetes 中的对象版本仍可能随控制器更新而改变。
+也可在 Lab Alpha 或 Lab Beta 选择 `default` 下的 `api-gateway` Pod，在可编辑的 YAML 中把 `team: platform` 改为 `team: console`，或修改第一个容器的 `image`。预览、确认并保存后重新打开检查，随后可以再改回原值。Pod 只开放标签和镜像，容器顺序、端口与受保护的环境变量保持原样。模拟重启次数仍约每 5 秒变化，只有实际保存才会改变可编辑对象的版本。真实 Kubernetes 中的对象版本仍可能随控制器更新而改变。
 
 Service、Ingress、ReplicaSet、Job、CronJob 和 PersistentVolumeClaim 支持编辑标签与可见的 spec 字段。打开 `default/api-gateway-settings` ConfigMap 的编辑器，可将 `region: local` 改为 `region: staging`，也可增删普通文本键。疑似凭据和 `binaryData` 保持原样。可尝试将 Service 的 `targetPort` 改为 9090，改为 65536 则应在预览时被拒绝。YAML 编辑使用 JSON Merge Patch，在服务端校验 UID 与 resourceVersion。
 
@@ -150,7 +150,7 @@ KH_KUBECTL=/usr/local/bin/kubectl ./lab/check.sh
 
 `yaml_edit_test.go` 通过直连和 SSH 两条链路验证八类资源的 YAML 预览、提交、重新读取与只读核对。测试会检查 Pod 双容器、隐藏的环境变量，以及 ConfigMap 的普通文本改动和受保护的文本、二进制和注解，并验证 Watch 收到镜像变化及恢复。Lab Alpha 还覆盖无权限、服务端拒绝、版本冲突、旧身份、预览竞争以及提交后的响应丢失。设置 `KH_LONG=1` 时，先打开 Pod 编辑内容并等到三次周期性 Watch 更新，再以原版本预览并提交。
 
-`platform_test.go` 验证 ConfigMap 内容遮盖、存储、RBAC、CRD 定义和多容器指标，另有 403 及不可用分支。`stream_rpc_test.go` 在跨进程测试中同时打开两个终端及两条端口转发。Lab Alpha 不再应答 API 时，Lab Beta 的终端和 HTTP 请求仍能响应。确认 API 超时后，Lab Alpha 的终端报错，本地端口停止监听。
+`platform_test.go` 验证 ConfigMap 清单、存储、RBAC、CRD 定义和多容器指标，另有 403 及不可用分支。`stream_rpc_test.go` 在跨进程测试中同时打开两个终端及两条端口转发。Lab Alpha 不再应答 API 时，Lab Beta 的终端和 HTTP 请求仍能响应。确认 API 超时后，Lab Alpha 的终端报错，本地端口停止监听。
 
 流式协议测试位于 `../engine/streams_test.go`，直接调用引擎的连接配置与 OpenSSH 隧道，分别检查 TLS、原始 HTTP Host 和 Bearer 认证。SPDY 使用显式升级传输，WebSocket 在回环转发时保留原始 Host 与服务器证书验证名。
 
@@ -193,7 +193,7 @@ KH_KUBECTL=/usr/local/bin/kubectl ./lab/check.sh
 "$APP/Contents/MacOS/Macubernetes" --check-connection "$PROFILE_NAME" --sample
 ```
 
-不带 `--sample` 时检查 Pod 列表和连接状态。带上该参数会选取一个运行中的非系统命名空间 Pod，读取 YAML、最近 10 行日志和跟随流、可编辑字段、该命名空间的 Deployment 列表，并在绑定该实例的临时终端中运行本机 kubectl 读取版本。要求已安装 kubectl。只输出阶段和数量。没有适用样本、权限不足或超时会失败。不会在真实集群上触发 dry-run、提交、容器 exec、删除或故障注入。
+不带 `--sample` 时检查 Pod 列表和连接状态。带上该参数会选取一个运行中的非系统命名空间 Pod，读取 YAML、最近 10 行日志和跟随流、编辑器的完整 YAML、该命名空间的 Deployment 列表，并在绑定该实例的临时终端中运行本机 kubectl 读取版本。要求已安装 kubectl。只输出阶段和数量。没有适用样本、权限不足或超时会失败。不会在真实集群上触发 dry-run、提交、容器 exec、删除或故障注入。
 
 如需先测试一个自包含的配置文件，使用以下命令。最后两个 SSH 参数可以一起省略，省略时直连。`--check-kubeconfig` 使用临时加密副本。将它改为 `--import-kubeconfig` 会在预检通过后保存独立配置，同名时拒绝覆盖。两者均要求调用方提供可信的文件和 SSH 配置。导入前请退出正在编辑连接的 Macubernetes 窗口。
 

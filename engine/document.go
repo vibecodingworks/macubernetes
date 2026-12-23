@@ -25,12 +25,13 @@ const (
 )
 
 type textResult struct {
-	ResumeOnReconnect bool   `json:"resumeOnReconnect,omitempty"`
-	ReadDenied        bool   `json:"readDenied,omitempty"`
-	Text              string `json:"text"`
-	Stage             string `json:"stage"`
-	Error             string `json:"error"`
-	Truncated         bool   `json:"truncated"`
+	ResumeOnReconnect bool           `json:"resumeOnReconnect,omitempty"`
+	ReadDenied        bool           `json:"readDenied,omitempty"`
+	Text              string         `json:"text"`
+	Stage             string         `json:"stage"`
+	Error             string         `json:"error"`
+	Truncated         bool           `json:"truncated"`
+	ConfigMap         *configMapData `json:"configMap,omitempty"`
 }
 
 func (s *server) readText(ctx context.Context, q readQuery, logs bool) textResult {
@@ -52,7 +53,11 @@ func (s *server) readText(ctx context.Context, q readQuery, logs bool) textResul
 		if logs {
 			return q.logs(ctx, k, path, data)
 		}
-		return renderDocument(data)
+		doc, bad := renderDocument(data)
+		if bad == nil && q.Resource == "configmaps" && q.ConfigMapData {
+			doc.ConfigMap = configMapContents(decodeWorkload(data))
+		}
+		return doc, bad
 	})
 	if bad != nil {
 		return textResult{Stage: bad.stage, Error: bad.message, ReadDenied: bad.readDenied}
@@ -284,6 +289,11 @@ func scrubObject(value any, depth int) bool {
 				continue
 			case "args", "command", "stringdata", "value", "mountoptions":
 				x[key] = redacted
+				continue
+			}
+			// This exact Kubernetes PodSpec field is a flag. A token
+			// string, even under the same name, still follows the guard.
+			if _, flag := v.(bool); key == "automountServiceAccountToken" && flag {
 				continue
 			}
 			if sensitiveKey.MatchString(key) {

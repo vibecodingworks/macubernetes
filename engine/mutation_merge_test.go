@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,6 +11,56 @@ import (
 
 	"sigs.k8s.io/yaml"
 )
+
+func TestConfigMapKeyValueReadAndEdit(t *testing.T) {
+	s, q, lab := mergeFixture(t, "configmaps")
+	read := readQuery{Profile: q.Profile, Resource: q.Resource, Namespace: q.Namespace, Name: q.Name, UID: q.UID}
+	if reply := s.readText(context.Background(), read, false); reply.ConfigMap != nil ||
+		!strings.Contains(reply.Text, "value-before") || !strings.Contains(reply.Text, "data-canary") ||
+		!strings.Contains(reply.Text, "c2FtcGxl") {
+		t.Fatal("complete YAML read omitted fields or added a structured data projection")
+	}
+	read.ConfigMapData = true
+	snapshot := s.readText(context.Background(), read, false)
+	if snapshot.Stage != "" || snapshot.ConfigMap == nil || snapshot.ConfigMap.Text["item"] != "value-before" ||
+		!reflect.DeepEqual(snapshot.ConfigMap.Protected, []string{"api-token"}) ||
+		!reflect.DeepEqual(snapshot.ConfigMap.Binary, []string{"payload"}) {
+		t.Fatal("ConfigMap data projection was incomplete")
+	}
+	loaded := callMutation(t, s, "editDocument", q)
+	if loaded.ConfigMap == nil || !reflect.DeepEqual(snapshot.ConfigMap, loaded.ConfigMap) {
+		t.Fatal("structured view and edit disagree")
+	}
+	q.ResourceVersion = loaded.ResourceVersion
+	for _, invalid := range []map[string]any{
+		{"api-token": "value"}, {"payload": "value"}, {"item": nil}, {"item": 1},
+	} {
+		q.ConfigMapData = invalid
+		if reply := callMutation(t, s, "previewMutation", q); reply.State != "error" {
+			t.Fatal("accepted protected name or non-string value")
+		}
+	}
+	const multiline = "first\nsecond\r\n\u0085\u2028\u2029\n"
+	q.ConfigMapData = map[string]any{"item": multiline, "empty": "", "numeric": "0042", "yes": "true"}
+	preview := callMutation(t, s, "previewMutation", q)
+	if preview.State != "preview" || preview.Token == "" || lab.commits != 0 {
+		t.Fatal("could not preview key changes", preview.Stage)
+	}
+	q.Token, q.Confirmation, q.ConfigMapData = preview.Token, q.Namespace+"/"+q.Name, nil
+	if commit := callMutation(t, s, "commitMutation", q); commit.State != "committed" {
+		t.Fatal("could not commit key changes", commit.Stage)
+	}
+	data := fields(lab.obj["data"])
+	if !reflect.DeepEqual(data, map[string]any{
+		"item": multiline, "empty": "", "numeric": "0042", "yes": "true", "api-token": "data-canary",
+	}) || fields(lab.obj["binaryData"])["payload"] != "c2FtcGxl" || fields(lab.obj.meta()["labels"])["env"] != "dev" {
+		t.Fatal("key edit changed unrelated fields or failed to preserve text exactly")
+	}
+	q.ConfigMapData = map[string]any{"item": "stale"}
+	if reply := callMutation(t, s, "previewMutation", q); reply.Stage != "stale" {
+		t.Fatal("accepted outdated version")
+	}
+}
 
 var mergeSamples = map[string]struct {
 	version, kind, spec string
@@ -212,8 +263,10 @@ func TestMutationMergeResources(t *testing.T) {
 			if resource == "configmaps" || resource == "persistentvolumeclaims" {
 				var doc textResult
 				readRPC(t, s, "document", readQuery{Profile: q.Profile, Resource: resource, Namespace: q.Namespace, UID: q.UID, Name: q.Name}, &doc)
-				if doc.Error != "" || !strings.Contains(doc.Text, "team: ops") || strings.Contains(doc.Text, "canary") || strings.Contains(doc.Text, "c2FtcGxl") {
-					t.Fatal("missing safe label readback or exposed payload")
+				if doc.Error != "" || !strings.Contains(doc.Text, "team: ops") ||
+					!strings.Contains(doc.Text, "annotation-canary") ||
+					(resource == "configmaps" && (!strings.Contains(doc.Text, "data-canary") || !strings.Contains(doc.Text, "c2FtcGxl"))) {
+					t.Fatal("complete YAML readback omitted the label or an unchanged field")
 				}
 			}
 			if got := callMutation(t, s, "commitMutation", q); got.Stage != "stale" {

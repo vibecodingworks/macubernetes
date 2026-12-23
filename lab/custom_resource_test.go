@@ -57,8 +57,8 @@ func TestEngineCustomResources(t *testing.T) {
 		}
 		document := customDocumentQuery(widgets, widgetRows[1])
 		document["apiVersion"] = fixtureCustomAPI
-		if doc := c.read(t, "customResourceDocument", document, "").Text; !strings.Contains(doc, "size: 3") || !strings.Contains(doc, "[REDACTED]") || strings.Contains(doc, "synthetic-custom-token") {
-			t.Fatal("custom document missing safe spec fields or exposed the fixture token")
+		if doc := c.read(t, "customResourceDocument", document, "").Text; !strings.Contains(doc, "size: 3") || strings.Contains(doc, "[REDACTED]") || !strings.Contains(doc, "accessToken: synthetic-custom-token") {
+			t.Fatal("custom YAML differs from the API object")
 		}
 		if profile["id"] == tunnel["id"] {
 			sshQuery, sshDocument = widgets, document
@@ -110,7 +110,7 @@ func TestEngineCustomResources(t *testing.T) {
 	q = customQuery(fixed, definitions[fixtureReportCRD])
 	c.read(t, "customResourceList", q, "config")
 	c.read(t, "document", objectRequest(fixed, "customresourcedefinitions", "", definitions[fixtureWidgetCRD].Name, definitions[fixtureWidgetCRD].UID), "config")
-	t.Log("verified custom resource LIST / GET, redaction, fixed namespaces, cluster scope, RBAC and stale identities over direct and SSH Lab")
+	t.Log("verified custom resource LIST / GET, complete YAML, fixed namespaces, cluster scope, RBAC and stale identities over direct and SSH Lab")
 }
 
 func checkRealCustomResources(t *testing.T, c engineClient, fixed obj, id string, request func(string, string, string) (int, string)) {
@@ -171,8 +171,9 @@ func checkRealCustomResources(t *testing.T, c engineClient, fixed obj, id string
 	document := customDocumentQuery(q, rows[0])
 	document["apiVersion"] = apiVersion
 	doc := c.read(t, "customResourceDocument", document, "")
-	if !strings.Contains(doc.Text, "visible-evidence") || !strings.Contains(doc.Text, apiVersion) || strings.Contains(doc.Text, "hidden-evidence") {
-		t.Fatal("unexpected YAML projection or version from real CR")
+	if !strings.Contains(doc.Text, "visible-evidence") || !strings.Contains(doc.Text, apiVersion) || !strings.Contains(doc.Text, "accessToken: hidden-evidence") ||
+		strings.Contains(doc.Text, "[REDACTED]") {
+		t.Fatal("unexpected YAML content or version from real CR")
 	}
 	qScoped := customQuery(fixed, widget)
 	if scoped := c.read(t, "customResourceList", qScoped, "").Items; len(scoped) != 1 || scoped[0] != rows[0] {
@@ -209,7 +210,7 @@ func checkRealCustomResources(t *testing.T, c engineClient, fixed obj, id string
 	}
 	c.read(t, "customResourceList", q, "stale")
 	c.read(t, "customResourceDocument", document, "stale")
-	t.Log("verified real CRD established definitions, served storage version, custom list kind, namespace scope, document redaction and stale object / definition UIDs")
+	t.Log("verified real CRD established definitions, served storage version, custom list kind, namespace scope, complete YAML and stale object / definition UIDs")
 }
 
 func checkCustomReadRBAC(t *testing.T, c engineClient, profile obj, definition, row catalogRow, request func(string, string, string) (int, string)) {

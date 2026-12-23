@@ -7,15 +7,21 @@ struct WorkspaceTabItem: Identifiable {
 
 extension Workspace {
     func shellTabs(in session: Session) -> [WorkspaceTabItem] {
-        let pods = streams.values.filter {
-            $0.kind == .terminal && $0.profile == session.profile && $0.accessEpoch == session.accessEpoch
-        }.map {
-            (
-                $0.opened,
-                WorkspaceTabItem(
-                    id: $0.tabID, title: $0.pod.name + " · " + $0.container, icon: "terminal",
-                    detail: "Pod Shell · \($0.pod.namespace)/\($0.pod.name) / \($0.container)")
-            )
+        let remoteShells: [(ContinuousClock.Instant, WorkspaceTabItem)] = streams.values.compactMap { stream in
+            guard stream.kind.isTerminal, stream.profile == session.profile,
+                stream.accessEpoch == session.accessEpoch else { return nil }
+            let item: WorkspaceTabItem
+            switch stream.target {
+            case .pod(let pod):
+                item = WorkspaceTabItem(
+                    id: stream.tabID, title: pod.name + " · " + stream.container, icon: "terminal",
+                    detail: "Pod Shell · \(pod.namespace)/\(pod.name) / \(stream.container)")
+            case .node(let node, _):
+                item = WorkspaceTabItem(
+                    id: stream.tabID, title: "节点 Shell · " + node.name, icon: "server.rack",
+                    detail: "Kubernetes 节点 Shell · " + node.name)
+            }
+            return (stream.opened, item)
         }
         let nodes = nodeTerminals.values.filter {
             $0.origin.profile == session.profile && $0.origin.accessEpoch == session.accessEpoch
@@ -27,7 +33,7 @@ extension Workspace {
                     detail: "节点 SSH · \($0.node.name) / \($0.target.host)")
             )
         }
-        return (pods + nodes).sorted { $0.0 < $1.0 }.map { $0.1 }
+        return (remoteShells + nodes).sorted { $0.0 < $1.0 }.map { $0.1 }
     }
 
     func workspaceTabs(in session: Session) -> [WorkspaceTabItem] {
@@ -37,9 +43,9 @@ extension Workspace {
         } + shellTabs(in: session)
     }
 
-    func selectedPodShell(in session: Session) -> PodStream? {
+    func selectedRemoteShell(in session: Session) -> PodStream? {
         guard let id = session.selectedTab, let stream = streams[id.uuidString],
-            stream.kind == .terminal, stream.profile == session.profile, stream.accessEpoch == session.accessEpoch
+            stream.kind.isTerminal, stream.profile == session.profile, stream.accessEpoch == session.accessEpoch
         else { return nil }
         return stream
     }
@@ -67,7 +73,7 @@ extension Workspace {
     }
 
     func closeWorkspaceShells() {
-        for stream in Array(streams.values) where stream.kind == .terminal { stream.close() }
+        for stream in Array(streams.values) where stream.kind.isTerminal { stream.close() }
         for terminal in Array(nodeTerminals.values) { terminal.close() }
     }
 
@@ -77,7 +83,7 @@ extension Workspace {
         let documents = ids.intersection(current.documents.map(\.id))
         if !documents.isEmpty, !closeDocumentTabs(sessionID: instance, ids: documents) { return false }
         for id in ids.subtracting(documents) {
-            if let stream = streams[id.uuidString], stream.kind == .terminal, stream.profile.id == instance {
+            if let stream = streams[id.uuidString], stream.kind.isTerminal, stream.profile.id == instance {
                 stream.close()
             } else if let terminal = nodeTerminals[id], terminal.origin.profile.id == instance {
                 terminal.close()

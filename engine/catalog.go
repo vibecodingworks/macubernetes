@@ -13,14 +13,15 @@ import (
 )
 
 type readQuery struct {
-	Profile   Profile `json:"profile"`
-	Resource  string  `json:"resource"`
-	Namespace string  `json:"namespace"`
-	Name      string  `json:"name"`
-	UID       string  `json:"uid"`
-	Container string  `json:"container"`
-	Previous  bool    `json:"previous"`
-	Tail      *int    `json:"tail"`
+	Profile       Profile `json:"profile"`
+	Resource      string  `json:"resource"`
+	Namespace     string  `json:"namespace"`
+	Name          string  `json:"name"`
+	UID           string  `json:"uid"`
+	Container     string  `json:"container"`
+	Previous      bool    `json:"previous"`
+	Tail          *int    `json:"tail"`
+	ConfigMapData bool    `json:"configMapData"`
 }
 
 type catalogItem struct {

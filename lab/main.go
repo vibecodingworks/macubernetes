@@ -57,6 +57,7 @@ type lab struct {
 	log          *log.Logger
 	mu           sync.Mutex
 	sessions     map[net.Conn]struct{}
+	nodeShells   map[string]*labNodeShellPod
 	gateway      string
 	listeners    []net.Listener
 	servers      []*http.Server
@@ -93,7 +94,8 @@ func (l *lab) modeFor(cluster string) string {
 func (l *lab) switchMode(mode string) {
 	switch mode {
 	case "normal", "ssh-down", "blackhole", "api-down", "target-down", "forbidden", "nodes-forbidden", "namespaces-forbidden", "unauthorized", "gone",
-		"catalog-forbidden", "catalog-deployment-scoped-list", "document-unauthorized", "document-forbidden", "logs-forbidden", "logs-eof", "logs-deleted", "replaced-during-log", "large-log", "streams-forbidden",
+		"catalog-forbidden", "catalog-deployment-scoped-list", "document-unauthorized", "document-forbidden",
+		"logs-forbidden", "logs-eof", "logs-deleted", "replaced-during-log", "large-log", "streams-forbidden", "node-shell-forbidden",
 		"custom-list-forbidden", "custom-get-forbidden", "custom-crd-replaced",
 		"replaced-before-stream", "replaced-during-stream", "metrics-unavailable", "metrics-forbidden",
 		"secrets-forbidden", "reveal-forbidden", "reveal-replaced", "secrets-no-metadata",
