@@ -13,7 +13,10 @@ struct StreamPanel: View {
         if stream.kind == .terminal {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Text(stream.container).fontWeight(.medium).lineLimit(1)
+                    Label(stream.pod.name, systemImage: "terminal").fontWeight(.medium).lineLimit(1)
+                        .truncationMode(.middle).help(stream.pod.namespace + "/" + stream.pod.name)
+                    Text(stream.pod.namespace + " / " + stream.container)
+                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     if !stream.shell.isEmpty {
                         Text(stream.shell).foregroundStyle(.secondary)
                     }
@@ -33,7 +36,7 @@ struct StreamPanel: View {
                 ShellSurface(stream: stream).disabled(stream.phase != .running)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(10).background(Color(red: 0.095, green: 0.105, blue: 0.12))
-            }
+            }.accessibilityIdentifier("workspace.pod-shell").onAppear { stream.focusIfActive() }
         } else {
             VStack(alignment: .leading, spacing: 14) {
                 Label(stream.pod.name, systemImage: "arrow.left.arrow.right").font(.headline).lineLimit(1)
@@ -87,7 +90,7 @@ struct StreamPanel: View {
         case .starting, .running:
             Button("停止") { stream.finish("已停止") }
         case .ended:
-            Button("关闭") { stream.window?.close() }
+            Button("关闭") { stream.close() }
         }
     }
 }

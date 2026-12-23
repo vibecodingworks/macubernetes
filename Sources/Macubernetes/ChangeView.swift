@@ -37,6 +37,9 @@ struct ChangeView: View {
                 HStack {
                     Text(title).font(.headline)
                     if model.busy { ProgressView().controlSize(.small) }
+                    if model.inlineDocumentID != nil, model.phase == "draft", model.hasDraft {
+                        Text("未保存").font(.caption).foregroundStyle(.secondary)
+                    }
                     Spacer()
                     Text(model.profile.name + " · " + model.profile.context).lineLimit(1).truncationMode(
                         .middle
@@ -92,11 +95,8 @@ struct ChangeView: View {
                         .roundedBorder)
                 }
                 HStack(spacing: 10) {
-                    Button(
-                        model.terminal || model.phase == "ambiguous" || model.phase == "unverified"
-                            ? "关闭" : "取消"
-                    ) { model.window?.performClose(nil) }
-                    .disabled(model.phase == "sending").keyboardShortcut(.cancelAction)
+                    Button(model.inlineDocumentID != nil ? "返回 YAML" : closeTitle) { model.requestClose() }
+                        .disabled(model.phase == "sending").keyboardShortcut(.cancelAction)
                     Spacer()
                     switch model.phase {
                     case "draft":
@@ -104,9 +104,10 @@ struct ChangeView: View {
                             if model.outdated {
                                 Button("重新读取…") { model.reloadDocument() }
                             } else {
-                                Text("保存前将预览差异").foregroundStyle(.secondary).font(.callout)
+                                Text("保存前会校验改动并显示差异").foregroundStyle(.secondary).font(.callout)
                                 Button("保存…") { model.prepare() }.buttonStyle(.borderedProminent)
                                     .disabled(!model.canPreview).help("预览本次更改  ⌘S")
+                                    .accessibilityIdentifier("document.yaml.preview")
                             }
                         } else {
                             Button("服务端预览") { model.prepare() }.buttonStyle(.borderedProminent).disabled(
@@ -131,10 +132,16 @@ struct ChangeView: View {
                     case "ambiguous", "unverified":
                         Text("不会自动重试").foregroundStyle(.secondary)
                         Button("只读核对结果") { model.check() }
+                    case "error" where model.inlineDocumentID != nil:
+                        Button("重新读取") { model.reloadDocument() }
                     default: EmptyView()
                     }
                 }
             }.padding(14)
-        }
+        }.accessibilityIdentifier(model.inlineDocumentID != nil ? "document.yaml.inline" : "change.window")
+    }
+
+    private var closeTitle: String {
+        model.terminal || model.phase == "ambiguous" || model.phase == "unverified" ? "关闭" : "取消"
     }
 }

@@ -10,7 +10,8 @@ private struct CatalogRequest: Equatable {
     let id: String
     let generation: UUID
     let route: Route
-    let namespace: String
+    let namespaces: [String]
+    let access: UUID
     let online: Bool
     let engine: ObjectIdentifier?
     let refresh: UUID
@@ -23,33 +24,39 @@ struct CatalogBrowser: View {
     let open: (CatalogItem) -> Void
     @LocalState private var refresh = UUID()
     @LocalState private var loading: UUID?
-    @LocalState private var enteringScope = false
-    @LocalState private var scopeInput = ""
     @FocusState private var focused: Bool
 
-    private var page: CatalogListing { s.catalog[s.route] ?? CatalogListing() }
+    private var scope: NamespaceListScope {
+        NamespaceListScope(profile: s.profile, selection: s.resourceNamespaces, clusterWide: s.route.clusterList)
+    }
+    private var page: CatalogListing {
+        var listing = s.catalog[s.route] ?? CatalogListing()
+        listing.selectScopes(scope.requests, newestFirst: s.route == .events)
+        return listing
+    }
     private var definitions: Bool { s.route == .customresourcedefinitions }
     private var restricted: Bool { s.route.clusterList && !definitions && !s.profile.namespace.isEmpty }
     private var canShowYAML: Bool { !definitions || s.profile.namespace.isEmpty }
     private var request: CatalogRequest {
         CatalogRequest(
-            id: s.id, generation: s.connectionEpoch, route: s.route, namespace: page.namespace,
-            online: s.isOnline, engine: store.rpc.map(ObjectIdentifier.init), refresh: refresh,
+            id: s.id, generation: s.connectionEpoch, route: s.route, namespaces: scope.requests,
+            access: s.accessEpoch, online: s.isOnline, engine: store.rpc.map(ObjectIdentifier.init),
+            refresh: refresh,
             revision: page.revision)
     }
 
     private func binding<Value: Equatable>(_ path: WritableKeyPath<CatalogListing, Value>) -> Binding<
         Value
     > {
-        let route = s.route
-        let scope = page.namespace
+        let origin = request
         return Binding(
-            get: { (s.catalog[route] ?? CatalogListing())[keyPath: path] },
+            get: { page[keyPath: path] },
             set: { value in
-                guard route == s.route, scope == page.namespace, s.id == store.selection,
-                    s.currentDocument == nil, page[keyPath: path] != value
-                else { return }
-                s.catalog[route, default: CatalogListing()][keyPath: path] = value
+                guard request == origin, s.id == store.selection, s.currentDocument == nil else { return }
+                var listing = page
+                guard listing[keyPath: path] != value else { return }
+                listing[keyPath: path] = value
+                s.catalog[origin.route] = listing
             })
     }
 
@@ -98,7 +105,7 @@ struct CatalogBrowser: View {
                         guard request == key else { return }
                         showYAML(id)
                     }
-                ).id([key.id, key.route.rawValue, key.namespace])
+                ).id([key.id, key.route.rawValue] + key.namespaces)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("MacubernetesSearch"))) {
@@ -207,55 +214,35 @@ struct CatalogBrowser: View {
             Text(s.profile.namespace).foregroundStyle(.secondary).truncationMode(.middle)
                 .help("此连接仅访问命名空间 " + s.profile.namespace)
         } else {
-            let names = listing.namespaces.union(s.snapshot.namespaces)
-                .union(s.directory[.groups]?.items.map(\.name) ?? [])
-                .union([listing.namespace]).filter { !$0.isEmpty }.sorted()
-            let choice = Binding(get: { page.namespace }, set: setNamespace)
-            Menu {
-                Picker("命名空间", selection: choice) {
-                    Text("全部命名空间").tag("")
-                    ForEach(names, id: \.self) { Text($0).tag($0) }
-                }.pickerStyle(.inline)
-                Divider()
-                Button("指定命名空间…") {
-                    scopeInput = page.namespace
-                    enteringScope = true
-                }.disabled(!s.isOnline)
-            } label: {
-                Text(listing.namespace.isEmpty ? "全部命名空间" : listing.namespace).truncationMode(.middle)
-            }
-            .menuStyle(.borderlessButton).frame(width: 128)
-            .accessibilityLabel("命名空间").help(listing.namespace.isEmpty ? "全部命名空间" : listing.namespace)
-            .alert("指定命名空间", isPresented: $enteringScope) {
-                TextField("例如 default", text: $scopeInput)
-                Button("取消", role: .cancel) {}
-                Button("查看") { setNamespace(scopeInput) }.disabled(!validScope)
-            } message: {
-                Text("只请求该命名空间的资源，适用于没有集群级列表权限的连接。")
-            }
+            let origin = request
+            let options = Set(s.resourceNamespaceOptions).union(listing.namespaces).sorted()
+            ResourceNamespacePicker(
+                options: options,
+                selection: Binding(
+                    get: { s.resourceNamespaces },
+                    set: { value in
+                        guard s.id == origin.id, s.route == origin.route, s.accessEpoch == origin.access,
+                            s.connectionEpoch == origin.generation, store.selection == s.id,
+                            s.currentDocument == nil
+                        else { return }
+                        s.setResourceNamespaces(value)
+                    }),
+                loadOptions: { await store.loadResourceNamespaces(in: s, route: origin.route) },
+                accessibilityID: "catalog.namespaces", allowsManualEntry: s.isOnline
+            ).id([origin.id, origin.route.rawValue, origin.access.uuidString, origin.generation.uuidString])
         }
-    }
-
-    private var validScope: Bool {
-        let name = scopeInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.utf8.count <= 63
-            && name.range(of: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", options: .regularExpression) != nil
-    }
-
-    private func setNamespace(_ value: String) {
-        guard s.profile.namespace.isEmpty, !s.route.clusterList else { return }
-        s.catalog[s.route, default: CatalogListing()].selectNamespace(
-            value.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     private func notice(_ listing: CatalogListing) -> some View {
         let denied = ["auth", "rbac"].contains(listing.stage)
         let message: String
-        if listing.stage == "rbac" && (s.route.clusterList || s.route == .podmetrics) {
+        if listing.scopes.count > 1 {
+            message = listing.error
+        } else if listing.stage == "rbac" && (s.route.clusterList || s.route == .podmetrics) {
             message = listing.error.isEmpty ? "当前身份缺少列出此类资源的权限。" : listing.error
         } else if listing.stage == "rbac" {
             message =
-                listing.namespace.isEmpty && s.profile.namespace.isEmpty
+                listing.scopes == [""] && s.profile.namespace.isEmpty
                 ? "缺少列出 \(s.route.rawValue) 的集群权限。可在上方指定有权限的命名空间。"
                 : "当前身份没有列出此命名空间下 \(s.route.rawValue) 的权限。"
         } else if listing.stage == "auth" {
@@ -306,7 +293,8 @@ struct CatalogBrowser: View {
 
     @MainActor
     private func load(_ key: CatalogRequest) async {
-        guard request == key, !Task.isCancelled else { return }
+        guard request == key, !Task.isCancelled, store.selection == key.id, s.currentDocument == nil else { return }
+        if s.catalog[key.route]?.scopes != key.namespaces { s.catalog[key.route] = page }
         guard key.online, let rpc = store.rpc else {
             loading = nil
             return
@@ -315,23 +303,20 @@ struct CatalogBrowser: View {
         loading = token
         defer { if loading == token { loading = nil } }
         let profile = s.profile
-        let response: CatalogResponse
-        do {
-            response = try await CatalogResponse.fetch(
-                rpc, profile: profile, resource: key.route.rawValue.lowercased(), namespace: key.namespace)
-        } catch {
-            response = CatalogResponse(snapshot: nil, error: "读取列表失败，请稍后刷新。", stage: "rpc")
+        let listScope = scope
+        let resource = key.route.rawValue.lowercased()
+        let responses = await readNamespaceList(scope: listScope, stopWhen: { $0.stage == "auth" }) { namespace in
+            try await CatalogResponse.fetch(rpc, profile: profile, resource: resource, namespace: namespace)
         }
         guard !Task.isCancelled, loading == token, request == key, store.selection == key.id,
             s.currentDocument == nil, s.profile == profile, store.rpc === rpc
         else { return }
-        if response.stage == "auth" {
+        if responses.contains(where: { (try? $0.result.get().stage) == "auth" }) {
             s.clearSensitiveSnapshots()
             return
         }
         var next = page
-        next.selectNamespace(key.namespace)
-        next.accept(response)
+        next.accept(responses, newestFirst: key.route == .events)
         s.catalog[key.route] = next
     }
 }

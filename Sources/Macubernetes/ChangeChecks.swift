@@ -48,36 +48,43 @@ extension AppDelegate {
         w.sessions[1].received(betaDocument, for: betaTab)
         guard let betaEditor = w.changeWindow(w.sessions[1], betaTab, .apply)
         else { throw Failure("ConfigMap Beta edit command") }
-        defer { betaEditor.window?.close() }
+        defer { betaEditor.closeNow() }
         try await until { betaEditor.phase == "draft" }
         let betaYAML = betaEditor.yaml
 
+        let protectedValues = [
+            "synthetic-data-canary", "synthetic-annotation-canary", "c3ludGhldGljLWJpbmFyeS1jYW5hcnk=",
+        ]
+        func hasFullConfigMap(_ yaml: String) -> Bool {
+            yaml.contains("data:") && yaml.contains("binaryData:") && yaml.contains("lab-token:")
+                && yaml.contains("sample.bin:") && protectedValues.allSatisfy { yaml.contains($0) }
+        }
         func readEditable(_ profile: Profile, _ document: ResourceDocument) async throws -> ChangeReply {
             let payload = try await profile.scopedPayload([
                 "resource": "configmaps", "namespace": document.namespace, "name": document.name,
-                "uid": document.uid,
+                "uid": document.uid, "action": "apply", "fullDocument": true,
             ])
             let reply = try await rpc.call("editDocument", payload, timeout: 12)
             return try JSONDecoder().decode(ChangeReply.self, from: Data(reply.utf8))
         }
         let alpha = w.sessions[0].profile
         let betaBefore = try await readEditable(beta, betaTab)
-        guard betaBefore.state == "loaded", betaYAML == betaBefore.before, betaYAML.contains("region: local")
+        guard betaBefore.state == "loaded", betaYAML == betaBefore.before, betaYAML.contains("region: local"),
+            hasFullConfigMap(betaDocument.text), hasFullConfigMap(betaYAML)
         else { throw Failure("ConfigMap Beta editor initial state") }
         for restore in [false, true] {
             w.selection = "tunnel"
             let from = restore ? "region: staging" : "region: local"
             let to = restore ? "region: local" : "region: staging"
-            guard let m = w.changeWindow(w.sessions[0], tab, .apply), let panel = m.window else {
-                throw Failure("ConfigMap edit command")
-            }
-            defer { m.window?.close() }
-            try await until { m.phase == "draft" && YAMLTextView.inWindow(panel) != nil }
-            guard let editor = YAMLTextView.inWindow(panel), editor.isEditable,
-                m.yaml.contains("data:"), m.yaml.contains(from), m.yaml.contains("#   lab-token"),
-                m.yaml.contains("#   sample.bin"), !m.yaml.contains("synthetic-data-canary"),
-                !m.yaml.contains("c3ludGhldGljLWJpbmFyeS1jYW5hcnk=")
-            else { throw Failure("ConfigMap editor omitted text or exposed protected data") }
+            let panel = window!
+            guard let m = w.changeWindow(w.sessions[0], tab, .apply), m.window == nil, m.inlineDocumentID == tab.id
+            else { throw Failure("ConfigMap inline edit command") }
+            defer { m.closeNow() }
+            try await until { m.phase == "draft" && YAMLTextView.inWindow(panel)?.isEditable == true }
+            guard let editor = YAMLTextView.inWindow(panel), editor.isEditable, editor.window === window,
+                w.current?.currentDocument?.id == tab.id,
+                m.yaml.contains(from), hasFullConfigMap(m.yaml)
+            else { throw Failure("ConfigMap editor omitted full YAML fields") }
             editor.insertText(to, replacementRange: (editor.string as NSString).range(of: from))
             guard m.hasDraft, m.canPreview, m.yaml.contains(to) else { throw Failure("ConfigMap typing") }
             if !restore {
@@ -85,7 +92,21 @@ extension AppDelegate {
                 try snapshot("configmap-edit", panel.contentView)
             }
             w.selection = "direct"
+            prepareSave(in: panel)
+            guard m.phase == "draft", betaEditor.phase == "draft" else {
+                throw Failure("ConfigMap shortcut crossed editors")
+            }
+            w.selection = "tunnel"
             if !restore {
+                let allowedDraft = m.yaml
+                m.yaml = allowedDraft.replacingOccurrences(of: protectedValues[0], with: "synthetic-blocked-change")
+                prepareSave(in: panel)
+                try await until { m.phase == "draft" && !m.info.isEmpty }
+                guard m.hasDraft, m.canPreview, m.preview == nil, !m.canSubmit,
+                    m.yaml.contains("synthetic-blocked-change")
+                else { throw Failure("ConfigMap edit allowed modification of a protected field") }
+                m.yaml = allowedDraft
+
                 try w.simulateForCheck("write-invalid")
                 try await Task.sleep(for: .milliseconds(180))
                 prepareSave(in: panel)
@@ -99,9 +120,10 @@ extension AppDelegate {
             prepareSave(in: panel)
             try await until { m.phase == "preview" && m.previewVisible }
             let before = try await readEditable(alpha, tab)
-            guard before.state == "loaded", before.before.contains(from), m.preview?.after.contains(to) == true,
-                m.preview?.after.contains("synthetic-data-canary") == false, !m.canSubmit
-            else { throw Failure("ConfigMap preview wrote data or skipped confirmation") }
+            guard before.state == "loaded", before.before.contains(from), let preview = m.preview,
+                preview.after.contains(to), !m.canSubmit,
+                protectedValues.allSatisfy({ !preview.before.contains($0) && !preview.after.contains($0) })
+            else { throw Failure("ConfigMap write preview included protected values or skipped confirmation") }
             if !restore {
                 try await Task.sleep(for: .milliseconds(210))
                 try snapshot("configmap-save", panel.contentView)
@@ -111,9 +133,7 @@ extension AppDelegate {
             try await until { m.phase == "committed" }
             let after = try await readEditable(alpha, tab)
             guard after.state == "loaded", after.resourceVersion != before.resourceVersion,
-                after.before.contains(to),
-                !after.before.contains(from), after.before.contains("#   lab-token"),
-                after.before.contains("#   sample.bin")
+                after.before.contains(to), !after.before.contains(from), hasFullConfigMap(after.before)
             else { throw Failure("ConfigMap save readback") }
             let betaAfter = try await readEditable(beta, betaTab)
             guard betaEditor.phase == "draft", betaEditor.yaml == betaYAML,
@@ -123,7 +143,7 @@ extension AppDelegate {
             try await until { w.sessions[0].documents.first(where: { $0.id == tab.id })?.canEditYAML == true }
         }
         print(
-            "PASS ConfigMap native text edit, protected keys, rejected patch, dry run, cross-instance confirmation, readback and restore"
+            "PASS ConfigMap full YAML in the native editor, protected fields rejected on write, dry run, isolated readback and restore"
         )
     }
 
@@ -260,15 +280,19 @@ extension AppDelegate {
         guard !other.error.isEmpty else { throw Failure("UID separation") }
         w.selection = "tunnel"
         try await refresh(0, doc.id)
+        w.sessions[0].selectedTab = doc.id
         let apply = try open(.apply)
         try await wait(apply, "draft")
         guard apply.yaml.contains("replicas: 4") else { throw Failure("scale readback") }
         try await Task.sleep(for: .milliseconds(500))
-        guard let editorWindow = apply.window, let editor = YAMLTextView.inWindow(editorWindow), editor.isEditable
-        else { throw Failure("workload YAML editor") }
-        guard apply.yaml.contains("image:"), !apply.yaml.contains("DEPLOYMENT_PRIVATE_FIXTURE"),
-            !apply.yaml.contains("synthetic-deployment-env-canary")
-        else { throw Failure("Deployment projection leaked env or omitted image") }
+        let editorWindow = window!
+        guard apply.window == nil, apply.inlineDocumentID == doc.id,
+            let editor = YAMLTextView.inWindow(editorWindow), editor.isEditable, editor.window === window
+        else { throw Failure("workload inline YAML editor") }
+        let deploymentCanary = "synthetic-deployment-env-canary"
+        guard apply.yaml.contains("image:"), apply.yaml.contains("DEPLOYMENT_PRIVATE_FIXTURE"),
+            apply.yaml.contains(deploymentCanary)
+        else { throw Failure("Deployment full YAML omitted image or env") }
         try snapshot("yaml-edit", editorWindow.contentView)
         try snapshot("deployment-edit", editorWindow.contentView)
         let invalid = try await YAMLDiagnostic.check("kind: Pod\nkind: Service\n", via: client)
@@ -280,6 +304,9 @@ extension AppDelegate {
         editor.insertText("replicas: 2", replacementRange: (editor.string as NSString).range(of: "replicas: 4"))
         prepareSave(in: editorWindow)
         try await wait(apply, "preview")
+        guard let preview = apply.preview, preview.after.contains("replicas: 2"),
+            !preview.before.contains(deploymentCanary), !preview.after.contains(deploymentCanary)
+        else { throw Failure("Deployment write preview included protected data or omitted the change") }
         try snapshot("deployment-save", editorWindow.contentView)
         w.sessions[0].route = .deployments
         w.sessions[0].catalog[.deployments, default: CatalogListing()].search = "api-gateway"
@@ -287,7 +314,7 @@ extension AppDelegate {
         apply.confirmation = apply.target
         apply.submit()
         try await wait(apply, "committed")
-        apply.window?.close()
+        apply.closeNow()
         for _ in 0..<40 {
             if w.sessions[0].catalog[.deployments]?.filtered.count == 1 { break }
             try await Task.sleep(for: .milliseconds(80))
@@ -375,11 +402,11 @@ extension AppDelegate {
             let healthy = w.changeWindow(w.sessions[1], betaDoc, .apply)
         else { throw Failure("cross-instance editor routing") }
         w.alertText = nil
-        defer { healthy.window?.close() }
+        defer { healthy.closeNow() }
         try await wait(healthy, "draft")
         let alpha = try open(.apply)
         defer {
-            alpha.window?.close()
+            alpha.closeNow()
             w.simulate(.normal)
             w.selection = "tunnel"
         }
@@ -405,7 +432,10 @@ extension AppDelegate {
             healthy.phase == "draft", !healthy.yaml.isEmpty, healthy.profile.id == "direct"
         else { throw Failure("scoped YAML read revocation") }
         try await Task.sleep(for: .milliseconds(160))
-        try snapshot("access-revoked", alpha.window?.contentView)
+        w.selection = "tunnel"
+        w.sessions[0].selectedTab = doc.id
+        try await Task.sleep(for: .milliseconds(160))
+        try snapshot("access-revoked", window.contentView)
         print(
             "PASS simultaneous Alpha/Beta editors, stale tab rejection, PATCH vs GET denial and scoped YAML purge")
     }

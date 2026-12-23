@@ -248,7 +248,7 @@ func (s *server) customResourceDocument(ctx context.Context, q customResourceQue
 		if bad = q.verifyDefinition(ctx, k, route); bad != nil {
 			return textResult{}, bad
 		}
-		return renderDocument(data, "")
+		return renderDocument(data)
 	})
 	if bad != nil {
 		return textResult{Stage: bad.stage, Error: bad.message, ReadDenied: bad.readDenied}

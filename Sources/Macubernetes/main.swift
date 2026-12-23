@@ -70,6 +70,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         resumeObserver.stop()
         workspace.shutdown()
     }
+    func windowWillClose(_ notification: Notification) {
+        if notification.object as? NSWindow === window { workspace.closeWorkspaceShells() }
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !connectionCommand }
     @objc func add() {
         if window.isKeyWindow && window.attachedSheet == nil { workspace.editing = Profile() }
@@ -81,17 +84,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         workspace.changeWindow(session, doc, .apply)
     }
     @objc func saveYAML() {
-        guard let front = NSApp.keyWindow else { return }
-        if front === window {
+        guard let front = NSApp.keyWindow, front === window, front.attachedSheet == nil,
+            let session = workspace.current, let doc = session.currentDocument
+        else { return }
+        if workspace.inlineChange(sessionID: session.id, documentID: doc.id) != nil {
+            prepareSave(in: front)
+        } else {
             editYAML()
-            return
         }
-        prepareSave(in: front)
     }
     func prepareSave(in front: NSWindow) {
-        guard front.attachedSheet == nil,
-            let model = workspace.changes.values.first(where: { $0.window === front }),
-            model.action == .apply
+        guard front === window, front.attachedSheet == nil,
+            let session = workspace.current, let doc = session.currentDocument,
+            let model = workspace.inlineChange(sessionID: session.id, documentID: doc.id)
         else { return }
         model.prepare()
     }
@@ -110,6 +115,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func reload() {
         guard window.isKeyWindow, window.attachedSheet == nil else { return }
+        if let session = workspace.current, let doc = session.currentDocument,
+            let model = workspace.inlineChange(sessionID: session.id, documentID: doc.id)
+        {
+            model.reloadDocument()
+            return
+        }
         if let i = workspace.index, workspace.sessions[i].isOnline,
             let id = workspace.sessions[i].selectedTab,
             let j = workspace.sessions[i].documents.firstIndex(where: { $0.id == id })
@@ -137,8 +148,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             sheet.performClose(nil)
             return
         }
-        if let i = workspace.index, let id = workspace.sessions[i].selectedTab {
-            workspace.sessions[i].closeTab(id)
+        if let session = workspace.current, let id = session.selectedTab {
+            workspace.closeWorkspaceTabs([id], in: session.id)
         } else {
             window.performClose(nil)
         }
@@ -154,10 +165,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
     @objc func forwardPage() {
-        if window.isKeyWindow, let i = workspace.index { workspace.sessions[i].changeTab(1) }
+        if window.isKeyWindow { workspace.cycleWorkspaceTab(1) }
     }
     @objc func backPage() {
-        if window.isKeyWindow, let i = workspace.index { workspace.sessions[i].changeTab(-1) }
+        if window.isKeyWindow { workspace.cycleWorkspaceTab(-1) }
     }
     @objc func toggleNav() {
         NotificationCenter.default.post(name: Notification.Name("MacubernetesNavigator"), object: nil)
@@ -267,13 +278,12 @@ extension AppDelegate: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard item.action == #selector(saveYAML) || item.action == #selector(editYAML) else { return true }
         guard let front = NSApp.keyWindow, front.attachedSheet == nil else { return false }
-        if front === window {
-            return workspace.current?.isOnline == true && workspace.current?.currentDocument?.canEditYAML == true
+        guard front === window, let session = workspace.current, session.isOnline, let doc = session.currentDocument
+        else { return false }
+        if let editor = workspace.inlineChange(sessionID: session.id, documentID: doc.id) {
+            return item.action == #selector(saveYAML) && editor.canPreview
         }
-        return item.action == #selector(saveYAML)
-            && workspace.changes.values.contains {
-                $0.window === front && $0.action == .apply && $0.canPreview
-            }
+        return doc.canEditYAML
     }
 }
 signal(SIGPIPE, SIG_IGN)

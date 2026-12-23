@@ -10,9 +10,14 @@ struct WorkArea: View {
                     notice
                     Divider()
                 }
-                if !s.documents.isEmpty { DocumentTabs(s: $s) }
+                let tabs = store.workspaceTabs(in: s)
+                if !tabs.isEmpty { WorkspaceTabs(store: store, s: $s, tabs: tabs) }
                 if let doc = s.currentDocument {
                     DocumentPage(store: store, s: $s, doc: doc).id(doc.id)
+                } else if let terminal = store.selectedPodShell(in: s) {
+                    StreamPanel(stream: terminal).id(terminal.tabID)
+                } else if let terminal = store.selectedNodeShell(in: s) {
+                    NodeTerminalView(terminal: terminal).id(terminal.id)
                 } else {
                     switch s.route {
                     case .pods:
@@ -25,7 +30,7 @@ struct WorkArea: View {
                     }
                 }
             }.frame(maxWidth: .infinity, minHeight: 276, maxHeight: .infinity)
-                .alert("当前实例已打开 12 个标签", isPresented: $s.tooManyTabs) {
+                .alert("当前实例已打开 12 个文档标签", isPresented: $s.tooManyTabs) {
                     Button("知道了") {}
                 } message: {
                     Text("请先关闭不再使用的标签，再打开新内容。")
@@ -114,12 +119,15 @@ struct PodBrowser: View {
                 Image(systemName: "chevron.right").font(.system(size: 9)).foregroundStyle(.tertiary)
                 if !s.node.isEmpty { Button(s.node + "  ×") { s.node = "" }.controlSize(.small) }
                 if s.profile.namespace.isEmpty {
-                    PodNamespacePicker(
-                        options: s.podNamespaceOptions,
+                    ResourceNamespacePicker(
+                        options: s.resourceNamespaceOptions,
                         selection: Binding(
-                            get: { s.podNamespaces },
-                            set: { if menuOrigin == PodMenuOrigin(s) { s.setPodNamespaces($0) } }),
-                        loadOptions: { await loadNamespaces(menuOrigin) }
+                            get: { s.resourceNamespaces },
+                            set: { if menuOrigin == PodMenuOrigin(s), store.selection == s.id,
+                                    s.route == .pods, s.currentDocument == nil
+                                { s.setResourceNamespaces($0) } }),
+                        loadOptions: { await store.loadResourceNamespaces(in: s, route: .pods) },
+                        accessibilityID: "pods.namespaces", allowsManualEntry: true
                     ).id([s.accessEpoch, s.connectionEpoch])
                 } else {
                     Text(s.profile.namespace).font(.callout).lineLimit(1).truncationMode(.middle)
@@ -161,7 +169,7 @@ struct PodBrowser: View {
                     GeometryReader { geo in
                         PodGrid(
                             rows: rows, connection: s.id, revision: s.updated,
-                            filters: [s.node, s.search] + s.podNamespaces.sorted(),
+                            filters: [s.node, s.search] + s.resourceNamespaces.sorted(),
                             usage: s.visiblePodUsage,
                             selected: chosen?.uid, width: geo.size.width, openLogs: { s.open($0, logs: true) },
                             canRunMenu: { pod, action in
@@ -202,27 +210,6 @@ struct PodBrowser: View {
         .task(id: usageRequest) {
             guard let request = usageRequest else { return }
             await loadUsage(request)
-        }
-    }
-
-    @MainActor
-    private func loadNamespaces(_ origin: PodMenuOrigin) async {
-        guard s.isOnline, s.profile.namespace.isEmpty, let rpc = store.rpc else { return }
-        if let updated = s.directory[.groups]?.updated, Date().timeIntervalSince(updated) < 30 { return }
-        let profile = s.profile
-        let result = try? await DirectoryReply.fetch(rpc, profile: profile, route: .groups)
-        guard let result, !Task.isCancelled, store.selection == s.id, s.route == .pods,
-            s.currentDocument == nil, s.isOnline, origin == PodMenuOrigin(s), store.rpc === rpc
-        else { return }
-        if result.stage == "auth" {
-            s.clearSensitiveSnapshots()
-        } else if result.error.isEmpty || result.stage == "rbac" {
-            var listing = s.directory[.groups] ?? ResourceListing()
-            listing.items = result.items
-            listing.updated = result.error.isEmpty ? Date() : nil
-            listing.error = result.error
-            listing.stage = result.stage
-            s.directory[.groups] = listing
         }
     }
 
@@ -289,7 +276,7 @@ struct PodBrowser: View {
         // A watch or instance switch can update the table while AppKit tracks the
         // menu. Recheck the originating Pod and connection before using the action.
         guard let i = store.index, let session = store.current, origin == PodMenuOrigin(session),
-            session.route == .pods, session.currentDocument == nil,
+            session.route == .pods, session.selectedTab == nil,
             let row = session.snapshot.index[pod.uid], session.pods[row].namespace == pod.namespace,
             session.pods[row].name == pod.name, canRun(action, pod: session.pods[row], in: session)
         else { return }
@@ -516,7 +503,7 @@ struct PodReport: View {
                 ForEach(pods.namespaces, id: \.self) { key in
                     Button {
                         s.node = ""
-                        s.setPodNamespaces([key])
+                        s.setResourceNamespaces([key])
                         s.search = ""
                         s.route = .pods
                     } label: {

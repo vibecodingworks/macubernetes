@@ -1,11 +1,14 @@
 import SwiftUI
 
-struct PodNamespacePicker: View {
+struct ResourceNamespacePicker: View {
     let options: [String]
     @Binding var selection: Set<String>
     let loadOptions: () async -> Void
+    let accessibilityID: String
+    let allowsManualEntry: Bool
     @LocalState private var showing = false
     @LocalState private var query = ""
+    @LocalState private var namespaceInput = ""
 
     private var title: String {
         switch selection.count {
@@ -20,9 +23,22 @@ struct PodNamespacePicker: View {
         return term.isEmpty ? options : options.filter { $0.localizedCaseInsensitiveContains(term) }
     }
 
+    private var inputName: String {
+        namespaceInput.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func addNamespace() {
+        let name = inputName
+        guard KubernetesNamespace.isValid(name) else { return }
+        selection.insert(name)
+        namespaceInput = ""
+        query = ""
+    }
+
     var body: some View {
         Button {
             query = ""
+            namespaceInput = ""
             showing.toggle()
         } label: {
             HStack(spacing: 5) {
@@ -36,7 +52,7 @@ struct PodNamespacePicker: View {
         .frame(maxWidth: 185, alignment: .leading)
         .accessibilityLabel("命名空间")
         .accessibilityValue(title)
-        .accessibilityIdentifier("pods.namespaces")
+        .accessibilityIdentifier(accessibilityID)
         .help(selection.isEmpty ? title : selection.sorted().joined(separator: ", "))
         .popover(isPresented: $showing, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
@@ -45,7 +61,7 @@ struct PodNamespacePicker: View {
                     Spacer()
                     Button("完成") { showing = false }.controlSize(.small)
                         .keyboardShortcut(.defaultAction)
-                        .accessibilityIdentifier("pods.namespaces.done")
+                        .accessibilityIdentifier(accessibilityID + ".done")
                 }
                 if options.count >= 8 || !query.isEmpty {
                     TextField("筛选命名空间", text: $query).textFieldStyle(.roundedBorder)
@@ -59,7 +75,7 @@ struct PodNamespacePicker: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityValue(selection.isEmpty ? "已选中" : "未选中")
-                .accessibilityIdentifier("pods.namespaces.all")
+                .accessibilityIdentifier(accessibilityID + ".all")
                 Divider()
                 let names = matching
                 if names.isEmpty {
@@ -80,10 +96,24 @@ struct PodNamespacePicker: View {
                                 }
                                 .toggleStyle(.checkbox)
                                 .frame(height: 25)
-                                .accessibilityIdentifier("pods.namespaces." + name)
+                                .accessibilityIdentifier(accessibilityID + "." + name)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(height: CGFloat(min(10, names.count) * 25))
+                }
+                if allowsManualEntry {
+                    Divider()
+                    HStack {
+                        TextField("输入命名空间名称", text: $namespaceInput)
+                            .textFieldStyle(.roundedBorder)
+                            .accessibilityIdentifier(accessibilityID + ".input")
+                            .onSubmit(addNamespace)
+                        Button("添加", action: addNamespace)
+                            .disabled(!KubernetesNamespace.isValid(inputName))
+                            .accessibilityIdentifier(accessibilityID + ".add")
+                    }
+                    .controlSize(.small)
+                    .help("没有列出命名空间的权限时，可以输入已知的命名空间名称。")
                 }
             }
             .padding(12)

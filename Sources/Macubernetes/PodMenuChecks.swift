@@ -90,17 +90,41 @@ extension AppDelegate {
         guard try filtered.menu(for: rightClick(filtered, blank)) == nil else {
             throw Failure("right-click in blank table space opened a row menu")
         }
+        guard let runnable = w.sessions[i].pods.first(where: { $0.name.hasPrefix("api-gateway-") }),
+            !runnable.terminalContainers.isEmpty
+        else { throw Failure("missing runnable Lab Pod") }
+        w.sessions[i].search = runnable.name
+        try await Task.sleep(for: .milliseconds(150))
+        let runnableClick = try rightClick(filtered, NSPoint(x: 24, y: filtered.rect(ofRow: 0).midY))
+        guard filtered.numberOfRows == 1, let runnableMenu = filtered.menu(for: runnableClick) else {
+            throw Failure("right-click did not identify the runnable Pod")
+        }
+        try click(runnableMenu, .terminal)
+        guard let stream = w.current.flatMap({ w.selectedPodShell(in: $0) }), stream.pod.uid == runnable.uid,
+            stream.window == nil
+        else { throw Failure("one native menu click did not select a Pod Shell tab") }
+        for _ in 0..<90 {
+            if stream.terminal.window === window && stream.phase == .running { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        guard stream.terminal.window === window, stream.phase == .running,
+            w.closeWorkspaceTabs([stream.tabID], in: w.sessions[i].id)
+        else { throw Failure("native Pod menu terminal did not run in the main window") }
+        print("PASS native Pod menu opens one interactive terminal tab after one action")
         guard let pending = w.current?.pods.first(where: { $0.phase == "ContainerCreating" })
         else { throw Failure("missing pending Lab Pod") }
         w.sessions[i].search = pending.name
         try await Task.sleep(for: .milliseconds(160))
-        let pendingClick = try rightClick(filtered, NSPoint(x: 24, y: filtered.rect(ofRow: 0).midY))
-        guard let menu = filtered.menu(for: pendingClick),
+        guard let pendingTable = podTableForMenuCheck(in: content), pendingTable.numberOfRows == 1 else {
+            throw Failure("Pod table did not return after closing its terminal tab")
+        }
+        let pendingClick = try rightClick(pendingTable, NSPoint(x: 24, y: pendingTable.rect(ofRow: 0).midY))
+        guard let menu = pendingTable.menu(for: pendingClick),
             menu.item(withTitle: PodRowAction.terminal.title)?.isEnabled == false,
             menu.item(withTitle: PodRowAction.forward.title)?.isEnabled == false,
             menu.item(withTitle: PodRowAction.yaml.title)?.isEnabled == true
         else { throw Failure("Pod right-click enabled terminal or port forwarding on a pending Pod") }
-        filtered.sortDescriptors = []
+        pendingTable.sortDescriptors = []
         w.sessions[i].search = ""
         try await Task.sleep(for: .milliseconds(160))
         print(

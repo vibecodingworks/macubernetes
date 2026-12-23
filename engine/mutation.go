@@ -17,6 +17,7 @@ type mutationRequest struct {
 	Name            string  `json:"name"`
 	UID             string  `json:"uid"`
 	Action          string  `json:"action"`
+	FullDocument    bool    `json:"fullDocument"`
 	Replicas        *int    `json:"replicas"`
 	YAML            string  `json:"yaml"`
 	ResourceVersion string  `json:"resourceVersion"`
@@ -73,7 +74,7 @@ func staleMutation() *problem {
 	return blocked("stale", "目标不存在或已变化，请刷新对象并重新预览。")
 }
 func (q mutationRequest) binding() [32]byte {
-	encoded, _ := json.Marshal([]any{q.Profile, q.Resource, q.Namespace, q.Name, q.UID, q.Action})
+	encoded, _ := json.Marshal([]any{q.Profile, q.Resource, q.Namespace, q.Name, q.UID, q.Action, q.FullDocument})
 	return sha256.Sum256(encoded)
 }
 func (q mutationRequest) inputDigest() [32]byte {
@@ -288,15 +289,26 @@ func (s *server) mutate(parent context.Context, command string, q mutationReques
 		if bad = target.allowed(obj); bad != nil {
 			return mutationFailure(bad)
 		}
-		before, bad := target.display(obj)
-		if bad != nil {
-			return mutationFailure(bad)
-		}
 		if command == "editDocument" {
+			var editor string
+			var hint = target.editHint()
+			if q.FullDocument && q.mergeEdit() {
+				editor, bad = target.fullDraft(obj)
+				hint = "显示完整 YAML。仅允许提交此资源支持的字段变更，其余字段保持原样。" + hint
+			} else {
+				editor, bad = target.display(obj)
+			}
+			if bad != nil {
+				return mutationFailure(bad)
+			}
 			if ctx.Err() != nil || s.currentClient(q.Profile) != live {
 				return mutationFailure(streamOffline())
 			}
-			return mutationResult{State: "loaded", Before: before, ResourceVersion: obj.version(), Hint: target.editHint()}
+			return mutationResult{State: "loaded", Before: editor, ResourceVersion: obj.version(), Hint: hint}
+		}
+		before, bad := target.display(obj)
+		if bad != nil {
+			return mutationFailure(bad)
 		}
 		if q.mergeEdit() {
 			input, _ := json.Marshal(map[string]string{"yaml": q.YAML})

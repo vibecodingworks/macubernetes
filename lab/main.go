@@ -93,7 +93,7 @@ func (l *lab) modeFor(cluster string) string {
 func (l *lab) switchMode(mode string) {
 	switch mode {
 	case "normal", "ssh-down", "blackhole", "api-down", "target-down", "forbidden", "nodes-forbidden", "namespaces-forbidden", "unauthorized", "gone",
-		"catalog-forbidden", "document-unauthorized", "document-forbidden", "logs-forbidden", "logs-eof", "logs-deleted", "replaced-during-log", "large-log", "streams-forbidden",
+		"catalog-forbidden", "catalog-deployment-scoped-list", "document-unauthorized", "document-forbidden", "logs-forbidden", "logs-eof", "logs-deleted", "replaced-during-log", "large-log", "streams-forbidden",
 		"custom-list-forbidden", "custom-get-forbidden", "custom-crd-replaced",
 		"replaced-before-stream", "replaced-during-stream", "metrics-unavailable", "metrics-forbidden",
 		"secrets-forbidden", "reveal-forbidden", "reveal-replaced", "secrets-no-metadata",

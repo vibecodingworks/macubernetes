@@ -52,7 +52,7 @@ func (s *server) readText(ctx context.Context, q readQuery, logs bool) textResul
 		if logs {
 			return q.logs(ctx, k, path, data)
 		}
-		return renderDocument(data, q.Resource)
+		return renderDocument(data)
 	})
 	if bad != nil {
 		return textResult{Stage: bad.stage, Error: bad.message, ReadDenied: bad.readDenied}
@@ -210,20 +210,19 @@ func (q readQuery) logs(ctx context.Context, k *kube, path string, data []byte) 
 	return window.snapshot(), nil
 }
 
-// A preview is intentionally not an apply-ready manifest. Remove generated
-// ownership and last-applied copies even from nested workload templates.
-// Do not follow a reference to a Secret or ConfigMap.
-func renderDocument(data []byte, resource string) (textResult, *problem) {
-	fail := blocked("api", "无法生成只读 YAML 预览。")
+// Use the API object as returned by the existing authorized GET route.
+// As with kubectl's default YAML printer, omit metadata.managedFields.
+// References remain references. This renderer does not fetch another object.
+func renderDocument(data []byte) (textResult, *problem) {
+	fail := blocked("api", "无法生成只读 YAML。")
 	var obj map[string]any
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
 	if d.Decode(&obj) != nil || obj == nil {
 		return textResult{}, fail
 	}
-	obj = catalogPreview(resource, obj)
-	if !scrubObject(obj, 0) {
-		return textResult{}, fail
+	if meta, ok := obj["metadata"].(map[string]any); ok {
+		delete(meta, "managedFields")
 	}
 	clean, err := json.Marshal(obj)
 	if err != nil {
@@ -259,6 +258,8 @@ func redactText(value string) string {
 	return strings.Join(lines, "\n")
 }
 
+// Mutation policy uses this comparison to reject protected write fields. It
+// does not format the resource YAML viewer or follow references.
 func scrubObject(value any, depth int) bool {
 	if depth > 96 {
 		return false

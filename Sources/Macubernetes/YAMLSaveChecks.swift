@@ -64,21 +64,30 @@ extension AppDelegate {
             }
             throw Failure("Pod YAML " + title)
         }
+        let podCanary = "synthetic-value-canary"
+        func hasFullPod(_ yaml: String) -> Bool {
+            yaml.contains("kind: Pod") && yaml.contains("image:") && yaml.contains("env:")
+                && yaml.contains("LAB_MARKER") && yaml.contains(podCanary)
+        }
         for restore in [false, true] {
             store.selection = "tunnel"
+            store.sessions[0].selectedTab = doc.id
             let from = restore ? "team: console" : "team: platform"
             let to = restore ? "team: platform" : "team: console"
-            guard let m = store.changeWindow(store.sessions[0], doc, .apply), let panel = m.window else {
-                throw Failure("Pod edit command")
-            }
-            defer { m.window?.close() }
-            try await wait("editor") { m.phase == "draft" && YAMLTextView.inWindow(panel) != nil }
-            guard let editor = YAMLTextView.inWindow(panel), editor.isEditable,
-                !m.canPreview, m.yaml.contains(from), m.yaml.contains("image:"),
-                !m.yaml.contains("synthetic-value-canary"), !m.yaml.contains("env:")
-            else {
-                throw Failure("Pod writable projection")
-            }
+            let panel = window!
+            let windows = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
+            let tabs = store.sessions[0].documents.map(\.id)
+            guard let m = store.changeWindow(store.sessions[0], doc, .apply), m.window == nil,
+                m.inlineDocumentID == doc.id
+            else { throw Failure("Pod inline edit command") }
+            defer { m.closeNow() }
+            try await wait("editor") { m.phase == "draft" && YAMLTextView.inWindow(panel)?.isEditable == true }
+            guard let editor = YAMLTextView.inWindow(panel), editor.isEditable, editor.window === window,
+                store.current?.currentDocument?.id == doc.id,
+                store.sessions[0].documents.map(\.id) == tabs,
+                Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber)) == windows,
+                !m.canPreview, m.yaml.contains(from), hasFullPod(m.yaml)
+            else { throw Failure("Pod editor omitted fields from full YAML") }
             if !restore {
                 let sample = YAMLTextView()
                 sample.isEditable = true
@@ -92,8 +101,9 @@ extension AppDelegate {
             }
             editor.insertText(to, replacementRange: (editor.string as NSString).range(of: from))
             guard m.yaml.contains(to), m.hasDraft, m.canPreview, store.needsQuitConfirmation,
-                !m.windowShouldClose(panel)
-            else { throw Failure("unsaved Pod changes") }
+                !m.mayClose(), !store.closeDocumentTabs(sessionID: "tunnel", ids: Set(tabs)),
+                store.sessions[0].documents.map(\.id) == tabs
+            else { throw Failure("unsaved Pod changes or partial tab close") }
             if !restore {
                 try await Task.sleep(for: .milliseconds(500))
                 try snapshot("pod-edit", panel.contentView)
@@ -122,11 +132,15 @@ extension AppDelegate {
             }
             store.selection = "direct"
             prepareSave(in: panel)
+            guard m.phase == "draft", m.hasDraft else { throw Failure("Beta shortcut touched the Alpha draft") }
+            store.selection = "tunnel"
+            prepareSave(in: panel)
             try await wait("dry run") { m.phase == "preview" && m.previewVisible }
             let unchanged = try await doc.read(m.profile, via: rpc)
-            guard unchanged.text.contains(from), !m.canSubmit, m.preview?.after.contains(to) == true,
-                m.preview?.after.contains("synthetic-value-canary") == false
-            else { throw Failure("Pod dry run wrote or disclosed data") }
+            guard unchanged.text.contains(from), hasFullPod(unchanged.text), !m.canSubmit,
+                let preview = m.preview, preview.after.contains(to),
+                !preview.before.contains(podCanary), !preview.after.contains(podCanary)
+            else { throw Failure("Pod write preview included protected values or changed the object") }
             if restore {
                 // Lose only the response to the restoration, then return a new UID on verification.
                 store.simulate(.unknown)
@@ -153,7 +167,7 @@ extension AppDelegate {
                 m.submit()
                 guard m.phase == "invalid", m.awaitingResult, !m.canSubmit, !m.hasDraft,
                     m.preview == nil, m.yaml.isEmpty, m.initial.isEmpty, m.confirmation.isEmpty,
-                    m.info.contains("手动核对"), !m.windowShouldClose(panel),
+                    m.info.contains("手动核对"), !m.mayClose(),
                     applicationShouldTerminate(NSApp) == .terminateCancel,
                     store.sessions[0].documents[i].fromEarlierConnection,
                     !store.sessions[0].documents[i].requestPending, store.sessions.allSatisfy({ $0.isOnline })
@@ -170,14 +184,28 @@ extension AppDelegate {
             guard updated.text.contains(to), !m.hasDraft, store.needsQuitConfirmation == restore, !m.canSubmit,
                 store.sessions[0].documents[i].canEditYAML,
                 store.sessions[0].documents.contains(where: { $0.id == log.id && $0.revision == log.revision }),
-                !updated.text.contains("synthetic-value-canary")
+                hasFullPod(updated.text)
             else { throw Failure("Pod save readback") }
             if restore {
-                panel.close()
-                guard !store.needsQuitConfirmation else { throw Failure("manual review blocked exit after close") }
-                print("PASS replaced Pod UID retired receipt, close and quit guarded until manual review")
+                // A credential change can remove the original tab even while
+                // the write outcome is unknown. The notice must remain dismissible.
+                let documents = store.sessions[0].documents
+                store.sessions[0].closeTab(doc.id)
+                guard store.detachedInlineChanges.contains(where: { $0 === m }), m.awaitingResult,
+                    m.yaml.isEmpty, m.preview == nil, !m.mayClose(), store.needsQuitConfirmation
+                else { throw Failure("removed YAML tab lost its pending outcome") }
+                try await Task.sleep(for: .milliseconds(150))
+                try snapshot("yaml-detached-review", panel.contentView)
+                m.closeNow()
+                store.sessions[0].documents = documents
+                store.sessions[0].selectedTab = doc.id
+                guard !store.needsQuitConfirmation, store.detachedInlineChanges.isEmpty
+                else { throw Failure("manual review blocked exit after close") }
+                print("PASS replaced Pod UID retired receipt, detached tab kept its notice and guarded exit")
             }
         }
-        print("PASS SSH Pod native editor, indent, command-S preview, unsaved changes, pinned save and restore")
+        print(
+            "PASS SSH Pod YAML edits in the original tab and window, indent, command-S preview, protected tab close, pinned save and restore"
+        )
     }
 }

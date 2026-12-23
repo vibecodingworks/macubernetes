@@ -142,6 +142,7 @@ extension AppDelegate {
             try await checkPodNamespaceSelection()
             try await checkPodUsage()
             try await checkReading()
+            try await checkCatalogNamespaces()
             try await checkCustomResources()
             try await checkPodEditing()
             try await checkChanges()
@@ -358,8 +359,8 @@ extension AppDelegate {
             shell.window?.close()
             secondShell.window?.close()
             try await checkForward(streams.2)
-            for stream in [streams.0, streams.1, streams.2] { stream.window?.close() }
-            guard w.streams.isEmpty else { throw Failure("window cleanup") }
+            for stream in [streams.0, streams.1, streams.2] { stream.close() }
+            guard w.streams.isEmpty else { throw Failure("terminal and port forwarding cleanup") }
             print("PASS isolated terminal and forwarding cancellation on API stall")
             guard let tab = w.sessions[0].documents.first(where: { $0.isLog }) else {
                 throw Failure("missing frozen tab")

@@ -92,7 +92,7 @@ struct DirectoryBrowser: View {
                 DirectoryTable(
                     rows: rows, counts: counts, nodes: byNode, scope: s.profile.namespace,
                     fallback: fallback, pods: openPods,
-                    nodeAvailable: { byNode && origin.contains($0, in: s) },
+                    nodeAvailable: { byNode && s.selectedTab == nil && origin.contains($0, in: s) },
                     terminal: { openNode($0, origin: origin, configure: false) },
                     configure: { openNode($0, origin: origin, configure: true) }
                 ).id(s.id + s.route.rawValue)
@@ -114,7 +114,8 @@ struct DirectoryBrowser: View {
     }
 
     private func openNode(_ node: ResourceRow, origin: NodeTerminalOrigin, configure: Bool) {
-        guard store.selection == origin.profile.id, byNode, origin.contains(node, in: s) else { return }
+        guard store.selection == origin.profile.id, byNode, s.selectedTab == nil, origin.contains(node, in: s)
+        else { return }
         let target = store.nodeSSH.target(profile: s.profile, node: node)
         if configure || target == nil {
             nodeSetup = NodeSSHSetup(node: node, origin: origin, target: target)
@@ -182,7 +183,7 @@ struct DirectoryBrowser: View {
     }
 
     private func openPods(_ name: String) {
-        guard store.selection == s.id else { return }
+        guard store.selection == s.id, s.selectedTab == nil else { return }
         let scope = s.profile.namespace
         guard byNode || scope.isEmpty || scope == name else { return }
         s.node = byNode ? name : ""
@@ -211,7 +212,7 @@ struct DirectoryBrowser: View {
         }
         // Ignore delayed responses after a profile replacement, tab change or reconnect.
         guard !Task.isCancelled, loading == token, request == key, store.selection == key.id,
-            s.profile == profile, store.rpc === rpc
+            s.selectedTab == nil, s.profile == profile, store.rpc === rpc
         else { return }
         var next = listing
         next.error = result.error
@@ -267,6 +268,7 @@ private struct DirectoryTable: View {
                                     hovered == row.name ? Color.accentColor.opacity(0.07) : Color.clear)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityIdentifier("directory.row." + row.name)
                             .disabled(scopedOut)
                             .onHover { inside in hovered = inside ? row.name : nil }
                             .help(

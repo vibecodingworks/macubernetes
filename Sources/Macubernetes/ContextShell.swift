@@ -50,7 +50,7 @@ struct ContextSurface: NSViewRepresentable {
         temporaryHome = home
     }
 
-    func startSSH(_ target: NodeSSHTarget) throws {
+    func startSSH(_ target: NodeSSHTarget, focus: Bool = true) throws {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let args = try target.arguments()
         var env = [
@@ -60,11 +60,12 @@ struct ContextSurface: NSViewRepresentable {
         if let agent = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"], !agent.isEmpty {
             env.append("SSH_AUTH_SOCK=" + agent)
         }
-        try launch("/usr/bin/ssh", args, env, home)
+        try launch("/usr/bin/ssh", args, env, home, focus: focus)
     }
 
-    private func launch(_ executable: String, _ args: [String], _ environment: [String], _ directory: String) throws
-    {
+    private func launch(
+        _ executable: String, _ args: [String], _ environment: [String], _ directory: String, focus: Bool = true
+    ) throws {
         guard !ended, process == nil else { throw Failure("终端会话已经结束。") }
         let local = LocalProcess(delegate: self, dispatchQueue: .main)
         guard
@@ -72,9 +73,11 @@ struct ContextSurface: NSViewRepresentable {
                 executable: executable, args: args, environment: environment, currentDirectory: directory)
         else { throw Failure("无法启动终端进程。") }
         process = local
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.process != nil else { return }
-            self.view.window?.makeFirstResponder(self.view)
+        if focus {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.process != nil else { return }
+                self.view.window?.makeFirstResponder(self.view)
+            }
         }
     }
 

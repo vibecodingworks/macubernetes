@@ -267,13 +267,20 @@ func (w workloadTarget) mergeBody(original workload) ([]byte, *problem) {
 	// Kubernetes YAML semantics via lintYAML. Never reparse different bytes.
 	text := yamlLineBreaks.Replace(strings.TrimPrefix(w.YAML, "\ufeff"))
 	raw, err := yaml.YAMLToJSONStrict([]byte(text))
-	if err != nil || len(raw) > maxMutationBytes || strings.Contains(text, redacted) {
+	if err != nil || len(raw) > maxMutationBytes || !w.FullDocument && strings.Contains(text, redacted) {
 		return nil, blocked("validation", "请提供单个完整的 YAML 对象，不能含遮盖值，转换后不能超过 512 KiB。")
 	}
 	edited := decodeWorkload(raw)
 	if !w.matches(edited) || edited.version() != original.version() {
 		return nil, staleMutation()
 	}
+	if w.FullDocument {
+		return w.fromFullDraft(original, edited)
+	}
+	return w.mergeProjected(original, edited)
+}
+
+func (w workloadTarget) mergeProjected(original, edited workload) ([]byte, *problem) {
 	if bad := checkApplyPolicy(original, edited); bad != nil {
 		return nil, bad
 	}

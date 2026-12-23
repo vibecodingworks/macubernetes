@@ -43,7 +43,7 @@ final class Workspace: ObservableObject {
         }
     }
     let folders = InstanceFolders()
-    var changes = [UUID: ChangeWindow]()
+    @Published var changes = [UUID: ChangeWindow]()
     // There is only one Secret sheet. Never retain its input or a copy of the request.
     weak var secretWriter: OpaqueEditor?
     var needsQuitConfirmation: Bool {
@@ -62,6 +62,7 @@ final class Workspace: ObservableObject {
             secretWriter?.validate()
             if !changes.isEmpty {
                 for item in changes.values { item.validate(sessions) }
+                for item in detachedInlineChanges where !item.awaitingResult { item.closeNow() }
             }
             for terminal in terminals.values { terminal.verify(sessions) }
             for terminal in nodeTerminals.values { terminal.verify(sessions) }

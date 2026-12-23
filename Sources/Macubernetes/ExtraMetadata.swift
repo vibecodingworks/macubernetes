@@ -27,6 +27,52 @@ struct ExtraListing: Sendable {
     var history: [String: [ExtraMetadata]] = [:]
     var error = "", stage = ""
 
+    static func read(_ client: EngineRPC, profile: Profile, scope: NamespaceListScope, helm: Bool)
+        async throws -> Self
+    {
+        let responses = await readNamespaceList(scope: scope, stopWhen: { $0.stage == "auth" }) { namespace in
+            try await read(client, profile: profile, namespace: namespace, helm: helm)
+        }
+        try Task.checkCancellation()
+        if let authentication = responses.compactMap({ try? $0.result.get() }).first(where: { $0.stage == "auth" })
+        {
+            return authentication
+        }
+        return try merge(responses)
+    }
+
+    static func merge(_ responses: [(namespace: String, result: Result<Self, Error>)]) throws -> Self {
+        var list = Self()
+        var issues = [String]()
+        var uids = Set<String>()
+        var successful = 0
+        for (namespace, response) in responses {
+            let item = try response.get()
+            guard item.stage.isEmpty && item.error.isEmpty else {
+                if item.stage == "auth" { return item }
+                if namespace.isEmpty {
+                    if item.stage == "rbac" {
+                        return Self(error: "缺少集群级列表权限。请在上方选择或输入有权限的命名空间。", stage: "rbac")
+                    }
+                    return item
+                }
+                issues.append(namespace)
+                continue
+            }
+            successful += 1
+            guard item.latest.allSatisfy({ uids.insert($0.uid).inserted }),
+                Set(list.history.keys).isDisjoint(with: item.history.keys)
+            else { throw Failure("合并列表时发现重复的资源身份。") }
+            list.latest.append(contentsOf: item.latest)
+            list.history.merge(item.history) { old, _ in old }
+        }
+        if !issues.isEmpty {
+            list.error = "未能读取以下命名空间：" + issues.joined(separator: "、")
+            list.stage = successful > 0 ? "partial" : "scope"
+        }
+        return list
+    }
+
     static func read(_ client: EngineRPC, profile: Profile, namespace: String, helm: Bool)
         async throws -> Self
     {

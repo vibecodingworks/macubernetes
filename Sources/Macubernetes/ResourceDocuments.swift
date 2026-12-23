@@ -157,12 +157,6 @@ extension Session {
         documents.removeAll { $0.id == id }
         if selectedTab == id { selectedTab = nil }
     }
-    mutating func changeTab(_ offset: Int) {
-        let sequence: [UUID?] = [nil] + documents.map { $0.id }
-        let current = sequence.firstIndex(of: selectedTab) ?? 0
-        selectedTab = sequence[(current + offset + sequence.count) % sequence.count]
-    }
-
     mutating func received(_ result: DocumentReply, for doc: ResourceDocument) {
         guard let i = documents.firstIndex(where: { $0.id == doc.id && $0.revision == doc.revision })
         else {
@@ -215,60 +209,6 @@ extension Session {
     }
 }
 
-struct DocumentTabs: View {
-    @Binding var s: Session
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) {
-                    Button {
-                        s.selectedTab = nil
-                    } label: {
-                        Label(s.route.navigatorTitle, systemImage: s.route.icon).padding(.horizontal, 14)
-                            .frame(height: 30).contentShape(Rectangle())
-                    }.buttonStyle(.plain).id("root")
-                        .background(.primary.opacity(s.selectedTab == nil ? 0.075 : 0))
-                    ForEach(s.documents) { tab in
-                        Divider().frame(height: 19)
-                        HStack(spacing: 3) {
-                            Button {
-                                s.selectedTab = tab.id
-                            } label: {
-                                Label(tab.name, systemImage: tab.isLog ? "terminal" : "doc.text")
-                                    .lineLimit(1).truncationMode(.middle).frame(maxWidth: 190)
-                                    .padding(.leading, 10).frame(height: 30).contentShape(Rectangle())
-                            }.buttonStyle(.plain).help(tab.description)
-                            Button {
-                                s.closeTab(tab.id)
-                            } label: {
-                                Image(systemName: "xmark").font(.system(size: 9, weight: .medium)).frame(
-                                    width: 19, height: 20)
-                            }.buttonStyle(HoverAction()).help("关闭标签").accessibilityLabel("关闭 " + tab.description)
-                        }.padding(.trailing, 6).background(
-                            .primary.opacity(s.selectedTab == tab.id ? 0.075 : 0)
-                        )
-                        .contextMenu {
-                            Button("关闭其他标签") {
-                                s.documents.removeAll { $0.id != tab.id }
-                                s.selectedTab = tab.id
-                            }
-                            Button("关闭全部标签") {
-                                s.documents.removeAll()
-                                s.selectedTab = nil
-                            }
-                        }
-                        .id(tab.id.uuidString)
-                    }
-                }.font(.system(size: 12))
-            }.frame(height: 30)
-                .onChange(of: s.selectedTab, initial: true) { _, id in
-                    proxy.scrollTo(id?.uuidString ?? "root")
-                }
-        }
-        Divider()
-    }
-}
-
 private struct ReadKey: Equatable {
     let session: String
     let generation, id, revision: UUID
@@ -307,6 +247,8 @@ struct DocumentPage: View {
                 LogConsole(
                     session: $s, doc: doc, loading: loading != nil, streaming: streaming == doc.revision,
                     reload: reload, docked: docked)
+            } else if let model = store.inlineChange(sessionID: s.id, documentID: doc.id) {
+                ChangeView(model: model).id(model.id)
             } else {
                 yaml
             }
@@ -339,12 +281,14 @@ struct DocumentPage: View {
                 }
                 if doc.supportsYAMLEdit {
                     Button {
+                        guard store.selection == s.id, s.currentDocument?.id == doc.id else { return }
                         store.changeWindow(s, doc, .apply)
                     } label: {
                         Label("编辑", systemImage: "pencil")
                     }
                     .buttonStyle(.borderless).disabled(!s.isOnline || !doc.canEditYAML || loading != nil)
-                    .help("编辑当前资源的 YAML  ⇧⌘E")
+                    .accessibilityIdentifier("document.yaml.edit")
+                    .help("在此标签编辑当前资源的 YAML  ⇧⌘E")
                 }
                 if doc.resource == "pods" {
                     Button {

@@ -18,12 +18,13 @@ struct CustomResourceDocumentTarget: Equatable, Sendable {
 
 struct CustomResourceListing {
     let definition: CustomResourceDefinition
-    var namespace = "", search = "", error = ""
+    var search = "", error = ""
     var apiVersion = "", kind = ""
     var items: [CatalogItem] = []
     var seenNamespaces: Set<String> = []
     var selected: String?
     var revision = UUID()
+    private(set) var scopes: [String] = [""]
 
     var filtered: [CatalogItem] {
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -33,13 +34,82 @@ struct CustomResourceListing {
         }
     }
 
-    mutating func setNamespace(_ value: String) {
-        guard namespace != value else { return }
-        namespace = value
+    mutating func selectScopes(_ values: [String]) {
+        guard scopes != values else { return }
+        scopes = values
         items = []
         error = ""
+        kind = ""
+        apiVersion = ""
         selected = nil
-        revision = UUID()
+    }
+
+    mutating func accept(_ responses: [(namespace: String, result: Result<CustomResourceReply, Error>)]) {
+        var rows: [CatalogItem] = []
+        var failures: [String] = []
+        var target: (version: String, kind: String)?
+        func failed(_ namespace: String, _ detail: String) {
+            failures.append(scopes.count > 1 ? "\(namespace) · \(detail)" : detail)
+        }
+        // Every scoped response must still describe the same CRD service version and scope.
+        // A replaced definition invalidates the combined result, including successful scopes.
+        for (namespace, result) in responses {
+            switch result {
+            case .success(let reply):
+                switch reply.stage {
+                case "auth", "stale":
+                    invalidate(reply.error.isEmpty ? "自定义资源列表已失效，请刷新。" : reply.error)
+                    return
+                case "" where reply.error.isEmpty:
+                    guard reply.scope == definition.scope, !reply.apiVersion.isEmpty, !reply.kind.isEmpty,
+                        target.map({ $0.version == reply.apiVersion && $0.kind == reply.kind }) ?? true
+                    else {
+                        invalidate("自定义资源的版本或作用域已变化，请刷新定义列表。")
+                        return
+                    }
+                    guard
+                        reply.items.allSatisfy({ row in
+                            !row.uid.isEmpty && !row.name.isEmpty
+                                && (definition.scope == "Cluster"
+                                    ? row.namespace.isEmpty
+                                    : (!row.namespace.isEmpty && (namespace.isEmpty || row.namespace == namespace)))
+                        })
+                    else {
+                        invalidate("自定义资源列表包含无效的对象身份，请刷新。")
+                        return
+                    }
+                    target = (reply.apiVersion, reply.kind)
+                    rows.append(contentsOf: reply.items)
+                default:
+                    failed(namespace, reply.error.isEmpty ? "无法读取自定义资源。" : reply.error)
+                }
+            case .failure:
+                failed(namespace, "读取实例列表失败，请稍后刷新。")
+            }
+        }
+        guard Set(rows.map(\.id)).count == rows.count,
+            Set(rows.map({ $0.namespace + "/" + $0.name })).count == rows.count
+        else {
+            invalidate("自定义资源列表包含重复身份，请刷新。")
+            return
+        }
+        error = failures.joined(separator: "；")
+        kind = target?.kind ?? ""
+        apiVersion = target?.version ?? ""
+        items = rows.sorted {
+            if $0.name != $1.name { return $0.name < $1.name }
+            return $0.namespace < $1.namespace
+        }
+        seenNamespaces.formUnion(items.map(\.namespace).filter { !$0.isEmpty })
+        if !items.contains(where: { $0.id == selected }) { selected = nil }
+    }
+
+    private mutating func invalidate(_ message: String) {
+        error = message
+        items = []
+        kind = ""
+        apiVersion = ""
+        selected = nil
     }
 }
 
@@ -59,7 +129,7 @@ extension Session {
     mutating func openCustomResources(_ definition: CustomResourceDefinition) {
         guard definition == currentCustomDefinition(name: definition.name, uid: definition.uid) else { return }
         if customResources?.definition != definition {
-            customResources = CustomResourceListing(definition: definition, namespace: profile.namespace)
+            customResources = CustomResourceListing(definition: definition)
         }
         selectedTab = nil
     }
@@ -73,7 +143,12 @@ extension Session {
     mutating func openCustomResourceDocument(_ id: String) {
         guard isOnline, route == .customresourcedefinitions, currentDocument == nil,
             let listing = customResources, listing.definition.belongs(to: self),
-            listing.error.isEmpty, !listing.apiVersion.isEmpty,
+            listing.scopes
+                == NamespaceListScope(
+                    profile: profile, selection: resourceNamespaces,
+                    clusterWide: listing.definition.scope == "Cluster"
+                ).requests,
+            !listing.apiVersion.isEmpty,
             let item = listing.filtered.first(where: { $0.id == id })
         else { return }
         customResources?.selected = id
@@ -88,15 +163,27 @@ extension Session {
 
 private struct CustomResourceRequest: Equatable {
     let definition: CustomResourceDefinition
-    let namespace: String
+    let namespaces: [String]
     let revision: UUID
     let online: Bool
     let engine: ObjectIdentifier?
 }
 
-private struct CustomResourceReply: Decodable {
+struct CustomResourceReply: Decodable, Sendable {
     let items: [CatalogItem]
     let error, stage, apiVersion, kind, scope: String
+
+    static func fetch(
+        _ rpc: EngineRPC, profile: Profile, definition: CustomResourceDefinition, namespace: String
+    ) async throws -> Self {
+        try Task.checkCancellation()
+        let body = try await profile.scopedPayload([
+            "crd": definition.name, "crdUID": definition.uid, "namespace": namespace,
+        ])
+        let raw = try await rpc.call("customResourceList", body, timeout: 12)
+        try Task.checkCancellation()
+        return try JSONDecoder().decode(Self.self, from: Data(raw.utf8))
+    }
 }
 
 struct CustomResourceBrowser: View {
@@ -104,19 +191,22 @@ struct CustomResourceBrowser: View {
     @Binding var s: Session
     let definition: CustomResourceDefinition
     @LocalState private var loading: UUID?
-    @LocalState private var enteringScope = false
-    @LocalState private var scopeInput = ""
     @FocusState private var focused: Bool
 
+    private var namespaced: Bool { definition.scope == "Namespaced" }
+    private var scope: NamespaceListScope {
+        NamespaceListScope(profile: s.profile, selection: s.resourceNamespaces, clusterWide: !namespaced)
+    }
     private var page: CustomResourceListing {
-        s.customResources ?? CustomResourceListing(definition: definition)
+        var listing = s.customResources ?? CustomResourceListing(definition: definition)
+        listing.selectScopes(scope.requests)
+        return listing
     }
     private var request: CustomResourceRequest {
         CustomResourceRequest(
-            definition: definition, namespace: page.namespace, revision: page.revision,
+            definition: definition, namespaces: scope.requests, revision: page.revision,
             online: s.isOnline, engine: store.rpc.map(ObjectIdentifier.init))
     }
-    private var namespaced: Bool { definition.scope == "Namespaced" }
 
     private func isCurrent(_ key: CustomResourceRequest) -> Bool {
         request == key && definition.belongs(to: s) && store.selection == s.id && s.isOnline
@@ -205,42 +295,22 @@ struct CustomResourceBrowser: View {
             Text(s.profile.namespace).foregroundStyle(.secondary).truncationMode(.middle)
                 .help("此连接仅访问命名空间 " + s.profile.namespace)
         } else {
-            let names = listing.seenNamespaces.union(s.snapshot.namespaces)
-                .union(s.directory[.groups]?.items.map(\.name) ?? []).union([listing.namespace]).subtracting([""])
-            let choice = Binding(get: { page.namespace }, set: { setNamespace($0, key: key) })
-            Menu {
-                Picker("命名空间", selection: choice) {
-                    Text("全部命名空间").tag("")
-                    ForEach(names.sorted(), id: \.self) { Text($0).tag($0) }
-                }.pickerStyle(.inline)
-                Divider()
-                Button("指定命名空间…") {
-                    scopeInput = listing.namespace
-                    enteringScope = true
-                }.disabled(!key.online)
-            } label: {
-                Text(listing.namespace.isEmpty ? "全部命名空间" : listing.namespace).truncationMode(.middle)
-            }
-            .menuStyle(.borderlessButton).frame(width: 120).accessibilityLabel("自定义资源命名空间")
-            .alert("指定命名空间", isPresented: $enteringScope) {
-                TextField("例如 default", text: $scopeInput)
-                Button("取消", role: .cancel) {}
-                Button("查看") { setNamespace(trimmedScope, key: key) }.disabled(!validScope)
-            } message: {
-                Text("只请求该命名空间的自定义资源。")
-            }
+            let options = Set(s.resourceNamespaceOptions).union(listing.seenNamespaces).sorted()
+            ResourceNamespacePicker(
+                options: options,
+                selection: Binding(
+                    get: { s.resourceNamespaces },
+                    set: { value in
+                        guard definition.belongs(to: s), store.selection == s.id, s.isOnline,
+                            s.route == .customresourcedefinitions, s.currentDocument == nil,
+                            s.customResources?.definition == definition
+                        else { return }
+                        s.setResourceNamespaces(value)
+                    }),
+                loadOptions: { await store.loadResourceNamespaces(in: s, route: .customresourcedefinitions) },
+                accessibilityID: "custom.instances.namespaces", allowsManualEntry: key.online
+            ).id(definition)
         }
-    }
-
-    private var trimmedScope: String { scopeInput.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var validScope: Bool {
-        trimmedScope.utf8.count <= 63
-            && trimmedScope.range(of: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", options: .regularExpression) != nil
-    }
-
-    private func setNamespace(_ value: String, key: CustomResourceRequest) {
-        guard isCurrent(key), namespaced, s.profile.namespace.isEmpty else { return }
-        s.customResources?.setNamespace(value)
     }
 
     private func emptyMessage(_ listing: CustomResourceListing) -> String {
@@ -298,33 +368,20 @@ struct CustomResourceBrowser: View {
         loading = mark
         defer { if loading == mark { loading = nil } }
         let profile = s.profile
-        let reply: CustomResourceReply
-        do {
-            let body = try await profile.scopedPayload([
-                "crd": definition.name, "crdUID": definition.uid, "namespace": key.namespace,
-            ])
-            let raw = try await rpc.call("customResourceList", body, timeout: 12)
-            reply = try JSONDecoder().decode(CustomResourceReply.self, from: Data(raw.utf8))
-        } catch {
-            reply = CustomResourceReply(
-                items: [], error: "读取实例列表失败，请稍后刷新。", stage: "rpc", apiVersion: "", kind: "", scope: "")
+        let listScope = scope
+        let definition = self.definition
+        if s.customResources?.scopes != key.namespaces { s.customResources = page }
+        let responses = await readNamespaceList(scope: listScope, stopWhen: { $0.stage == "auth" }) { namespace in
+            try await CustomResourceReply.fetch(rpc, profile: profile, definition: definition, namespace: namespace)
         }
         guard !Task.isCancelled, loading == mark, isCurrent(key), s.profile == profile, store.rpc === rpc
         else { return }
-        if reply.stage == "auth" {
+        if responses.contains(where: { (try? $0.result.get().stage) == "auth" }) {
             s.clearSensitiveSnapshots()
             return
         }
         var next = page
-        next.error = reply.error
-        if reply.error.isEmpty && reply.scope != definition.scope {
-            next.error = "自定义资源的作用域已变化，请刷新定义列表。"
-        }
-        next.kind = reply.kind
-        next.apiVersion = reply.apiVersion
-        next.items = next.error.isEmpty ? reply.items : []
-        next.seenNamespaces.formUnion(next.items.map(\.namespace))
-        if !next.items.contains(where: { $0.id == next.selected }) { next.selected = nil }
+        next.accept(responses)
         s.customResources = next
     }
 }

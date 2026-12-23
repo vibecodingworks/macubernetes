@@ -23,8 +23,8 @@ extension AppDelegate {
             w.selection = "direct"
             try w.simulateForCheck(mode)
             try await Task.sleep(for: .milliseconds(180))
-            guard let stream = w.openStream(alpha, pod, kind) else { throw Failure("stream permission window") }
-            defer { stream.window?.close() }
+            guard let stream = w.openStream(alpha, pod, kind) else { throw Failure("stream permission session") }
+            defer { stream.close() }
             if kind == .forward { stream.start() }
             try await wait(mode) { stream.phase == .ended }
             guard stream.port == 0, stream.testTail.isEmpty, w.selection == "direct",
@@ -35,7 +35,7 @@ extension AppDelegate {
         try await wait("Pod YAML") { w.current?.currentDocument?.canEditYAML == true }
         guard let doc = w.current?.currentDocument, let editor = w.changeWindow(w.sessions[0], doc, .apply)
         else { throw Failure("stream permission editor") }
-        defer { editor.window?.close() }
+        defer { editor.closeNow() }
         try await wait("editor") { editor.phase == "draft" && !editor.yaml.isEmpty }
         try await denied("streams-forbidden", .terminal)
         guard editor.phase == "draft", w.sessions[0].currentDocument?.canEditYAML == true else {
@@ -56,7 +56,7 @@ extension AppDelegate {
             throw Failure("stale stream action after reauthentication")
         }
         w.alertText = nil
-        print("PASS background stream 401, Pod GET vs exec-only 403, editor purge and old window isolation")
+        print("PASS background stream 401, Pod GET vs exec-only 403, editor purge and instance isolation")
     }
 
     func checkForward(_ stream: PodStream) async throws {
@@ -76,6 +76,20 @@ extension AppDelegate {
 
     func checkStreams() async throws -> (PodStream, PodStream, PodStream) {
         let w = workspace
+        let priorSelection = w.selection
+        let priorTab = w.sessions[0].selectedTab
+        w.selection = w.sessions[0].id
+        defer {
+            w.sessions[0].selectedTab = priorTab
+            w.selection = priorSelection
+        }
+        func mounted(_ stream: PodStream, inMainWindow: Bool) async throws {
+            for _ in 0..<90 {
+                if (stream.terminal.window === window) == inMainWindow { return }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw Failure("Pod terminal did not follow its workspace tab")
+        }
         func open(_ i: Int, kind: StreamKind, container: String? = nil) throws -> PodStream {
             let session = w.sessions[i]
             guard qaMode, session.profile.demo,
@@ -85,8 +99,12 @@ extension AppDelegate {
             return stream
         }
         let tty = try open(0, kind: .terminal)
+        guard tty.window == nil, w.current?.selectedTab == tty.tabID else {
+            throw Failure("one-click Pod terminal did not select a workspace tab")
+        }
+        try await mounted(tty, inMainWindow: true)
         let proxy = try open(0, kind: .terminal, container: "proxy")
-        defer { proxy.window?.close() }
+        defer { proxy.close() }
         let alpha = try open(0, kind: .forward)
         let beta = try open(1, kind: .forward)
         alpha.remote = "65536"
@@ -122,12 +140,39 @@ extension AppDelegate {
         guard tty.testTail.contains("Hello from Macubernetes Lab") else {
             throw Failure("shell input \(tty.message)")
         }
-        try await Task.sleep(for: .milliseconds(240))
-        try snapshot("terminal", tty.window?.contentView, terminalBackground: tty.terminal.nativeBackgroundColor)
-        try snapshot(
-            "pod-shell-ash", proxy.window?.contentView, terminalBackground: proxy.terminal.nativeBackgroundColor)
+        guard proxy.window == nil, w.current?.selectedTab == proxy.tabID else {
+            throw Failure("alternate Pod container did not select a workspace tab")
+        }
+        try await mounted(proxy, inMainWindow: true)
+        try snapshot("pod-shell-ash")
+        w.selection = w.sessions[1].id
+        try await mounted(proxy, inMainWindow: false)
+        guard w.current.map({ w.shellTabs(in: $0).isEmpty }) == true,
+            tty.phase == .running, proxy.phase == .running
+        else { throw Failure("Pod terminal crossed instances or stopped when hidden") }
+        w.selection = w.sessions[0].id
+        try await mounted(proxy, inMainWindow: true)
+        w.cycleWorkspaceTab(-1)
+        guard w.current?.selectedTab == tty.tabID else { throw Failure("cycle between Pod Shell tabs") }
+        try await mounted(tty, inMainWindow: true)
+        try snapshot("terminal")
+        guard w.closeWorkspaceTabs([proxy.tabID], in: w.sessions[0].id),
+            w.streams[proxy.id] == nil, proxy.phase == .ended, w.current?.selectedTab == tty.tabID
+        else { throw Failure("closing a background Pod Shell tab stopped the current terminal") }
+        let closeProbe = "{\"streamID\":\"\(proxy.id)\",\"columns\":92,\"rows\":26}"
+        var closed = false
+        for _ in 0..<30 {
+            let reply = try await proxy.rpc.call("terminalResize", closeProbe, timeout: 2)
+            let event = try JSONDecoder().decode(StreamEvent.self, from: Data(reply.utf8))
+            if event.state == "error", event.stage == "session" {
+                closed = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        guard closed else { throw Failure("Pod Shell still attached in engine after closing its tab") }
         try snapshot("forward", alpha.window?.contentView)
-        print("PASS one-click default Bash and selected proxy with Bash/sh to ash fallback")
+        print("PASS one-click Bash and proxy ash in workspace tabs, instance switches, cycling and stream cleanup")
         print("PASS SSH interactive terminal, dual independent loopback forwards and HTTP GET")
         return (tty, alpha, beta)
     }

@@ -29,7 +29,7 @@ extension Workspace {
             return nil
         }
         guard streams.count < 16 else {
-            alertText = "请先关闭部分终端或端口转发窗口。"
+            alertText = "请先关闭部分终端标签或端口转发窗口。"
             return nil
         }
         let current = live.pods[index]
@@ -40,16 +40,22 @@ extension Workspace {
         }
         let stream = PodStream(owner: self, session: live, pod: current, rpc: rpc, kind: kind, container: selected)
         streams[stream.id] = stream
-        stream.present()
-        if kind == .terminal { stream.start() }
+        if kind == .terminal {
+            selectWorkspaceShell(stream.tabID, instance: live.id)
+            stream.start()
+        } else {
+            stream.presentForward()
+        }
         return stream
     }
 }
 
-/// A window is bound to a single Pod UID and connection generation. It is never reused.
+/// A session is bound to a single Pod UID and connection generation. It is never reused.
 @MainActor final class PodStream: NSObject, ObservableObject, NSWindowDelegate, TerminalViewDelegate {
     enum Phase { case initial, starting, running, ended }
-    let id = UUID().uuidString
+    let tabID = UUID()
+    let opened = ContinuousClock.now
+    var id: String { tabID.uuidString }
     let accessEpoch, connectionEpoch: UUID
     let profile: Profile, generation: UUID, pod: Pod, kind: StreamKind, rpc: EngineRPC
     private weak var workspace: Workspace?
@@ -66,6 +72,7 @@ extension Workspace {
     private var reader: Task<Void, Never>?, sender: Task<Void, Never>?
     private var pending = [(command: String, payload: String)]()
     private var columns = 92, rows = 26
+    private var discarding = false
     lazy var terminal: TerminalView = {
         let t = TerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 460))
         t.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
@@ -87,11 +94,10 @@ extension Workspace {
         self.container = container
         super.init()
     }
-    func present() {
-        let isTTY = kind == .terminal
-        var mask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
-        if isTTY { mask.insert(.resizable) }
-        let w = NSWindow(contentRect: .zero, styleMask: mask, backing: .buffered, defer: false)
+    func presentForward() {
+        guard kind == .forward else { return }
+        let w = NSWindow(
+            contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         w.title = "\(kind.title) · \(profile.name) / \(pod.namespace) / \(pod.name)"
         w.isReleasedWhenClosed = false
         w.delegate = self
@@ -99,8 +105,8 @@ extension Workspace {
             rootView: StreamPanel(stream: self).background(Color(nsColor: .windowBackgroundColor)))
         host.sizingOptions = []
         w.contentView = host
-        w.contentMinSize = .init(width: isTTY ? 640 : 470, height: isTTY ? 340 : 220)
-        w.setContentSize(.init(width: isTTY ? 844 : 470, height: isTTY ? 516 : 220))
+        w.contentMinSize = .init(width: 470, height: 220)
+        w.setContentSize(.init(width: 470, height: 220))
         w.center()
         window = w
         if qaMode {
@@ -116,11 +122,38 @@ extension Workspace {
         window = nil
         workspace?.streams.removeValue(forKey: id)
     }
+    func close() {
+        if kind == .forward {
+            window?.close()
+            return
+        }
+        finish("标签已关闭")
+        guard workspace?.streams.removeValue(forKey: id) != nil else { return }
+        workspace?.clearWorkspaceShellSelection(tabID, instance: profile.id)
+    }
+
+    func focusIfActive() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, phase == .running,
+                workspace?.selection == profile.id, workspace?.current?.selectedTab == tabID,
+                let window = terminal.window, window.isKeyWindow
+            else { return }
+            window.makeFirstResponder(terminal)
+        }
+    }
+
     func verify(_ sessions: [Session]) {
         if !sessions.contains(where: { $0.profile == profile && $0.accessEpoch == accessEpoch }) {
+            guard !discarding else { return }
+            discarding = true
+            if kind == .terminal {
+                terminal.resetToInitialState()
+                terminal.clearScrollback()
+                testTail = ""
+            }
             window?.contentView = NSHostingView(rootView: Text("目标或权限已变化，会话已清除。").padding())
             finish("会话已清除")
-            DispatchQueue.main.async { [weak self] in self?.window?.close() }
+            DispatchQueue.main.async { [weak self] in self?.close() }
             return
         }
         guard phase != .ended else { return }
@@ -184,10 +217,7 @@ extension Workspace {
             message = "已连接"
             if kind == .terminal {
                 resize()
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.phase == .running else { return }
-                    self.window?.makeFirstResponder(self.terminal)
-                }
+                focusIfActive()
             }
         case "output" where kind == .terminal:
             terminal.feed(text: e.text)

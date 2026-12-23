@@ -33,6 +33,29 @@ struct MainWindow: View {
                         Button("重启引擎") { store.supervise() }
                     }.padding(10)
                 }
+                let detached = store.detachedInlineChanges.filter { change in
+                    change.awaitingResult
+                        && (change.profile.id == store.selection
+                            || !store.sessions.contains(where: { $0.id == change.profile.id }))
+                }
+                if !detached.isEmpty {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(detached, id: \.id) { change in
+                            HStack {
+                                Label(
+                                    "YAML 结果待确认 · " + change.profile.name + " / " + change.target,
+                                    systemImage: "exclamationmark.triangle"
+                                )
+                                .foregroundStyle(Color.khOrange)
+                                .lineLimit(1)
+                                Spacer()
+                                Button("关闭提示") { change.requestClose() }
+                            }
+                            Text("原核对回执已失效。请在原实例手动核对结果，避免重复提交。")
+                                .foregroundStyle(.secondary)
+                        }
+                    }.font(.callout).padding(.horizontal, 12).padding(.vertical, 8)
+                }
                 if let current = store.current {
                     WorkArea(store: store, s: binding(current)).frame(minWidth: 700)
                 } else {

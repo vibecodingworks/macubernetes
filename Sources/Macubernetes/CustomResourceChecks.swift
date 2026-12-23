@@ -8,9 +8,11 @@ extension AppDelegate {
             let i = w.index, w.sessions.count == 2, w.sessions.allSatisfy({ $0.isOnline && $0.profile.demo })
         else { throw Failure("CRD check needs two isolated Lab instances") }
         let priorRoute = w.sessions[i].route
+        let priorNamespaces = w.sessions[i].resourceNamespaces
         defer {
             w.selection = "tunnel"
             w.sessions[i].clearCustomResourceViews()
+            w.sessions[i].setResourceNamespaces(priorNamespaces)
             w.sessions[i].documents.removeAll {
                 $0.resource == Route.customresourcedefinitions.rawValue.lowercased()
             }
@@ -88,8 +90,21 @@ extension AppDelegate {
                 && table(in: content, headings: ["Name", "Namespace", "Age"])?.numberOfRows == 3
         }
         try snapshot("crd-widget-instances")
+        let namespaces: Set<String> = ["default", "platform"]
+        try await press("custom.instances.namespaces") {}
+        for namespace in namespaces.sorted() {
+            try await press("custom.instances.namespaces." + namespace) {}
+        }
+        if !ax { w.sessions[i].setResourceNamespaces(namespaces) }
+        try await until("namespaced instances combine only selected scopes") {
+            w.current?.customResources?.scopes == namespaces.sorted()
+                && w.current?.customResources?.items.map(\.namespace) == namespaces.sorted()
+                && table(in: content, headings: ["Name", "Namespace", "Age"])?.numberOfRows == 2
+        }
+        try await press("custom.instances.namespaces.done") {}
+        try snapshot("crd-namespace-selection")
         try await until("native custom resource selection") {
-            guard let table = table(in: content, headings: ["Name", "Namespace", "Age"]), table.numberOfRows == 3
+            guard let table = table(in: content, headings: ["Name", "Namespace", "Age"]), table.numberOfRows == 2
             else { return false }
             table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
             return w.current?.customResources?.items[1].uid == w.current?.customResources?.selected
@@ -119,7 +134,10 @@ extension AppDelegate {
             w.sessions[i].openCustomResources(target)
         }
         try await until("cluster-scoped instance table") {
-            w.current?.customResources?.items.count == 1 && w.current?.customResources?.items.first?.namespace == ""
+            w.current?.resourceNamespaces == namespaces
+                && w.current?.customResources?.scopes == [""]
+                && w.current?.customResources?.items.count == 1
+                && w.current?.customResources?.items.first?.namespace == ""
                 && table(in: content, headings: ["Name", "Age"])?.numberOfRows == 1
         }
         try snapshot("crd-report-instances")
@@ -129,7 +147,9 @@ extension AppDelegate {
         }
         w.selection = "tunnel"
         try await until("instance selection restored") { w.current?.customResources?.definition.uid == report.uid }
-        print("PASS native CRD namespaced and cluster instance tables, read-only YAML and instance isolation")
+        print(
+            "PASS native CRD namespace multi-select, independent cluster scope, read-only YAML and instance isolation"
+        )
         print(
             ax
                 ? "PASS CRD definition and detail actions via accessibility"

@@ -29,9 +29,9 @@ extension AppDelegate {
         w.sessions[i].open(pod, logs: false)
         try await wait("YAML") { w.current?.currentDocument?.canEditYAML == true }
         guard let original = w.current, let doc = original.currentDocument,
-            let editor = w.changeWindow(original, doc, .apply), let panel = editor.window
-        else { throw Failure("rotation editor") }
-        defer { panel.close() }
+            let editor = w.changeWindow(original, doc, .apply), editor.window == nil
+        else { throw Failure("rotation inline editor") }
+        defer { editor.closeNow() }
         try await wait("editor") { editor.phase == "draft" }
         editor.yaml = editor.yaml.replacingOccurrences(of: "team: platform", with: "team: rotated")
         editor.prepare()
@@ -60,7 +60,7 @@ extension AppDelegate {
         guard reply.state == "error", ["session", "stale"].contains(reply.stage),
             readback.error.isEmpty, readback.text.contains("team: platform")
         else { throw Failure("old preview survived valid credential rotation") }
-        try snapshot("credential-rotation", panel.contentView)
+        try snapshot("credential-rotation", window.contentView)
         await w.remove(current.profile)
         guard w.sessions.count == 2 else { throw Failure("rotation cleanup") }
         print(

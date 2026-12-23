@@ -29,7 +29,7 @@ struct ChangeReply: Decodable, Sendable {
         hasReceipt
         ? "关闭后将丢失本次核对回执。请先在原实例确认结果，避免重复提交。"
         : "本次回执已不可用。请记下目标并在原实例手动核对结果，避免重复提交。"
-    alert.addButton(withTitle: hasReceipt ? "继续核对" : "保留窗口").keyEquivalent = "\r"
+    alert.addButton(withTitle: hasReceipt ? "继续核对" : "保留提示").keyEquivalent = "\r"
     alert.addButton(withTitle: "仍要关闭").hasDestructiveAction = true
     return alert.runModal() == .alertSecondButtonReturn
 }
@@ -77,6 +77,32 @@ extension Workspace {
         connect(id)
     }
 
+    func inlineChange(sessionID: String, documentID: UUID) -> ChangeWindow? {
+        changes.values.first { $0.profile.id == sessionID && $0.inlineDocumentID == documentID }
+    }
+
+    var detachedInlineChanges: [ChangeWindow] {
+        changes.values.filter { change in
+            guard let id = change.inlineDocumentID else { return false }
+            return !sessions.contains { $0.id == change.profile.id && $0.documents.contains { $0.id == id } }
+        }.sorted { $0.id.uuidString < $1.id.uuidString }
+    }
+
+    func closeDocumentTabs(sessionID: String, ids: Set<UUID>) -> Bool {
+        guard sessions.contains(where: { $0.id == sessionID }) else { return false }
+        let editors = ids.compactMap { inlineChange(sessionID: sessionID, documentID: $0) }
+        // Confirm every editor before discarding anything. Closing the other tabs
+        // is atomic from the user's perspective if they choose to keep a draft.
+        guard editors.allSatisfy({ $0.mayClose() }), editors.allSatisfy({ $0.phase != "sending" }),
+            let i = sessions.firstIndex(where: { $0.id == sessionID })
+        else { return false }
+        for editor in editors { editor.closeNow() }
+        var session = sessions[i]
+        for id in ids { session.closeTab(id) }
+        sessions[i] = session
+        return true
+    }
+
     @discardableResult func changeWindow(
         _ s: Session, _ doc: ResourceDocument, _ action: ChangeAction
     ) -> ChangeWindow? {
@@ -98,22 +124,24 @@ extension Workspace {
             return nil
         }
         if let existing = changes.values.first(where: {
-            $0.profile.id == s.id && $0.uid == doc.uid && (!$0.terminal || $0.awaitingResult)
+            $0.profile.id == s.id && $0.uid == doc.uid
+                && (!$0.terminal || $0.awaitingResult
+                    || ($0.action == .apply && action == .apply && $0.inlineDocumentID == doc.id))
         }) {
             if existing.action != action {
-                alertText = "此对象已有“\(existing.action.title)”窗口。请先关闭该窗口再发起其他变更。"
+                alertText = "此对象已有“\(existing.action.title)”操作。请先结束该操作再发起其他变更。"
                 return nil
             }
             existing.window?.makeKeyAndOrderFront(nil)
             return existing
         }
         guard changes.count < 8 else {
-            alertText = "请先关闭不再使用的变更窗口。"
+            alertText = "请先关闭不再使用的变更编辑器。"
             return nil
         }
         let item = ChangeWindow(owner: self, rpc: rpc, s: sessions[i], doc: source, action: action)
         changes[item.id] = item
-        item.open()
+        item.present()
         return item
     }
 }
@@ -128,6 +156,7 @@ extension Workspace {
     let generation: UUID, profile: Profile, resource: String, namespace: String, name: String,
         uid: String
     let action: ChangeAction
+    let inlineDocumentID: UUID?
     var initial: String
     var window: NSWindow?
     @Published var replicas = ""
@@ -190,10 +219,15 @@ extension Workspace {
         self.name = doc.name
         self.uid = doc.uid
         self.action = action
+        self.inlineDocumentID = action == .apply ? doc.id : nil
         self.initial = doc.body
         super.init()
     }
-    func open() {
+    func present() {
+        if inlineDocumentID != nil {
+            run("editDocument")
+            return
+        }
         let w = NSWindow(
             contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
@@ -214,32 +248,41 @@ extension Workspace {
         } else {
             w.makeKeyAndOrderFront(nil)
         }
-        if action == .apply { run("editDocument") }
     }
     private func confirmDiscard(_ action: String) -> Bool {
         guard hasDraft else { return true }
         guard !qaMode else { return false }
         let alert = NSAlert()
         alert.messageText = "放弃对 " + target + " 的修改？"
-        alert.informativeText = "草稿仅保存在这个窗口中。" + action + "后无法恢复。"
+        alert.informativeText = "草稿仅保存在当前 YAML 标签中。" + action + "后无法恢复。"
         alert.addButton(withTitle: "继续编辑").keyEquivalent = "\r"
         alert.addButton(withTitle: "放弃并" + action).hasDestructiveAction = true
         return alert.runModal() == .alertSecondButtonReturn
     }
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
+    func mayClose() -> Bool {
         guard phase != "sending" else { return false }
         if awaitingResult { return confirmPendingChangeClose(hasReceipt: preview != nil) }
         return confirmDiscard("关闭")
     }
+    func windowShouldClose(_ sender: NSWindow) -> Bool { mayClose() }
+    func requestClose() {
+        if let window {
+            window.performClose(nil)
+        } else if mayClose() {
+            closeNow()
+        }
+    }
     func reloadDocument() {
-        guard action == .apply, phase == "draft", confirmDiscard("重新读取") else { return }
+        guard action == .apply, ["draft", "error"].contains(phase), confirmDiscard("重新读取") else { return }
         originalYAML = ""
         yaml = ""
         outdated = false
         version = ""
         run("editDocument")
     }
-    func windowWillClose(_ notification: Notification) {
+    func windowWillClose(_ notification: Notification) { closeNow() }
+    func closeNow() {
+        guard !closed else { return }
         closed = true
         task?.cancel()
         task = nil
@@ -252,6 +295,11 @@ extension Workspace {
             && session.generation == generation && session.connectionEpoch == connectionEpoch
             && session.accessEpoch == accessEpoch
             && session.documentAccessEpoch(resource: resource, namespace: namespace) == documentEpoch
+            && (inlineDocumentID == nil
+                || session.documents.contains {
+                    $0.id == inlineDocumentID && $0.uid == uid && $0.resource == resource
+                        && $0.namespace == namespace && $0.name == name
+                })
     }
     private var sessionIndex: Int? {
         guard let owner, owner.rpc === rpc else { return nil }
@@ -314,6 +362,7 @@ extension Workspace {
                     "uid": self.uid,
                     "action": self.action.rawValue, "resourceVersion": self.version,
                 ]
+                if self.action == .apply { input["fullDocument"] = true }
                 if sending || checking {
                     input["token"] = token
                     input["confirmation"] = self.confirmation

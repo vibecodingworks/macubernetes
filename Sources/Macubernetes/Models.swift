@@ -168,11 +168,13 @@ struct Session: Identifiable {
         return podUsage.values
     }
     var selected: String?
-    private(set) var podNamespaces: Set<String> = []
-    var podNamespaceOptions: [String] {
+    private(set) var resourceNamespaces: Set<String> = []
+    var resourceNamespaceOptions: [String] {
         Set(snapshot.namespaces).union(directory[.groups]?.items.map(\.name) ?? [])
-            .union(podNamespaces).sorted()
+            .union(resourceNamespaces).filter(KubernetesNamespace.isValid).sorted()
     }
+    var podNamespaces: Set<String> { resourceNamespaces }
+    var podNamespaceOptions: [String] { resourceNamespaceOptions }
     var node = "" { didSet { if node != oldValue { refilter() } } }
     var search = "" { didSet { if search != oldValue { refilter() } } }
     private(set) var filtered: [Pod] = []
@@ -212,15 +214,18 @@ struct Session: Identifiable {
         }
     }
     mutating func refilter() {
-        let namespaces = profile.namespace.isEmpty ? podNamespaces : [profile.namespace]
+        let namespaces = profile.namespace.isEmpty ? resourceNamespaces : [profile.namespace]
         filtered = snapshot.filter(namespaces: namespaces, node: node, query: search)
     }
-    mutating func setPodNamespaces(_ namespaces: Set<String>) {
-        let next = profile.namespace.isEmpty ? namespaces.subtracting([""]) : []
-        guard next != podNamespaces else { return }
-        podNamespaces = next
+    mutating func setResourceNamespaces(_ namespaces: Set<String>) {
+        let next = profile.namespace.isEmpty ? Set(namespaces.filter(KubernetesNamespace.isValid)) : []
+        guard !profile.namespace.isEmpty || namespaces.isEmpty || !next.isEmpty else { return }
+        resourceNamespaces = next
+        // Refilter even if the choices were unchanged: a fixed connection can
+        // replace a previously unrestricted connection.
         refilter()
     }
+    mutating func setPodNamespaces(_ namespaces: Set<String>) { setResourceNamespaces(namespaces) }
     func documentAccessEpoch(resource: String, namespace: String) -> UUID? {
         deniedDocuments[resource]?[namespace]
     }
@@ -259,7 +264,7 @@ struct Session: Identifiable {
         filtered = []
         updated = nil
         selected = nil
-        podNamespaces = []
+        resourceNamespaces = []
         node = ""
         search = ""
         changes = []

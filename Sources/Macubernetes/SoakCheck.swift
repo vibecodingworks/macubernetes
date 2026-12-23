@@ -73,7 +73,7 @@ extension AppDelegate {
                     if loops % 10 == 0 {
                         try await checkInstanceTerminal()
                         let streams = try await checkStreams()
-                        for stream in [streams.0, streams.1, streams.2] { stream.window?.close() }
+                        for stream in [streams.0, streams.1, streams.2] { stream.close() }
                         guard w.streams.isEmpty else { throw Failure("stream cleanup during endurance") }
                     }
                 }

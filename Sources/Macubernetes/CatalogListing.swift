@@ -45,84 +45,143 @@ struct CatalogSnapshot: Sendable {
         }
     }
 
-    func filter(namespace: String, search: String) -> [CatalogItem] {
+    func filter(search: String) -> [CatalogItem] {
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if namespace.isEmpty && term.isEmpty { return items }
-        var result: [CatalogItem] = []
-        for (i, item) in items.enumerated() {
-            if !namespace.isEmpty && item.namespace != namespace { continue }
-            if term.isEmpty || terms[i].contains(term) { result.append(item) }
-        }
-        return result
+        if term.isEmpty { return items }
+        return items.enumerated().compactMap { terms[$0.offset].contains(term) ? $0.element : nil }
     }
 }
 
-/// Each Session owns a separate listing per route. A complete list can be
-/// narrowed offline, but a namespace-only response cannot stand in for it.
+/// Each instance owns separate resource snapshots. Only a complete response
+/// can stand in for all namespaces, while it may also be narrowed offline.
 struct CatalogListing {
     private(set) var revision: UUID?
-    mutating func invalidate() {
-        revision = UUID()
-        snapshots.removeAll()
-        updateItems()
-    }
     private var snapshots: [String: CatalogSnapshot] = [:]
-    private(set) var namespace = ""
-    private(set) var items: [CatalogItem] = []
+    private var projection: CatalogSnapshot?
+    private(set) var scopes: [String] = [""]
     private(set) var filtered: [CatalogItem] = []
     private(set) var updated: Date?
     private(set) var error = "", stage = ""
     var search = "" { didSet { if oldValue != search { refilter() } } }
     var selected: String?
 
+    var items: [CatalogItem] { projection?.items ?? [] }
+    var hasExactSnapshot: Bool { !scopes.isEmpty && scopes.allSatisfy { snapshots[$0] != nil } }
     var namespaces: Set<String> {
-        snapshots[""]?.namespaces.union(snapshots.keys) ?? Set(snapshots.keys)
+        (snapshots[""]?.namespaces ?? []).union(snapshots.keys).subtracting([""])
     }
 
-    private var snapshot: CatalogSnapshot? {
-        snapshots[namespace] ?? snapshots[""]
+    mutating func invalidate() {
+        revision = UUID()
+        snapshots.removeAll()
+        error = ""
+        stage = ""
+        project()
     }
 
-    mutating func selectNamespace(_ value: String) {
-        guard value != namespace else { return }
-        namespace = value
+    mutating func selectScopes(_ values: [String], newestFirst: Bool = false) {
+        guard values != scopes else { return }
+        scopes = values
         error = ""
         stage = ""
         selected = nil
-        updateItems()
+        project(newestFirst: newestFirst)
     }
 
-    mutating func accept(_ response: CatalogResponse) {
-        stage = response.stage
-        error = response.error
-        if stage == "auth" || stage == "rbac" {
-            snapshots.removeAll()
-            selected = nil
-            search = ""
-        } else if let snapshot = response.snapshot {
-            // A successful full list supersedes every older scoped copy.
-            if namespace.isEmpty { snapshots.removeAll() }
-            snapshots[namespace] = snapshot
-            // Bound memory when browsing many large namespaces.
-            if snapshots.count > 4,
-                let oldest = snapshots.filter({ !$0.key.isEmpty && $0.key != namespace })
-                    .min(by: { $0.value.updated < $1.value.updated })
-            {
-                snapshots[oldest.key] = nil
+    mutating func accept(
+        _ responses: [(namespace: String, result: Result<CatalogResponse, Error>)],
+        newestFirst: Bool = false
+    ) {
+        error = ""
+        stage = ""
+        var failures: [(namespace: String, stage: String, message: String)] = []
+        for (namespace, result) in responses {
+            switch result {
+            case .success(let response):
+                if response.stage == "auth" {
+                    snapshots.removeAll()
+                    search = ""
+                    selected = nil
+                    stage = "auth"
+                    error = response.error
+                    project(newestFirst: newestFirst)
+                    return
+                }
+                if let snapshot = response.snapshot {
+                    // A complete response supersedes previous namespace snapshots.
+                    if namespace.isEmpty { snapshots.removeAll() }
+                    snapshots[namespace] = snapshot
+                } else {
+                    if response.stage == "rbac" {
+                        // The complete snapshot can no longer serve this namespace.
+                        if namespace.isEmpty {
+                            snapshots.removeAll()
+                            search = ""
+                        } else {
+                            snapshots[""] = nil
+                            snapshots[namespace] = nil
+                        }
+                    }
+                    failures.append((namespace, response.stage, response.error))
+                }
+            case .failure:
+                failures.append((namespace, "rpc", "读取列表失败，请稍后刷新。"))
             }
         }
-        updateItems()
+        // Keep active scopes and a few recent inactive scopes for offline navigation.
+        let inactive = snapshots.filter { !$0.key.isEmpty && !scopes.contains($0.key) }
+            .sorted { $0.value.updated > $1.value.updated }
+        for entry in inactive.dropFirst(3) { snapshots[entry.key] = nil }
+        if !failures.isEmpty {
+            stage = failures.contains { $0.stage == "rbac" } ? "rbac" : failures[0].stage
+            error =
+                scopes.count > 1
+                ? failures.map { "\($0.namespace) · \($0.message.isEmpty ? "无法读取" : $0.message)" }.joined(
+                    separator: "；")
+                : failures[0].message
+        }
+        project(newestFirst: newestFirst)
     }
 
-    private mutating func updateItems() {
-        updated = snapshot?.updated
-        items =
-            snapshots[namespace]?.items ?? snapshots[""]?.filter(namespace: namespace, search: "") ?? []
+    private mutating func project(newestFirst: Bool = false) {
+        let complete = snapshots[""]
+        if scopes == [""] {
+            projection = complete
+            updated = complete?.updated
+        } else {
+            let scoped = scopes.compactMap { snapshots[$0] }
+            let missing = Set(scopes.filter { snapshots[$0] == nil })
+            let fallback = missing.isEmpty ? nil : complete
+            let rows = scoped.flatMap(\.items) + (fallback?.items.filter { missing.contains($0.namespace) } ?? [])
+            var timestamps = scoped.map(\.updated)
+            if let date = fallback?.updated { timestamps.append(date) }
+            if Set(rows.map(\.id)).count != rows.count
+                || Set(rows.map({ $0.namespace + "/" + $0.name })).count != rows.count
+            {
+                // Refuse ambiguous identities across independent namespace responses.
+                snapshots.removeAll()
+                projection = nil
+                updated = nil
+                stage = "api"
+                error = "资源列表包含重复身份，请刷新。"
+            } else {
+                updated = timestamps.min()
+                projection =
+                    updated == nil
+                    ? nil
+                    : CatalogSnapshot(
+                        rows.sorted {
+                            if newestFirst && $0.created != $1.created { return $0.created > $1.created }
+                            if $0.name != $1.name { return $0.name < $1.name }
+                            return $0.namespace < $1.namespace
+                        })
+            }
+        }
         refilter()
     }
 
     private mutating func refilter() {
-        filtered = search.isEmpty ? items : snapshot?.filter(namespace: namespace, search: search) ?? []
+        filtered = projection?.filter(search: search) ?? []
         if let selected, !filtered.contains(where: { $0.id == selected }) { self.selected = nil }
     }
 }
@@ -149,8 +208,8 @@ struct CatalogResponse: Sendable {
         guard reply.error.isEmpty, reply.stage != "auth", reply.stage != "rbac" else {
             return Self(snapshot: nil, error: reply.error, stage: reply.stage)
         }
-        let scope = profile.namespace.isEmpty ? namespace : profile.namespace
         let cluster = CatalogScope.clusterWide(resource)
+        let scope = cluster ? "" : (profile.namespace.isEmpty ? namespace : profile.namespace)
         guard let rows = reply.items,
             rows.allSatisfy({
                 !$0.uid.isEmpty && !$0.name.isEmpty && $0.namespace.isEmpty == cluster

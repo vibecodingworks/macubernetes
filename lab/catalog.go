@@ -126,7 +126,9 @@ func (l *lab) catalog(id, path string, watch bool, send func(any), status func(i
 			status(http.StatusUnauthorized, "Unauthorized")
 			return true
 		}
-		if (mode == "catalog-forbidden" && name == "") || (mode == "document-forbidden" && name != "") {
+		scopedDeployment := mode == "catalog-deployment-scoped-list" && r.kind == "Deployment" &&
+			name == "" && (ns == "" || ns == "platform")
+		if scopedDeployment || (mode == "catalog-forbidden" && name == "") || (mode == "document-forbidden" && name != "") {
 			status(http.StatusForbidden, "Forbidden")
 			return true
 		}

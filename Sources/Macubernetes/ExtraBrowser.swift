@@ -50,32 +50,41 @@ private struct ExtraPage: View {
     let reloadID: UUID
     @LocalState private var listing = ExtraListing()
     @LocalState private var listingEpoch: UUID?
-    @LocalState private var namespace = ""
+    @LocalState private var listingScope: NamespaceListScope?
+    @LocalState private var seenNamespaces = Set<String>()
     @LocalState private var search = ""
     @LocalState private var selection: String?
     @LocalState private var loading = false
     @LocalState private var refresh = UUID()
     @LocalState private var revealID: RevealID?
-    @LocalState private var scopeInput = ""
-    @LocalState private var enterScope = false
     @FocusState private var focused: Bool
 
     private var helm: Bool { identity.route == .helm }
+    private var scope: NamespaceListScope {
+        NamespaceListScope(profile: s.profile, selection: s.resourceNamespaces)
+    }
+    private var canShowListing: Bool { listingEpoch == s.accessEpoch && listingScope == scope }
+    private var creationNamespace: String {
+        if !s.profile.namespace.isEmpty { return s.profile.namespace }
+        return s.resourceNamespaces.count == 1 ? s.resourceNamespaces.first ?? "" : ""
+    }
+
     private var current: Bool {
         s.isOnline && s.id == identity.session && store.selection == identity.session
             && identity.generation == s.connectionEpoch && s.route == identity.route
-            && s.currentDocument == nil
+            && s.selectedTab == nil
             && store.rpc.map(ObjectIdentifier.init) == identity.engine
     }
     private var selected: ExtraMetadata? {
-        guard listingEpoch == s.accessEpoch, let selection else { return nil }
+        guard canShowListing, let selection else { return nil }
         return listing.latest.first { $0.uid == selection }
     }
 
     var body: some View {
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let rows = listingEpoch == s.accessEpoch ? listing.latest.filter { $0.matches(term) } : []
+        let rows = canShowListing ? listing.latest.filter { $0.matches(term) } : []
         let token = refresh
+        let requestedScope = scope
         VStack(spacing: 0) {
             toolbar(rows.count)
             if !listing.error.isEmpty {
@@ -88,9 +97,9 @@ private struct ExtraPage: View {
                 empty(searching: !term.isEmpty)
             } else {
                 let epoch = s.accessEpoch
-                let scope = namespace
                 ExtraTable(rows: rows, helm: helm, selected: $selection) { item, action in
-                    guard current, !loading, token == refresh, scope == namespace, listingEpoch == epoch,
+                    guard current, !loading, token == refresh, requestedScope == scope, listingScope == scope,
+                        listingEpoch == epoch,
                         s.accessEpoch == epoch,
                         listing.latest.contains(where: {
                             $0.uid == item.uid && $0.name == item.name && $0.namespace == item.namespace
@@ -115,7 +124,8 @@ private struct ExtraPage: View {
                         SecretPanel(
                             item: item, client: rpc, profile: s.profile,
                             authorized: {
-                                current && id.matches(selection, epoch: s.accessEpoch) && revealID == id
+                                current && listingScope == scope && id.matches(selection, epoch: s.accessEpoch)
+                                    && revealID == id
                                     && NSApp.isActive
                                     && NSApp.keyWindow != nil
                             },
@@ -137,7 +147,7 @@ private struct ExtraPage: View {
                 }
             }
         }
-        .task(id: token) { await fetch(token) }
+        .task(id: token) { await fetch(token, requestedScope: requestedScope) }
         .onChange(of: s.accessEpoch) { _, _ in
             // A single request can lose authentication while the Pod watch stays online.
             // Invalidate locally without restarting the list task on another 401.
@@ -145,6 +155,7 @@ private struct ExtraPage: View {
             selection = nil
             loading = false
             listingEpoch = nil
+            seenNamespaces = []
             let message = listing.stage == "auth" ? listing.error : "访问权限已变化，请刷新列表。"
             listing = ExtraListing(error: message, stage: "auth")
         }
@@ -202,13 +213,12 @@ private struct ExtraPage: View {
     private func manage(_ action: OpaqueAction) {
         guard current, !helm, editor == nil, !loading else { return }
         hide()
+        let item = action == .create ? nil : selected
         editor = OpaqueEditor(
-            store: store, action: action, scope: namespace,
-            item: action == .create ? nil : selected)
+            store: store, action: action, scope: item?.namespace ?? creationNamespace, item: item)
     }
 
     private var management: some View {
-        let scope = s.profile.namespace.isEmpty ? namespace : s.profile.namespace
         let allowed = selected.map(OpaqueEditor.mayManage) ?? false
         return Menu {
             Button {
@@ -216,7 +226,7 @@ private struct ExtraPage: View {
             } label: {
                 Label("新建 Opaque Secret…", systemImage: "plus")
             }
-            .disabled(OpaqueEditor.protectedSpace(scope))
+            .disabled(OpaqueEditor.protectedSpace(creationNamespace))
             Divider()
             Button {
                 manage(.edit)
@@ -241,82 +251,66 @@ private struct ExtraPage: View {
         hide()
         selection = nil
         listingEpoch = nil
+        listingScope = nil
         listing = ExtraListing()
         refresh = UUID()
     }
 
     @MainActor
-    private func fetch(_ token: UUID) async {
-        guard current, let client = store.rpc else { return }
+    private func fetch(_ token: UUID, requestedScope: NamespaceListScope) async {
+        guard current, scope == requestedScope, let client = store.rpc else { return }
         let profile = s.profile
         let epoch = s.accessEpoch
-        let scope = namespace
         loading = true
         defer { if refresh == token { loading = false } }
         let result: ExtraListing
         do {
-            result = try await ExtraListing.read(client, profile: profile, namespace: scope, helm: helm)
+            result = try await ExtraListing.read(client, profile: profile, scope: requestedScope, helm: helm)
         } catch {
             result = ExtraListing(error: "未能读取元数据，请稍后刷新。", stage: "rpc")
         }
-        guard !Task.isCancelled, current, token == refresh, namespace == scope, s.profile == profile,
-            epoch == s.accessEpoch,
-            store.rpc === client
+        guard !Task.isCancelled, current, token == refresh, scope == requestedScope, s.profile == profile,
+            epoch == s.accessEpoch, store.rpc === client
         else { return }
-        if result.stage == "auth" { s.clearSensitiveSnapshots() }
+        if result.stage == "auth" {
+            s.clearSensitiveSnapshots()
+            return
+        }
         listingEpoch = epoch
+        listingScope = requestedScope
+        seenNamespaces.formUnion(result.latest.map(\.namespace))
         listing = result
-    }
-
-    private func choose(_ scope: String) {
-        guard scope != namespace, s.profile.namespace.isEmpty else { return }
-        namespace = scope
-        reload()
     }
 
     @ViewBuilder
     private var scopeMenu: some View {
         if !s.profile.namespace.isEmpty {
             Text(s.profile.namespace).foregroundStyle(.secondary).truncationMode(.middle)
+                .help("此连接仅访问命名空间 " + s.profile.namespace)
         } else {
-            let known = listingEpoch == s.accessEpoch ? listing.latest.map(\.namespace) : []
-            let spaces = Set(known).union(s.snapshot.namespaces)
-                .union(s.directory[.groups]?.items.map(\.name) ?? []).union([namespace]).filter {
-                    !$0.isEmpty
-                }
-                .sorted()
-            Menu {
-                Picker("命名空间", selection: Binding(get: { namespace }, set: choose)) {
-                    Text("全部命名空间").tag("")
-                    ForEach(spaces, id: \.self) { Text($0).tag($0) }
-                }.pickerStyle(.inline)
-                Divider()
-                Button("指定命名空间…") {
-                    scopeInput = namespace
-                    enterScope = true
-                }
-            } label: {
-                Text(namespace.isEmpty ? "全部命名空间" : namespace).truncationMode(.middle)
-            }
-            .menuStyle(.borderlessButton).frame(width: 125).disabled(!current)
-            .alert("指定命名空间", isPresented: $enterScope) {
-                TextField("例如 default", text: $scopeInput)
-                Button("取消", role: .cancel) {}
-                Button("查看") { choose(scopeInput) }
-                    .disabled(
-                        scopeInput.utf8.count > 63
-                            || scopeInput.range(
-                                of: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", options: .regularExpression)
-                                == nil
-                    )
-            }
+            let epoch = s.accessEpoch
+            ResourceNamespacePicker(
+                options: seenNamespaces.union(s.resourceNamespaceOptions).sorted(),
+                selection: Binding(
+                    get: { s.resourceNamespaces },
+                    set: { namespaces in
+                        guard s.id == identity.session, store.selection == s.id, s.route == identity.route,
+                            s.selectedTab == nil, s.accessEpoch == epoch, namespaces != s.resourceNamespaces
+                        else { return }
+                        s.setResourceNamespaces(namespaces)
+                        reload()
+                    }),
+                loadOptions: { await store.loadResourceNamespaces(in: s, route: identity.route) },
+                accessibilityID: helm ? "helm.namespaces" : "secrets.namespaces", allowsManualEntry: true
+            )
+            .id(epoch)
         }
     }
 
     private func toolbar(_ count: Int) -> some View {
         HStack(spacing: 8) {
             Text(helm ? "Helm Releases" : "Secrets").font(.system(size: 13, weight: .medium))
-            if current && !loading && listing.error.isEmpty {
+            if current && !loading && canShowListing {
                 Text("\(count)").foregroundStyle(.secondary)
             }
             scopeMenu

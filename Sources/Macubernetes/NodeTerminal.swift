@@ -100,7 +100,8 @@ struct NodeTerminalOrigin: Equatable {
 
 extension Workspace {
     func setNodeSSHTarget(_ target: NodeSSHTarget?, origin: NodeTerminalOrigin, node: ResourceRow) {
-        guard let session = current, session.route == .nodes, origin.contains(node, in: session),
+        guard let session = current, session.route == .nodes, session.selectedTab == nil,
+            origin.contains(node, in: session),
             target?.valid != false
         else { return }
         nodeSSH.set(target, profile: session.profile, node: node)
@@ -119,13 +120,15 @@ extension Workspace {
         }
         let terminal = NodeTerminal(owner: self, origin: origin, node: node, target: target, rpc: rpc)
         nodeTerminals[terminal.id] = terminal
+        selectWorkspaceShell(terminal.id, instance: session.id)
         terminal.open()
         return terminal
     }
 }
 
-@MainActor final class NodeTerminal: NSObject, ObservableObject, NSWindowDelegate {
+@MainActor final class NodeTerminal: ObservableObject {
     let id = UUID()
+    let opened = ContinuousClock.now
     let origin: NodeTerminalOrigin
     let node: ResourceRow
     let target: NodeSSHTarget
@@ -134,7 +137,7 @@ extension Workspace {
     private weak var owner: Workspace?
     private var opener: Task<Void, Never>?
     private var invalidated = false
-    private(set) var window: NSWindow?
+    private var discarding = false
     @Published private(set) var message = "正在核对节点身份…"
     @Published private(set) var ended = false
 
@@ -147,25 +150,6 @@ extension Workspace {
     }
 
     func open() {
-        let panel = NSWindow(
-            contentRect: .zero, styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered,
-            defer: false)
-        panel.title = "节点 SSH · \(origin.profile.name) / \(node.name)"
-        panel.isReleasedWhenClosed = false
-        panel.delegate = self
-        let host = NSHostingView(rootView: NodeTerminalView(terminal: self))
-        host.sizingOptions = []
-        panel.contentView = host
-        panel.contentMinSize = NSSize(width: 580, height: 310)
-        panel.setContentSize(NSSize(width: 865, height: 522))
-        panel.center()
-        window = panel
-        if qaMode {
-            panel.setFrameOrigin(NSPoint(x: -16000, y: -16000))
-            panel.orderBack(nil)
-        } else {
-            panel.makeKeyAndOrderFront(nil)
-        }
         shell.onExit = { [weak self] in self?.finish("SSH 已退出。", clear: false) }
         opener = Task { [weak self] in
             guard let self, let uid = node.uid else { return }
@@ -179,14 +163,15 @@ extension Workspace {
                 if !reply.error.isEmpty {
                     finish(reply.error)
                     if reply.stage == "auth", let owner,
-                        let i = owner.sessions.firstIndex(where: { origin.matches($0) })
+                        let i = owner.sessions.firstIndex(where: { self.origin.matches($0) })
                     {
                         owner.sessions[i].clearSensitiveSnapshots()
                     }
                     return
                 }
-                try shell.startSSH(target)
+                try shell.startSSH(target, focus: false)
                 message = "OpenSSH · 严格校验主机密钥"
+                focusIfActive()
             } catch {
                 if !Task.isCancelled { finish("未能打开节点终端，请检查连接和 SSH 配置。") }
             }
@@ -194,6 +179,15 @@ extension Workspace {
     }
 
     func verify(_ sessions: [Session]) {
+        if !sessions.contains(where: {
+            $0.profile == origin.profile && $0.accessEpoch == origin.accessEpoch
+        }) {
+            guard !discarding else { return }
+            discarding = true
+            invalidate("目标或权限已变化，会话已清除。")
+            DispatchQueue.main.async { [weak self] in self?.close() }
+            return
+        }
         if owner?.rpc !== rpc || !sessions.contains(where: { origin.contains(node, in: $0) })
             || owner?.nodeSSH.target(profile: origin.profile, node: node) != target
         {
@@ -221,11 +215,19 @@ extension Workspace {
         shell.stop(clear: clear)
     }
 
-    func windowWillClose(_ notification: Notification) {
-        finish("窗口已关闭")
-        window?.contentView = nil
-        window = nil
-        owner?.nodeTerminals.removeValue(forKey: id)
+    func close() {
+        finish("标签已关闭")
+        guard owner?.nodeTerminals.removeValue(forKey: id) != nil else { return }
+        owner?.clearWorkspaceShellSelection(id, instance: origin.profile.id)
+    }
+
+    func focusIfActive() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !ended, owner?.selection == origin.profile.id, owner?.current?.selectedTab == id,
+                let window = shell.view.window, window.isKeyWindow
+            else { return }
+            window.makeFirstResponder(shell.view)
+        }
     }
 }
 
@@ -233,7 +235,7 @@ private struct NodeIdentityReply: Decodable {
     let stage, error: String
 }
 
-private struct NodeTerminalView: View {
+struct NodeTerminalView: View {
     @ObservedObject var terminal: NodeTerminal
 
     var body: some View {
@@ -244,7 +246,7 @@ private struct NodeTerminalView: View {
                 Text(terminal.target.host).monospaced().foregroundStyle(.secondary)
                 Spacer()
                 Text(terminal.message).foregroundStyle(.secondary).textSelection(.enabled)
-                if terminal.ended { Button("关闭") { terminal.window?.close() }.controlSize(.small) }
+                if terminal.ended { Button("关闭") { terminal.close() }.controlSize(.small) }
             }.font(.system(size: 12)).lineLimit(1).padding(.horizontal, 15).frame(height: 38)
             Divider()
             ContextSurface(shell: terminal.shell)
@@ -252,5 +254,6 @@ private struct NodeTerminalView: View {
                 .background(Color(nsColor: terminal.shell.view.nativeBackgroundColor))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }.background(Color(nsColor: .windowBackgroundColor))
+            .accessibilityIdentifier("workspace.node-shell").onAppear { terminal.focusIfActive() }
     }
 }
