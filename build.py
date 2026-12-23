@@ -8,6 +8,7 @@ from xml.etree import ElementTree as ET
 ROOT = Path(__file__).resolve().parent
 SITE = 'https://vibecodingworks.github.io/macubernetes/'
 REPO = 'https://github.com/vibecodingworks/macubernetes'
+RELEASE_VERSION = '0.4.2'
 PAGES = {'zh-CN': '', 'en': 'en/'}
 COPY = {
     'zh-CN': (
@@ -55,18 +56,21 @@ def localize(lang):
 
 
 def structured_data(body, url, description):
-    latest = f'{REPO}/releases/latest'
+    release = f'{REPO}/releases'
+    notes_url = f'{release}/tag/v{RELEASE_VERSION}'
+    expected_downloads = {arch: f'{release}/download/v{RELEASE_VERSION}/Macubernetes-{RELEASE_VERSION}-macOS-{arch}.dmg'
+                          for arch in ['arm64', 'x86_64']}
     downloads = [a for a in body.iter('a') if 'data-download-arch' in a.attrib]
+    actual_downloads = {a.get('data-download-arch'): a.get('href') for a in downloads}
     release_notes = body.find(".//*[@id='release-notes']")
-    if (sorted(a.get('data-download-arch') for a in downloads) != ['arm64', 'x86_64']
-            or any(a.get('href') != latest for a in downloads)
-            or release_notes is None or release_notes.get('href') != latest):
-        raise ValueError('Download and release notes links must follow GitHub Latest')
+    if (len(downloads) != len(expected_downloads) or actual_downloads != expected_downloads
+            or release_notes is None or release_notes.get('href') != notes_url):
+        raise ValueError(f'The homepage must link to the public release and both DMGs for {RELEASE_VERSION}')
     app = {
         '@type': 'SoftwareApplication', '@id': SITE + '#app', 'name': 'Macubernetes',
         'url': SITE, 'sameAs': REPO, 'description': description,
         'applicationCategory': 'DeveloperApplication', 'operatingSystem': 'macOS 15+',
-        'softwareVersion': '0.4.2', 'downloadUrl': latest, 'releaseNotes': latest,
+        'softwareVersion': RELEASE_VERSION, 'downloadUrl': notes_url, 'releaseNotes': notes_url,
         'image': SITE + 'assets/Macubernetes-Apple-Helm.png',
         'screenshot': SITE + 'assets/build-15/pod-workspace.png',
     }
