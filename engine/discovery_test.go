@@ -213,3 +213,35 @@ func TestManagedReferencesAndConsent(t *testing.T) {
 		t.Fatal("relative exec with no base allowed")
 	}
 }
+
+func TestManagedCopyMatchesLegacySizeAndSurvivesRemoval(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config")
+	// Older file references allow 8 MiB. Preserve that capacity on import.
+	const limit = 8 << 20
+	body := localConfigText + "    token: imported-only\n#"
+	text := body + strings.Repeat("a", limit-len(body))
+	writeTestSource(t, path, text, 0400)
+	found, err := discoverDirectory(t.Context(), dir)
+	if err != nil || len(found) != 1 || found[0].Contexts != 2 {
+		t.Fatal("valid legacy configuration not offered for import", err)
+	}
+	before, err := Inspect(Profile{File: path})
+	if err != nil || len(before) != 2 {
+		t.Fatal("legacy inspection failed", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	for _, base := range []string{dir, ""} {
+		p := Profile{File: "managed://copy", ConfigText: text, BaseDir: base}
+		after, err := Inspect(p)
+		if err != nil || !reflect.DeepEqual(before, after) {
+			t.Fatal("file import and paste must preserve the same contexts", err)
+		}
+		resolved, bad := resolve(t.Context(), p)
+		if bad != nil || resolved.cfg.BearerToken != "imported-only" {
+			t.Fatal("standalone copy changed identity", bad)
+		}
+	}
+}

@@ -212,6 +212,7 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 		w.(http.Flusher).Flush()
 		timer := time.NewTicker(500 * time.Millisecond)
 		defer timer.Stop()
+		absent := mode == "logs-deleted"
 		for {
 			select {
 			case <-r.Context().Done():
@@ -225,21 +226,29 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 				case "api-down", "target-down", "gone", "forbidden", "unauthorized", "ssh-down":
 					return
 				}
-				if cur := l.rev(); cur > rev {
-					rev = cur
-					if ns == "" || ns == "default" {
-						if err := json.NewEncoder(w).Encode(obj{"type": "MODIFIED", "object": l.pod(id, 0, rev)}); err != nil {
-							return
-						}
-						w.(http.Flusher).Flush()
-					}
+				if ns != "" && ns != "default" {
+					continue
 				}
+				kind, cur := "MODIFIED", l.rev()
+				switch {
+				case !absent && m == "logs-deleted":
+					kind, absent = "DELETED", true
+				case absent && m != "logs-deleted":
+					kind, absent = "ADDED", false
+				case absent || cur <= rev:
+					continue
+				}
+				rev = max(cur, rev+1)
+				if err := json.NewEncoder(w).Encode(obj{"type": kind, "object": l.pod(id, 0, rev)}); err != nil {
+					return
+				}
+				w.(http.Flusher).Flush()
 			}
 		}
 	}
 	if len(parts) >= 6 {
 		for i := 0; i < l.n; i++ {
-			if podNamespace(i) != ns || podName(id, i) != parts[5] {
+			if (i == 0 && mode == "logs-deleted") || podNamespace(i) != ns || podName(id, i) != parts[5] {
 				continue
 			}
 			pod := l.pod(id, i, rev)
@@ -262,7 +271,7 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 	}
 	items := []obj{}
 	for i := 0; i < l.n; i++ {
-		if ns == "" || podNamespace(i) == ns {
+		if (i != 0 || mode != "logs-deleted") && (ns == "" || podNamespace(i) == ns) {
 			items = append(items, l.pod(id, i, rev))
 		}
 	}

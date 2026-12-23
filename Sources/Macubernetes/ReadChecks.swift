@@ -73,7 +73,22 @@ extension AppDelegate {
                     w.current?.currentDocument?.body.contains("kind: Deployment") == true
                 }
                 try await Task.sleep(for: .milliseconds(230))
+                try checkYAMLLexer()
                 try snapshot("yaml")
+                guard let reader = YAMLTextView.inWindow(window), let page = reader.page,
+                    let row = page.source.lines.firstIndex(where: { $0.foldEnd != nil && $0.key == "metadata" })
+                else { throw Failure("YAML reader") }
+                print("SAMPLE editor frame", reader.frame, reader.visibleRect, reader.gutter?.frame ?? .zero)
+                let intact = reader.string
+                reader.fold(row)
+                guard reader.string != intact && reader.raw == intact && w.current?.currentDocument?.body == intact
+                else { throw Failure("fold edited YAML") }
+                reader.expand()
+                guard reader.string == intact else { throw Failure("expand") }
+                reader.jump(5)
+                guard reader.selectedRow == 4 else { throw Failure("YAML jump") }
+                print("PASS YAML line navigation, folding, integrity and syntax")
+
             }
         }
         print("PASS 19 resource types and Deployment YAML")
@@ -83,7 +98,25 @@ extension AppDelegate {
         }
         w.sessions[0].open(pod, logs: false)
         try await wait("Pod YAML") { w.current?.currentDocument?.body.contains("kind: Pod") == true }
+        w.sessions[0].toggleBottomPane()
+        try await wait("docked output") { w.current?.dockedLog?.body.contains("/api-gateway current") == true }
+        guard w.current?.currentDocument?.isLog == false, let dock = w.current?.dockedLog, dock.uid == pod.uid
+        else { throw Failure("cross-Pod dock") }
+        try await Task.sleep(for: .milliseconds(350))
+        if let podYAML = YAMLTextView.inWindow(window) {
+            podYAML.jump(7)
+        }
+        try await Task.sleep(for: .milliseconds(120))
+        try snapshot("pod-workspace")
+        window.appearance = NSAppearance(named: .darkAqua)
+        try await Task.sleep(for: .milliseconds(330))
+        try snapshot("pod-workspace-dark")
+        window.appearance = NSAppearance(named: .aqua)
         w.sessions[0].open(pod, logs: true)
+        guard w.current?.currentDocument?.id == dock.id, w.current?.dockedLog == nil else {
+            throw Failure("log expansion")
+        }
+        print("PASS Pod YAML and linked console, reused stream tab")
         try await wait("first container") {
             w.current?.currentDocument?.body.contains("/api-gateway current") == true
         }
@@ -92,6 +125,7 @@ extension AppDelegate {
         guard let index = w.sessions[0].documents.firstIndex(where: { $0.isLog }) else {
             throw Failure("no log tab")
         }
+        try await checkConsole(index)
         let old = w.sessions[0].documents[index]
         w.sessions[0].documents[index].container = "proxy"
         w.sessions[0].documents[index].previous = true

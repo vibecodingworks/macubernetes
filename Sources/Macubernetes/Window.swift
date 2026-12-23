@@ -74,7 +74,7 @@ struct MainWindow: View {
         VStack(spacing: 15) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 88, height: 88)
             Text("Macubernetes").font(.largeTitle.weight(.semibold))
-            Text(store.labStatus.isEmpty ? "选择本机 kubeconfig，或维护一份独立配置。" : store.labStatus)
+            Text(store.labStatus.isEmpty ? "从本机导入 kubeconfig，或直接粘贴配置内容。" : store.labStatus)
                 .foregroundStyle(
                     .secondary)
             HStack {
@@ -94,10 +94,19 @@ struct MainWindow: View {
             }
             if let i = store.index, let s = store.current {
                 HStack(spacing: 4) {
-                    IconAction(s.active ? "stop.fill" : "play.fill", s.active ? "断开连接" : "连接集群") {
-                        if s.active { store.pause(s.id) } else { store.connect(s.id) }
+                    if s.active {
+                        IconAction("arrow.clockwise", "重新连接") { store.connect(s.id) }
+                    } else {
+                        IconAction("play.fill", "连接集群") { store.connect(s.id) }
                     }
-                    IconAction("arrow.clockwise", "重新连接") { store.connect(s.id) }
+                    Divider().frame(height: 14)
+                    Button {
+                        store.openTerminal(s)
+                    } label: {
+                        Label("终端", systemImage: "terminal").font(.system(size: 12, weight: .medium))
+                            .padding(.horizontal, 6).frame(height: 26).contentShape(Rectangle())
+                    }.buttonStyle(HoverAction()).fixedSize().disabled(!s.isOnline)
+                        .help("在本机打开此实例的 kubectl 终端  ⌘T")
                 }.padding(.horizontal, 5).frame(height: 32).liquidSurface()
                 Text(s.profile.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     .truncationMode(.middle).help(s.profile.context)
@@ -124,6 +133,12 @@ struct MainWindow: View {
                             DetailRow("最近同步", clockStamp(s.updated))
                             Divider()
                             HStack {
+                                if s.active {
+                                    Button("断开连接") {
+                                        showingConnection = false
+                                        store.pause(s.id)
+                                    }
+                                }
                                 Button("连接信息") {
                                     showingConnection = false
                                     store.sessions[i].route = .connection
@@ -166,9 +181,9 @@ struct MainWindow: View {
                                 }.padding(8).frame(width: 190)
                             }
                     }
-                    IconAction("rectangle.bottomthird.inset.filled", "诊断面板  ⌘J") {
-                        store.sessions[i].showDock.toggle()
-                    }.foregroundStyle(s.showDock ? Color.accentColor : Color.primary)
+                    IconAction("rectangle.bottomthird.inset.filled", "底部控制台  ⌘J") {
+                        store.sessions[i].toggleBottomPane()
+                    }.foregroundStyle(s.dockedLog != nil || s.showDock ? Color.accentColor : Color.primary)
                     if s.route == .pods && s.selectedTab == nil {
                         IconAction("sidebar.right", "检查器  ⌥⌘0") { store.sessions[i].showInspector.toggle() }
                     }

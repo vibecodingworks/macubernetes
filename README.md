@@ -24,10 +24,9 @@ Macubernetes 是一个原生 macOS Kubernetes 客户端。选择实例后，可�
 
 按 ⌘N 添加实例。所有实例默认平铺。右键实例选择 **移到文件夹** 可以创建或选择分组。删除文件夹时，实例回到根列表，连接和配置保留。[查看文件夹示例](docs/screenshots/folder.png)
 
-| 来源 | 读取与保存方式 |
-| --- | --- |
-| 本机文件 | 打开添加窗口时只读识别 `~/.kube` 顶层的常规配置文件，优先检查 `config`，跳过隐藏项、子目录和符号链接。也可手动选文件。应用只保存引用和所选 Context。 |
-| 独立配置 | 导入副本或粘贴 YAML，解析并选择 Context。单份上限 2 MiB，使用 AES-GCM 加密保存在应用目录，密钥由 macOS 钥匙串管理。编辑和移除只影响应用内副本。导入时保留相对路径基准，外部证书、私钥和其他引用文件仍需可用。 |
+在[添加集群](docs/screenshots/add.png)中直接粘贴 kubeconfig，或从「从本机导入」菜单选择文件。应用只读识别 `~/.kube` 顶层的常规配置文件，优先检查 `config`，跳过隐藏项、子目录和符号链接。也可手动选择其他文件。
+
+[自动识别 Context](docs/screenshots/add-imported.png) 后，核对服务器和身份，点击「保存并连接」。文件导入和粘贴均生成一份独立副本，单份最多 8 MiB。应用使用 AES-GCM 加密保存，密钥由 macOS 钥匙串管理。源文件更新后需重新导入。原文件不会随编辑或删除而改变。旧版保存的文件引用在下次编辑并保存时转为副本。文件导入保留相对路径基准，外部证书、私钥和其他引用文件仍需可用。
 
 应用不调用 kubectl 切换 Context，不向 `~/.kube` 写入配置。自动发现不会合并 `KUBECONFIG` 指向的文件。只使用可信配置，外部认证程序和 OpenSSH 配置可能执行本机命令。外部认证插件需要本次启动单独授权。连接名称、路径、Context、SSH 主机和其他连接参数以明文保存在 `~/Library/Application Support/Macubernetes/connections.json`。不要在这些字段中输入秘密，也不要分享这个文件。独立配置密文保存在同一目录的 `Configurations` 下。
 
@@ -40,7 +39,9 @@ Macubernetes 是一个原生 macOS Kubernetes 客户端。选择实例后，可�
 | 快捷键 | 操作 |
 | --- | --- |
 | ⌘0 / ⌥⌘0 | 显示或隐藏导航器 / Pod 检查器 |
-| ⌘J | 显示或隐藏诊断面板 |
+| ⌘J | 在 Pod YAML 中显示或隐藏日志，其他页面切换诊断面板 |
+| ⌘T | 打开当前实例的本机终端 |
+| ⌘L | 在 YAML 中跳转到指定行 |
 | ⌘1 至 ⌘9 | 按实例顺序切换，包括自定义文件夹中的实例 |
 | ⌘F | 筛选当前资源或查找文档内容 |
 | ⌘{ / ⌘} | 上一个或下一个标签 |
@@ -54,7 +55,7 @@ Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Node
 
 工作负载支持 [Deployments](docs/screenshots/deployments.png)、StatefulSets、DaemonSets、ReplicaSets、Jobs、CronJobs。网络支持 Services 和 Ingresses。Events 独立显示事件。资源页按实例和命名空间隔离，按 ⌘R 获取新快照。支持双击资源打开[只读 YAML](docs/screenshots/yaml.png)，预览最多 2 MiB，部分字段已遮盖。请勿将预览直接用于部署。
 
-双击 Pod 打开[日志](docs/screenshots/logs.png)，可切换容器、上一实例、最近行数和自动刷新。自动刷新仅在标签可见时每 5 秒读取一次。每次最多 2,000 行、1 MiB。识别出的敏感内容会遮盖，业务自定义信息仍可能出现在快照里。分享前请检查。断线时可重看[上一次读取的内容](docs/screenshots/frozen.png)。已打开的标签按 UID 识别资源，同名重建后的对象需要重新打开。
+双击 Pod 打开[日志](docs/screenshots/logs.png)，可切换容器、上一实例、最近行数和实时跟随。日志支持 ANSI 彩色输出、级别筛选和文字查找。选中文字时保持画面稳定。每个日志窗口最多保留 2,000 行、1 MiB。识别出的敏感内容会遮盖，业务自定义信息仍可能出现在快照里。分享前请检查。断线时可重看[上一次读取的内容](docs/screenshots/frozen.png)。已打开的标签按 UID 识别资源，同名重建后的对象需要重新打开。
 
 每个实例支持 12 个只读文档标签。右键标签可关闭其他或全部标签。正常退出时记住窗口与面板尺寸、资源导航展开状态、当前实例和资源页。日志、资源内容、筛选词和文档标签不会写入布局偏好。
 
@@ -66,7 +67,13 @@ Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Node
 
 两个窗口固定实例、命名空间和 Pod UID。断开连接、目标被替换或关闭窗口时，客户端停止流，不会自动重发输入。断开后远端进程是否继续工作取决于容器和命令。代理须支持 SPDY 升级。
 
-[Pod Metrics](docs/screenshots/metrics.png) 汇总容器 CPU 和内存，依赖 metrics.k8s.io。配置与存储包括 ConfigMaps、PVC、PV 和 StorageClasses。访问控制包括 Roles、RoleBindings、ClusterRoles、ClusterRoleBindings。CRD 页面显示定义及服务版本。受限命名空间下部分集群范围视图不可用，ConfigMap 内容按键名遮盖。
+[Pod Metrics](docs/screenshots/metrics.png) 汇总容器 CPU 和内存，依赖 metrics.k8s.io。配置与存储包括 ConfigMaps、Secrets、PVC、PV 和 StorageClasses。访问控制包括 Roles、RoleBindings、ClusterRoles、ClusterRoleBindings。CRD 页面显示定义及服务版本。受限命名空间下部分集群范围视图不可用，ConfigMap 内容按键名遮盖。
+
+### 0.4.0 候选版
+
+选中在线实例，按 ⌘T 打开[本机 zsh 终端](docs/screenshots/context-terminal.png)。终端使用临时 HOME 和专属 kubeconfig，复用当前连接，切换实例不改变已有终端的目标。需自行安装 `kubectl`。关闭或断开后清理临时目录。命令使用当前用户的本机和集群权限，写操作不会经过图形界面的确认流程。
+
+Pod 的 [YAML 与日志](docs/screenshots/pod-workspace-dark.png) 可以同屏查看。已有的 Deployment、StatefulSet、DaemonSet 支持受控变更。Secrets 列表支持普通可变 Opaque 对象的管理。请阅读[试用指南与操作边界](docs/M3.md)及[验收记录](docs/ACCEPTANCE-M3.md)。
 
 ## 从源码构建
 

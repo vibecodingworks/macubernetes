@@ -1,0 +1,242 @@
+import AppKit
+import SwiftUI
+import Transport
+
+struct YAMLDiagnostic: Decodable, Equatable {
+    let line, column: Int
+    let message: String
+    static func check(_ text: String, via rpc: EngineRPC) async throws -> YAMLDiagnostic {
+        let data = try JSONEncoder().encode(["yaml": text])
+        try Task.checkCancellation()
+        let response = try await rpc.call("lintYAML", String(decoding: data, as: UTF8.self), timeout: 3)
+        return try JSONDecoder().decode(Self.self, from: Data(response.utf8))
+    }
+}
+
+@MainActor final class YAMLNavigation: ObservableObject {
+    weak var editor: YAMLTextView?
+    @Published var line = 1
+    @Published var column = 1
+    @Published var path = [String]()
+    @Published var issue: YAMLDiagnostic? { didSet { editor?.issue = issue } }
+    func position(line: Int, column: Int, path: [String]) {
+        if self.line != line { self.line = line }
+        if self.column != column { self.column = column }
+        if self.path != path { self.path = path }
+    }
+}
+
+struct YAMLWorkbench: View {
+    @Binding var text: String
+    let editable: Bool
+    let rpc: EngineRPC?
+    @StateObject private var navigation = YAMLNavigation()
+    @LocalState private var destination = ""
+    @LocalState private var jumping = false
+    @LocalState private var validating = false
+    @LocalState private var lintUnavailable = false
+    @AppStorage("editor.wrap") private var wrap = false
+    @AppStorage("editor.size") private var size = 13
+
+    var body: some View {
+        VStack(spacing: 0) {
+            YAMLNative(text: $text, editable: editable, nav: navigation, wrap: wrap, size: max(10, min(size, 22)))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let problem = navigation.issue {
+                Divider()
+                Button {
+                    navigation.editor?.jump(problem.line, column: problem.column)
+                } label: {
+                    Label("第 \(problem.line) 行  " + problem.message, systemImage: "exclamationmark.octagon.fill")
+                        .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12).frame(height: 27).contentShape(Rectangle())
+                }.buttonStyle(.plain).font(.callout).foregroundStyle(.red).help("跳到问题附近")
+            }
+            Divider()
+            HStack(spacing: 10) {
+                if editable {
+                    if validating {
+                        ProgressView().controlSize(.mini)
+                    } else if navigation.issue == nil {
+                        Label(
+                            lintUnavailable ? "无法检查" : "语法检查通过",
+                            systemImage: lintUnavailable ? "questionmark.circle" : "checkmark.circle")
+                    }
+                } else {
+                    Label("只读", systemImage: "lock").help("只读快照，已隐藏部分敏感字段")
+                }
+                Divider().frame(height: 12)
+                Text(navigation.path.joined(separator: "  ›  ")).lineLimit(1).truncationMode(.head)
+                    .font(.system(size: 11.5, design: .monospaced))
+                Spacer(minLength: 0)
+                Button("行 \(navigation.line)  列 \(navigation.column)") {
+                    destination = ""
+                    jumping = true
+                }
+                .buttonStyle(.plain).monospacedDigit().fixedSize().help("跳转到行  ⌘L")
+                .popover(isPresented: $jumping) {
+                    HStack {
+                        TextField("行号", text: $destination).frame(width: 88).onSubmit(jump)
+                        Button("跳转", action: jump).disabled(Int(destination) == nil)
+                    }.padding(12)
+                }
+                Divider().frame(height: 12)
+                Button {
+                    navigation.editor?.showSearch()
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .buttonStyle(.plain).help("查找  ⌘F").accessibilityLabel("查找")
+                Menu {
+                    Button("跳转到行…") {
+                        destination = ""
+                        jumping = true
+                    }
+                    Button("查找…") { navigation.editor?.showSearch() }
+                    if editable {
+                        Button("查找与替换…") { navigation.editor?.showSearch(replace: true) }
+                        Button("增加缩进") { navigation.editor?.shift(false) }
+                        Button("减少缩进") { navigation.editor?.shift(true) }
+                    } else {
+                        Button("展开全部") { navigation.editor?.expand() }
+                    }
+                    Divider()
+                    Toggle("自动换行", isOn: $wrap)
+                    Picker("字号", selection: $size) {
+                        ForEach([11, 12, 13, 14, 15, 16, 18, 20], id: \.self) { Text("\($0) pt").tag($0) }
+                    }
+                    Divider()
+                    Button("复制完整 YAML") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(text, forType: .string)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.system(size: 14))
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("编辑器选项")
+            }.controlSize(.small).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                .padding(.horizontal, 13).frame(height: 28)
+        }
+        .task(id: editable ? text : "") { await lint() }
+        .onReceive(NotificationCenter.default.publisher(for: .yamlJump)) { signal in
+            guard let item = signal.object as? YAMLTextView, navigation.editor === item else { return }
+            destination = ""
+            jumping = true
+        }
+    }
+    private func jump() {
+        guard let n = Int(destination), n > 0 else { return }
+        jumping = false
+        navigation.editor?.jump(n)
+    }
+    @MainActor private func lint() async {
+        guard editable, let rpc else { return }
+        let raw = text
+        navigation.issue = nil
+        validating = true
+        lintUnavailable = false
+        do {
+            try await Task.sleep(for: .milliseconds(320))
+            let issue: YAMLDiagnostic
+            if raw.utf8.count > 512 * 1024 {
+                issue = YAMLDiagnostic(line: 1, column: 1, message: "YAML 不能超过 512 KiB")
+            } else {
+                issue = try await YAMLDiagnostic.check(raw, via: rpc)
+            }
+            try Task.checkCancellation()
+            guard raw.utf8.elementsEqual(text.utf8) else { return }
+            navigation.issue = issue.message.isEmpty ? nil : issue
+        } catch {
+            if Task.isCancelled { return }
+            lintUnavailable = true
+        }
+        validating = false
+    }
+}
+
+extension Notification.Name { static let yamlJump = Notification.Name("MacubernetesJumpToLine") }
+
+private struct YAMLNative: NSViewRepresentable {
+    @Binding var text: String
+    let editable: Bool
+    let nav: YAMLNavigation
+    let wrap: Bool
+    let size: Int
+
+    @MainActor final class Coordinator: NSObject {
+        weak var editor: YAMLTextView?
+        @objc func selection() { editor?.selectionChanged() }
+        @objc func scrolled() { editor?.refresh() }
+        deinit { NotificationCenter.default.removeObserver(self) }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.clipsToBounds = true
+        scroll.contentView.clipsToBounds = true
+        scroll.borderType = .noBorder
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.backgroundColor = .textBackgroundColor
+        let storage = NSTextStorage()
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(containerSize: NSSize(width: 1000, height: CGFloat.greatestFiniteMagnitude))
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        container.lineFragmentPadding = 0
+        let editor = YAMLTextView(frame: scroll.contentView.bounds, textContainer: container)
+        editor.clipsToBounds = true
+        editor.isEditable = editable
+        editor.isSelectable = true
+        editor.isRichText = false
+        editor.usesFindBar = true
+        editor.isIncrementalSearchingEnabled = true
+        editor.allowsUndo = editable
+        editor.isAutomaticQuoteSubstitutionEnabled = false
+        editor.isAutomaticDashSubstitutionEnabled = false
+        editor.isAutomaticTextReplacementEnabled = false
+        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.isContinuousSpellCheckingEnabled = false
+        editor.isAutomaticLinkDetectionEnabled = false
+        editor.isAutomaticDataDetectionEnabled = false
+        editor.isVerticallyResizable = true
+        editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        editor.textContainerInset = NSSize(width: 10, height: 10)
+        editor.setAccessibilityLabel(editable ? "编辑 YAML" : "只读 YAML")
+        editor.navigation = nav
+        nav.editor = editor
+        context.coordinator.editor = editor
+        scroll.documentView = editor
+        let gutter = YAMLGutter(scrollView: scroll, orientation: .verticalRuler)
+        gutter.clipsToBounds = true
+        gutter.editor = editor
+        gutter.clientView = editor
+        gutter.ruleThickness = 58
+        editor.gutter = gutter
+        scroll.verticalRulerView = gutter
+        scroll.hasVerticalRuler = true
+        scroll.rulersVisible = true
+        scroll.contentView.postsBoundsChangedNotifications = true
+        let center = NotificationCenter.default
+        center.addObserver(
+            context.coordinator, selector: #selector(Coordinator.selection),
+            name: NSTextView.didChangeSelectionNotification, object: editor)
+        center.addObserver(
+            context.coordinator, selector: #selector(Coordinator.scrolled),
+            name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        center.addObserver(
+            context.coordinator, selector: #selector(Coordinator.scrolled), name: NSView.frameDidChangeNotification,
+            object: scroll.contentView)
+        return scroll
+    }
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let editor = context.coordinator.editor else { return }
+        if editable { editor.change = { value in self.text = value } }
+        editor.configure(wrap: wrap, size: size)
+        if !editor.hasMarkedText() { editor.load(text) }
+    }
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
+        coordinator.editor?.change = nil
+        NotificationCenter.default.removeObserver(coordinator)
+    }
+}

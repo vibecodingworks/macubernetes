@@ -1,0 +1,83 @@
+import AppKit
+
+extension AppDelegate {
+    /// Look only inside the hidden, isolated lab window used by --self-check.
+    func checkConsole(_ index: Int) async throws {
+        let store = workspace
+        guard qaMode, store.sessions.first?.profile.demo == true, store.sessions[0].documents[index].follows else {
+            throw Failure("isolated log console")
+        }
+        try checkLogDecoder()
+        func textView(_ root: NSView?) -> NSTextView? {
+            guard let root else { return nil }
+            if root.identifier?.rawValue == "containerOutput" { return root as? NSTextView }
+            for child in root.subviews { if let result = textView(child) { return result } }
+            return nil
+        }
+        func wait(_ name: String, _ predicate: (NSTextView) -> Bool) async throws -> NSTextView {
+            for _ in 0..<140 {
+                if let t = textView(window.contentView), predicate(t) { return t }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw Failure("console " + name)
+        }
+        let view = try await wait("live log with ANSI") { t in
+            t.string.contains("GET /healthz") && t.string.contains("ERROR")
+        }
+        guard let content = view.textStorage,
+            !view.string.contains("\u{1b}"), !view.string.contains("synthetic-log-canary"), !view.isEditable
+        else { throw Failure("console escapes or redaction") }
+        func color(_ value: String) -> NSColor? {
+            let at = (content.string as NSString).range(of: value).location
+            guard at != NSNotFound else { return nil }
+            return (content.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor)?.usingColorSpace(
+                .sRGB)
+        }
+        guard let red = color("ERROR"), let green = color("INFO"), let rgb = color("201"),
+            red.redComponent > red.greenComponent, green.greenComponent > green.redComponent,
+            abs(rgb.greenComponent - 162.0 / 255.0) < 0.01
+        else { throw Failure("ANSI colors in NSTextStorage") }
+        if ProcessInfo.processInfo.environment["KH_TEST_IMAGES"] != nil {
+            try snapshot("logs")
+        }
+        let initial = store.sessions[0].documents[index].displayed
+        let original = view.string
+        let selection = (view.string as NSString).range(of: "ERROR")
+        view.setSelectedRange(selection)
+        _ = try await wait("new output while selecting") { _ in
+            store.sessions[0].documents[index].displayed != initial
+        }
+        try await Task.sleep(for: .milliseconds(160))
+        guard view.selectedRange() == selection, view.string == original else {
+            throw Failure("selection moved during live log")
+        }
+        store.sessions[0].documents[index].logLevel = .warn
+        store.sessions[0].documents[index].logQuery = "UPSTREAM"
+        let filtered = try await wait("filter") { t in
+            t.string.contains("Slow upstream") && !t.string.contains("ERROR") && !t.string.contains("INFO")
+        }
+        let target = (filtered.string as NSString).range(of: "upstream")
+        guard target.location != NSNotFound,
+            filtered.textStorage?.attribute(.backgroundColor, at: target.location, effectiveRange: nil) != nil
+        else {
+            throw Failure("log match highlighting")
+        }
+        try snapshot("logs-filter")
+        store.sessions[0].documents[index].logLevel = nil
+        store.sessions[0].documents[index].logQuery = ""
+        _ = try await wait("remove filter") { $0.string.contains("ERROR") }
+        store.sessions[0].documents[index].automatic = false
+        let held = store.sessions[0].documents[index].displayed
+        try await Task.sleep(for: .milliseconds(1520))
+        guard store.sessions[0].documents[index].displayed == held else { throw Failure("log pause") }
+        store.sessions[0].documents[index].automatic = true
+        store.sessions[0].documents[index].request()
+        _ = try await wait("resume") { _ in
+            let d = store.sessions[0].documents[index]
+            return !d.requestPending && d.displayed != held && d.error.isEmpty
+        }
+        print(
+            "PASS native console ANSI and RGB, live follow, selection stability, severity and text filters, pause and resume"
+        )
+    }
+}

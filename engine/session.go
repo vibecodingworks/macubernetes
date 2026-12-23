@@ -139,7 +139,7 @@ func (s *session) attempt(parent context.Context) *problem {
 	if s.p.Namespace != "" {
 		endpoint += "/namespaces/" + s.p.Namespace
 	}
-	k := &kube{client, endpoint + "/pods", c.base()}
+	k := &kube{http: client, endpoint: endpoint + "/pods", base: c.base(), defaults: c.defaults}
 	var version struct{ GitVersion string }
 	if b := k.read(ctx, k.base+"/version", 4*time.Second, &version); b == nil {
 		s.version = version.GitVersion

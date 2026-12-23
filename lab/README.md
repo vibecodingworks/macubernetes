@@ -4,6 +4,8 @@
 
 可在 `default` 的 `api-gateway` Pod 中切换 `api-gateway` 与 `proxy` 两个容器。两者都提供当前和上一次运行的合成日志。日志里的时间戳、请求耗时、故障记录均为演示数据。上一次运行的末尾有 `shutdown complete`，当前运行的末尾有 `GET /readyz`。另有专门用于检查遮盖效果的测试字符串，预览时会显示 `[REDACTED]`。
 
+`api-gateway` 的默认快照有 32 行，含启动记录、HTTP 请求、缓存命中、上游超时与恢复、JSON 事件及多行错误。应用输出提供基本色、256 色和 RGB 的 ANSI SGR 示例。时间戳由实验 API 按请求添加。使用 `followLogs` 跟随当前容器时，每隔约 1.3 秒追加一行，返回由尾行数限制的完整滚动快照。切换到 `proxy` 可以检查独立的代理日志。`previous` 只支持快照。
+
 实验 API 提供 Deployment、StatefulSet、DaemonSet、ReplicaSet、Job、CronJob、Service、Ingress 和 Event 的列表与详情。切换到 `platform` 可检查范围筛选，切换到 `sandbox` 可检查空结果。各资源类型使用独立的固定样例。实验服务没有控制器，不能根据副本数推断实际 Pod 数量。
 
 还可查看 ConfigMap、PersistentVolumeClaim、PersistentVolume、StorageClass、Role、RoleBinding、ClusterRole、ClusterRoleBinding 与 CustomResourceDefinition 的列表和单项预览。ConfigMap 包含 3 个文本键和 1 个二进制键，预览仅展示键名并遮盖值。CRD 仅提供定义。Pod 指标按容器求和，默认列表中的 api-gateway 约为 75m CPU、96 MiB 内存。指标为合成的 15 秒快照，无单项 YAML。
@@ -31,6 +33,14 @@ KH_LONG=1 KH_SCALE=1 ./lab/check.sh
 
 第一条运行常规回归。第二条额外维持至少 60 秒的 API 无响应，并测试 1,000 和 10,000 个 Pod 的首批快照与后续更新。脚本将普通版与流协议测试版实验服务分别编译到临时目录。引擎测试会启动独立的测试进程，并在崩溃场景中强制结束该进程。
 
+本机终端的上下文测试默认用 Go 客户端检查回环 HTTPS、临时凭据和 Pod 列表与监听。若要同时用本机安装的原生 `kubectl` 验证，请将下例中的路径替换为该程序的绝对路径。
+
+```bash
+KH_KUBECTL=/usr/local/bin/kubectl ./lab/check.sh
+```
+
+每次调用 `kubectl` 都使用独立的临时 HOME、缓存和 TMPDIR，并将 `KUBECONFIG` 和 `--kubeconfig` 显式设为本次实验引擎生成的单一上下文文件。测试先核对文件权限、回环地址、内嵌 CA 和临时身份。随后检查 `config current-context`、默认命名空间、`get pods` 的表格与 JSON，以及 `get pods --watch-only` 收到的更新。此流程无需启动本机 Shell、系统 sshd 或真实集群。
+
 如需手动控制实验服务，在源码根目录执行 `(cd lab && go run . -stdio)`。第一行 JSON 包含生成的文件路径与 SSH 端口。直连使用 `direct-lab` context。SSH 路径使用 `tunnel-lab`、别名 `kh-lab` 和 JSON 中的 `ssh_config`。隧道目标为保留域名 `api.macubernetes.invalid:6443`，仅由本机实验 SSH 服务映射到固定 TLS 端点。切勿把它当作公网服务。可用 `-pods 1000` 改变测试数据量。
 
 在同一终端每次输入一行控制命令。应用只展示其中的常用故障。无 `-stdio` 时，可将命令写入 JSON 中 `mode` 指定的文件，用 Ctrl+C 退出。
@@ -47,6 +57,8 @@ KH_LONG=1 KH_SCALE=1 ./lab/check.sh
 | `catalog-forbidden` | 读取上述资源目录列表时返回 403，Pod 订阅与日志仍可用 |
 | `document-forbidden` | 读取单个 Pod 或上述目录对象时返回 403，也会影响读取日志前的 Pod 身份核验 |
 | `logs-forbidden` | 仅在读取 Pod 日志时返回 403 |
+| `logs-eof` | 在下一次推送时结束日志流，Pod 列表与 Watch 保持可用 |
+| `logs-deleted` | 从 Lab Alpha 的列表移除 api-gateway，发出 DELETED 事件。切回 normal 时恢复 |
 | `replaced-during-log` | 在读取日志后变更返回的 Pod UID，验证引擎丢弃与原对象不匹配的日志 |
 | `metrics-forbidden` / `metrics-unavailable` | 仅让 Pod 指标列表返回 403 或 503 |
 | `streams-forbidden` | 建立终端或端口转发时返回 403，仍可查看 Pod |
@@ -71,6 +83,7 @@ KH_LONG=1 KH_SCALE=1 ./lab/check.sh
 | 测试路径 | 直连 | SSH 隧道 | 检查内容 |
 | --- | --- | --- | --- |
 | Pods LIST / WATCH | 通过 | 通过 | Go 引擎、真实 gRPC / Unix Socket、初始快照与流式变更 |
+| 本机终端上下文 | 通过 | 通过 | 独立回环 TLS 端口、单一上下文、短期凭据、LIST / WATCH 与关闭失效 |
 | Nodes / Namespaces LIST | 通过 | 通过 | 复用已连接的会话，独立于 Pod 列表读取空闲节点和空命名空间 |
 | `catalog` | 通过 | 通过 | 十八类资源和 Pod 指标，含限定范围查询、空列表和无指标服务 |
 | `document` | 通过 | 通过 | Pod 和十八类资源的只读 YAML 预览，以及不匹配 UID 的拒绝处理 |
@@ -78,18 +91,23 @@ KH_LONG=1 KH_SCALE=1 ./lab/check.sh
 | Opaque Secret 管理 | 通过 | 通过 | 新建、只列键名、增删改键和删除对象，检查预览无副作用 |
 | 工作负载变更 | 通过 | 通过 | 三类工作负载的服务端预览、确认提交、读回和删除 |
 | `podLogs` | 通过 | 通过 | 容器选择、上次运行、指定尾行数、部分敏感文本遮盖与无可用历史记录 |
-| Logs follow | 通过 | 通过 | 10 行历史记录和首行实时日志 |
+| `followLogs` · gRPC / Unix Socket | 通过 | 通过 | 实时滚动快照、颜色与遮盖、取消订阅、连接隔离和手动重开 |
+| Logs follow · client-go | 通过 | 通过 | 未指定尾行数的兼容测试从 10 行历史开始，再接收首行实时日志 |
 | 终端和转发 · gRPC / Unix Socket | 通过 | 通过 | 输入与回显、HTTP GET、API 超时后自动回收、另一个集群维持可用 |
 | Exec · SPDY | 通过 | 通过 | `v4.channel.k8s.io` 固定标准输出和成功状态 |
 | Exec · WebSocket | 通过 | 通过 | `v5.channel.k8s.io` 二进制通道 |
 | Port Forward · SPDY | 通过 | 通过 | `portforward.k8s.io` 本机随机端口收发 ping / pong |
 | Port Forward · WebSocket | 通过 | 通过 | `SPDY/3.1+portforward.k8s.io` 本机随机端口收发 ping / pong |
 
-`catalog_test.go` 使用普通版本的实验服务，验证三类只读请求。额外的拒绝访问、读取期间替换 UID 和大日志测试仅对 Lab Alpha 注入。当前日志接口读取固定行数的快照。下方独立的 follow 协议测试检查持续传输。
+`catalog_test.go` 使用普通版本的实验服务，验证三类只读请求。额外的拒绝访问、读取期间替换 UID 和大日志测试仅对 Lab Alpha 注入。`podLogs` 读取固定行数的快照，`followLogs` 订阅实时日志。
+
+`log_samples_test.go` 检查记录类型、时间戳、SGR 颜色、尾行、推送节奏和取消时的 HTTP 请求回收。`follow_test.go` 经独立引擎进程和私有 Unix Socket 同时跟随两个容器。Lab Alpha 额外检查读取前后身份核验、运行中 UID 改变、Pod 删除、流提前结束和隧道断开。检查旧流结束后，测试显式重新订阅。
 
 `resources_test.go` 验证空闲节点和空命名空间、连接身份变更后的查询隔离，以及单独拒绝某类资源时的权限提示。模拟环境的节点与命名空间支持按需查询和刷新，只有 Pod 使用持续监听。
 
 `integration_test.go` 通过私有 Unix Socket 驱动独立引擎，验证身份校验、故障、并发订阅、子进程退出和重建。`jump_test.go` 另启一个只转发到第二跳的回环 SSH 服务，通过专用内存 SSH Agent 签名登录两跳。移除实验私钥文件后，使用别名和 ProxyJump 验证列表、Watch、容器日志、终端及端口转发。模拟第二跳掉线，验证旧流关闭、直连持续可用、两跳重新认证、恢复后新开流及连接回收。逐阶段复查实验 kubeconfig 的内容、文件标识、修改时间、权限与 current-context。
+
+`context_test.go` 验证 `openContext` 与 `closeContext`。直连和 SSH 路径分别保留原 context 名称。实例指定的命名空间优先于原 context，未指定时继承原值，两者都为空时使用 `default`。测试还包括跨上下文凭据拒绝、SSH 掉线后直连继续可用、重连需新凭据，以及关闭或切换实例后临时文件、监听端口和既有 Watch 的回收。源配置始终为未改动的合成文件。这里检查的是本机终端所用的连接，未覆盖终端界面的键盘交互。
 
 `secret_test.go` 对比默认和限定命名空间的元数据，验证 Helm 历史、禁止无确认读取、旧 UID、读取期间对象替换、无权限及缺少元数据接口等分支。模拟记录成功返回内容的请求数，检查单次确认只发起一次成功的内容读取。
 

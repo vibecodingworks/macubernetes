@@ -95,7 +95,12 @@ public final class EngineRPC: Sendable {
     public func subscribe(_ payload: String, command: String = "subscribe") -> AsyncThrowingStream<String, Error> {
         let request = request(command, payload)
         let channel = command == "subscribe" ? events : streams
-        return AsyncThrowingStream(bufferingPolicy: .bufferingOldest(command == "subscribe" ? 8 : 64)) {
+        // A log event is a complete rolling snapshot. Keep the final frame and closing status
+        // while the UI is busy. Terminal traffic and Pod deltas are ordered.
+        let snapshots = command == "followLogs"
+        return AsyncThrowingStream(
+            bufferingPolicy: snapshots ? .bufferingNewest(2) : .bufferingOldest(command == "subscribe" ? 8 : 64)
+        ) {
             continuation in
             let task = Task.detached { [channel] in
                 do {
@@ -111,6 +116,7 @@ public final class EngineRPC: Sendable {
                             case .enqueued:
                                 break
                             case .dropped:
+                                if snapshots { continue }
                                 // Status-only events may follow a new snapshot. Resubscribe instead
                                 // of silently displaying a potentially outdated list as current.
                                 throw EngineError(description: "更新过快，需重新同步资源")

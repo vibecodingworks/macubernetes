@@ -120,6 +120,7 @@ func networkIssue(err error) *problem {
 type kube struct {
 	http           *http.Client
 	endpoint, base string
+	defaults       contextDefaults
 }
 
 func (k *kube) get(ctx context.Context, endpoint string) (io.ReadCloser, *problem) {

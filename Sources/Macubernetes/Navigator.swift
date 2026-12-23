@@ -95,6 +95,7 @@ struct Navigator: View {
     }
     @ViewBuilder private func instanceMenu(_ s: Session) -> some View {
         Button(s.profile.demo ? "查看连接…" : "编辑连接…") { store.editing = s.profile }
+        Button("打开实例终端") { store.openTerminal(s) }.disabled(!s.isOnline)
         Button("连接信息") {
             store.selection = s.id
             if let i = store.index { store.sessions[i].route = .connection }

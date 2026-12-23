@@ -155,6 +155,8 @@ struct Session: Identifiable {
     var tooManyTabs = false
     var documents: [ResourceDocument] = []
     var selectedTab: UUID?
+    var podLogDock: UUID?
+    var podLogHeight: CGFloat = 235
     var currentDocument: ResourceDocument? { documents.first { $0.id == selectedTab } }
     var directory: [Route: ResourceListing] = [:]
     var showInspector = true, showDock = false, changesTab = false
@@ -194,6 +196,7 @@ struct Session: Identifiable {
         changes = []
         directory = [:]
         catalog = [:]
+        podLogDock = nil
         documents = []
         selectedTab = nil
     }

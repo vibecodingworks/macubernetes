@@ -35,30 +35,25 @@ func (l *lab) podLog(id string, pod obj, w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	lines := []string{
-		"INFO  loading configuration",
-		"INFO  connecting to cache",
-		"DEBUG token=synthetic-log-canary",
-		"INFO  started HTTP listener",
-		"INFO  GET /readyz 200 1ms",
-		"INFO  GET /api/v1/orders 200 18ms",
-		"WARN  upstream response time 218ms",
-		"INFO  GET /api/v1/orders/42 200 11ms",
-		"INFO  POST /api/v1/orders 201 24ms",
-		"INFO  GET /readyz 200 1ms",
+	follow := q.Get("follow") == "true"
+	if previous && follow {
+		status(http.StatusBadRequest, "BadRequest")
+		return
 	}
-	end := l.start
-	session := "current"
+	lines := history(container, meta["name"].(string), previous)
+	end := time.Now().UTC()
 	if previous {
-		session = "previous"
-		end = end.Add(-5 * time.Minute)
-		lines[8] = "WARN  received termination signal"
-		lines[9] = "INFO  shutdown complete"
+		end = l.start.Add(-5 * time.Minute)
 	}
 	if mode == "large-log" {
 		lines[len(lines)-1] = "INFO  " + strings.Repeat("x", (1<<20)+256)
 	}
 	tail := len(lines)
+	// The protocol smoke client asks for follow without a tail count.
+	// Its historical window has always been ten lines.
+	if follow && !q.Has("tailLines") {
+		tail = min(tail, 10)
+	}
 	if q.Has("tailLines") {
 		n, err := strconv.Atoi(q.Get("tailLines"))
 		if err != nil || n < 0 {
@@ -67,12 +62,15 @@ func (l *lab) podLog(id string, pod obj, w http.ResponseWriter, r *http.Request,
 		}
 		tail = min(tail, n)
 	}
+	record := func(stamp time.Time, line string) string {
+		if q.Get("timestamps") == "true" {
+			line = stamp.UTC().Format(time.RFC3339Nano) + " " + line
+		}
+		return line + "\n"
+	}
 	var text strings.Builder
 	for i := len(lines) - tail; i < len(lines); i++ {
-		if q.Get("timestamps") == "true" {
-			text.WriteString(end.Add(time.Duration(i+1-len(lines))*time.Second).Format(time.RFC3339) + " ")
-		}
-		fmt.Fprintf(&text, "%s/%s %s %s\n", meta["name"], container, session, lines[i])
+		text.WriteString(record(end.Add(time.Duration(i+1-len(lines))*time.Second), lines[i]))
 	}
 	data := text.String()
 	if q.Has("limitBytes") {
@@ -89,24 +87,31 @@ func (l *lab) podLog(id string, pod obj, w http.ResponseWriter, r *http.Request,
 		l.replaced.Store(meta["uid"].(string))
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	if _, err := fmt.Fprint(w, data); err != nil || q.Get("follow") != "true" {
+	if _, err := fmt.Fprint(w, data); err != nil || !follow {
 		return
 	}
-	w.(http.Flusher).Flush()
-	tick := time.NewTicker(2 * time.Second)
+	l.logFollowers.Add(1)
+	defer l.logFollowers.Add(-1)
+	flusher := w.(http.Flusher)
+	flusher.Flush()
+	tick := time.NewTicker(logInterval)
 	defer tick.Stop()
-	for {
+	for n := 0; ; {
 		select {
 		case <-r.Context().Done():
 			return
-		case t := <-tick.C:
-			if l.modeFor(id) == "blackhole" {
+		case stamp := <-tick.C:
+			switch l.modeFor(id) {
+			case "blackhole":
 				continue
-			}
-			if _, err := fmt.Fprintf(w, "%s INFO GET /healthz 200 OK\n", t.UTC().Format(time.RFC3339)); err != nil {
+			case "logs-eof", "api-down":
 				return
 			}
-			w.(http.Flusher).Flush()
+			if _, err := fmt.Fprint(w, record(stamp, liveLog(container, n))); err != nil {
+				return
+			}
+			n++
+			flusher.Flush()
 		}
 	}
 }

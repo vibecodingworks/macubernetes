@@ -63,6 +63,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func add() {
         if window.isKeyWindow && window.attachedSheet == nil { workspace.editing = Profile() }
     }
+    @objc func newTerminal() {
+        guard let front = NSApp.keyWindow, front.attachedSheet == nil else { return }
+        if front === window, let s = workspace.current {
+            workspace.openTerminal(s)
+        } else if let terminal = workspace.terminals.values.first(where: { $0.window === front }),
+            let session = workspace.sessions.first(where: {
+                $0.profile == terminal.profile && $0.generation == terminal.generation
+            })
+        {
+            workspace.openTerminal(session)
+        }
+    }
     @objc func reload() {
         guard window.isKeyWindow, window.attachedSheet == nil else { return }
         if let i = workspace.index, workspace.sessions[i].isOnline,
@@ -117,8 +129,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let i = workspace.index, workspace.sessions[i].route == .pods else { return }
         workspace.sessions[i].showInspector.toggle()
     }
-    @objc func toggleDock() { if let i = workspace.index { workspace.sessions[i].showDock.toggle() } }
+    @objc func toggleDock() { if let i = workspace.index { workspace.sessions[i].toggleBottomPane() } }
+    @objc func jumpToLine() {
+        guard let front = NSApp.keyWindow, let editor = YAMLTextView.inWindow(front) else { return }
+        NotificationCenter.default.post(name: .yamlJump, object: editor)
+    }
     @objc func search() {
+        if let front = NSApp.keyWindow, let editor = YAMLTextView.inWindow(front),
+            !(front.firstResponder is NSTextView
+                && (front.firstResponder as? NSTextView)?.identifier?.rawValue == "containerOutput")
+        {
+            editor.showSearch()
+            return
+        }
         guard window.isKeyWindow, window.attachedSheet == nil, let i = workspace.index else { return }
         if workspace.sessions[i].currentDocument != nil {
             NotificationCenter.default.post(name: .documentFind, object: nil)
@@ -155,6 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             keyEquivalent: "q")
         let file = menu("集群")
         file.addItem(withTitle: "添加集群…", action: #selector(add), keyEquivalent: "n").target = self
+        file.addItem(withTitle: "打开实例终端", action: #selector(newTerminal), keyEquivalent: "t").target = self
         file.addItem(withTitle: "刷新资源或重连", action: #selector(reload), keyEquivalent: "r").target = self
         file.addItem(.separator())
         for index in 1...9 {
@@ -176,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         edit.addItem(.separator())
         edit.addItem(withTitle: "筛选资源", action: #selector(search), keyEquivalent: "f").target = self
+        edit.addItem(withTitle: "跳转到行…", action: #selector(jumpToLine), keyEquivalent: "l").target = self
         let view = menu("显示")
         view.addItem(withTitle: "显示或隐藏导航器", action: #selector(toggleNav), keyEquivalent: "0").target =
             self
@@ -190,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         win.addItem(
             withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         win.addItem(withTitle: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
-        win.addItem(withTitle: "显示或隐藏诊断", action: #selector(toggleDock), keyEquivalent: "j").target =
+        win.addItem(withTitle: "显示或隐藏底部控制台", action: #selector(toggleDock), keyEquivalent: "j").target =
             self
         win.addItem(withTitle: "主窗口", action: #selector(showWindow), keyEquivalent: "").target = self
         NSApp.windowsMenu = win

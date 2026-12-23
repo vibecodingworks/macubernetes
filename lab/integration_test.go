@@ -24,6 +24,7 @@ import (
 type engineClient struct {
 	pb.EngineClient
 	token string
+	home  string
 	kill  func() error
 }
 
@@ -174,7 +175,7 @@ func startEngineWithLog(t *testing.T, path string, l *lab, log io.Writer) engine
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	c := engineClient{pb.NewEngineClient(conn), token, func() error {
+	c := engineClient{EngineClient: pb.NewEngineClient(conn), token: token, home: dir, kill: func() error {
 		err := cmd.Process.Kill()
 		crashed = err == nil
 		return err

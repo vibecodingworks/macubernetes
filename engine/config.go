@@ -32,23 +32,23 @@ func (p *problem) Error() string               { return p.message }
 func blocked(stage, message string) *problem   { return &problem{stage, message, true} }
 func transient(stage, message string) *problem { return &problem{stage, message, false} }
 
-const maxManagedBytes = 2 << 20
+const maxManagedBytes = 8 << 20
 
 // No file is created or loaded for a managed source. API and exec references
 // use the source's directory, never the process working directory or ~/.kube.
 func managedConfig(p Profile) (*api.Config, *problem) {
 	if len(p.ConfigText) > maxManagedBytes {
-		return nil, blocked("config", "托管 kubeconfig 不能超过 2 MiB。")
+		return nil, blocked("config", "kubeconfig 不能超过 8 MiB。")
 	}
 	if strings.TrimSpace(p.ConfigText) == "" {
-		return nil, blocked("config", "未能读取托管 kubeconfig 内容，请重新导入。")
+		return nil, blocked("config", "未能读取kubeconfig 内容，请重新导入。")
 	}
 	if p.BaseDir != "" && (!filepath.IsAbs(p.BaseDir) || strings.ContainsRune(p.BaseDir, 0)) {
-		return nil, blocked("config", "托管配置的来源目录必须是绝对路径。")
+		return nil, blocked("config", "配置文件的目录必须是绝对路径。")
 	}
 	cfg, err := clientcmd.Load([]byte(p.ConfigText))
 	if err != nil || len(cfg.Contexts) == 0 {
-		return nil, blocked("config", "无法解析托管 kubeconfig，请检查格式和 contexts。")
+		return nil, blocked("config", "无法解析kubeconfig，请检查格式和 contexts。")
 	}
 	refs := clientcmd.GetConfigFileReferences(cfg)
 	if p.BaseDir == "" {
@@ -58,7 +58,7 @@ func managedConfig(p Profile) (*api.Config, *problem) {
 			}
 		}
 	} else if err := clientcmd.ResolvePaths(refs, p.BaseDir); err != nil {
-		return nil, blocked("config", "无法解析托管 kubeconfig 中的文件路径。")
+		return nil, blocked("config", "无法解析kubeconfig 中的文件路径。")
 	}
 	return cfg, nil
 }
@@ -68,7 +68,7 @@ func loadProfile(p Profile) (*api.Config, *problem) {
 		return managedConfig(p)
 	}
 	file := homeFile(p.File)
-	if st, e := os.Stat(file); e != nil || !st.Mode().IsRegular() || st.Size() > 8<<20 {
+	if st, e := os.Stat(file); e != nil || !st.Mode().IsRegular() || st.Size() > maxManagedBytes {
 		return nil, blocked("config", "无法读取 kubeconfig，请选择有效的普通文件（最大 8 MiB）。")
 	}
 	c, e := clientcmd.LoadFromFile(file)
@@ -129,9 +129,10 @@ func Inspect(p Profile) ([]ClusterInfo, error) {
 }
 
 type targetConfig struct {
-	cfg     *rest.Config
-	url     *url.URL
-	expires time.Time
+	cfg      *rest.Config
+	url      *url.URL
+	expires  time.Time
+	defaults contextDefaults
 }
 
 func resolve(ctx context.Context, p Profile) (*targetConfig, *problem) {
@@ -181,7 +182,7 @@ func resolve(ctx context.Context, p Profile) (*targetConfig, *problem) {
 			}
 		}
 	}
-	target := &targetConfig{url: u}
+	target := &targetConfig{url: u, defaults: contextDefaults{name: name, namespace: x.Namespace}}
 	if a := c.AuthInfos[x.AuthInfo]; a != nil {
 		if a.AuthProvider != nil {
 			return nil, blocked("auth", "暂不支持旧版 auth-provider，请改用 exec 或证书。")

@@ -34,17 +34,8 @@ type textResult struct {
 func (s *server) readText(ctx context.Context, q readQuery, logs bool) textResult {
 	result, bad := readOnline(ctx, s, q.Profile, func(ctx context.Context, k *kube) (textResult, *problem) {
 		if logs {
-			if q.Resource == "" {
-				q.Resource = "pods"
-			}
-			if q.Resource != "pods" {
-				return textResult{}, blocked("config", "仅支持读取 Pod 日志。")
-			}
-			if q.Tail != nil && (*q.Tail < 1 || *q.Tail > maxTailLines) {
-				return textResult{}, blocked("config", "日志行数须为 1 到 2,000。")
-			}
-			if q.Container != "" && len(validation.IsDNS1123Label(q.Container)) != 0 {
-				return textResult{}, blocked("config", "容器名称无效。")
+			if bad := q.validateLog(false); bad != nil {
+				return textResult{}, bad
 			}
 		}
 		path, ns, bad := q.target(k, true)
@@ -115,13 +106,39 @@ func (q readQuery) fetchObject(ctx context.Context, k *kube, path string) ([]byt
 	return data, nil
 }
 
-func (q readQuery) logs(ctx context.Context, k *kube, path string, data []byte) (textResult, *problem) {
+func (q *readQuery) validateLog(follow bool) *problem {
+	if q.Resource == "" {
+		q.Resource = "pods"
+	}
+	if q.Resource != "pods" {
+		return blocked("config", "仅支持读取 Pod 日志。")
+	}
+	if follow && q.Previous {
+		return blocked("config", "上一次运行的日志仅支持快照。")
+	}
+	if q.Tail != nil && (*q.Tail < 1 || *q.Tail > maxTailLines) {
+		return blocked("config", "日志行数须为 1 到 2,000。")
+	}
+	if q.Container != "" && len(validation.IsDNS1123Label(q.Container)) != 0 {
+		return blocked("config", "容器名称无效。")
+	}
+	return nil
+}
+
+func (q readQuery) logLines() int {
+	if q.Tail != nil {
+		return *q.Tail
+	}
+	return 200
+}
+
+func (q readQuery) logEndpoint(path string, data []byte, follow bool) (string, *problem) {
 	type container struct{ Name string }
 	var pod struct {
 		Spec struct{ Containers, InitContainers, EphemeralContainers []container }
 	}
 	if json.Unmarshal(data, &pod) != nil {
-		return textResult{}, blocked("api", "无法确认 Pod 中的容器。")
+		return "", blocked("api", "无法确认 Pod 中的容器。")
 	}
 	if q.Container == "" && len(pod.Spec.Containers) == 1 {
 		q.Container = pod.Spec.Containers[0].Name
@@ -135,18 +152,27 @@ func (q readQuery) logs(ctx context.Context, k *kube, path string, data []byte) 
 		}
 	}
 	if !found {
-		return textResult{}, blocked("config", "请在此 Pod 的容器列表中选择要查看的容器。")
+		return "", blocked("config", "请在此 Pod 的容器列表中选择要查看的容器。")
 	}
-	lines := 200
-	if q.Tail != nil {
-		lines = *q.Tail
-	}
+
 	params := url.Values{
 		"container": {q.Container}, "previous": {strconv.FormatBool(q.Previous)},
-		"tailLines": {strconv.Itoa(lines)}, "limitBytes": {strconv.Itoa(maxLogBytes)},
-		"timestamps": {"true"}, "follow": {"false"},
+		"tailLines": {strconv.Itoa(q.logLines())}, "timestamps": {"true"}, "follow": {strconv.FormatBool(follow)},
 	}
-	body, bad := k.getAs(ctx, path+"/log?"+params.Encode(), "text/plain", readStatus("pods/log"))
+	// A server limitBytes would end a live stream after that many total
+	// bytes. Only the finite request uses it; both apply a local rolling cap.
+	if !follow {
+		params.Set("limitBytes", strconv.Itoa(maxLogBytes))
+	}
+	return path + "/log?" + params.Encode(), nil
+}
+
+func (q readQuery) logs(ctx context.Context, k *kube, path string, data []byte) (textResult, *problem) {
+	endpoint, bad := q.logEndpoint(path, data, false)
+	if bad != nil {
+		return textResult{}, bad
+	}
+	body, bad := k.getAs(ctx, endpoint, "text/plain", readStatus("pods/log"))
 	if bad != nil {
 		return textResult{}, bad
 	}
@@ -155,34 +181,16 @@ func (q readQuery) logs(ctx context.Context, k *kube, path string, data []byte) 
 	if err != nil {
 		return textResult{}, networkIssue(err)
 	}
-	// The Kubernetes log subresource is addressed by name and has no UID
-	// precondition. Discard all bytes if our second identity check fails.
 	if _, bad = q.fetchObject(ctx, k, path); bad != nil {
 		return textResult{}, bad
 	}
-	truncated := len(raw) >= maxLogBytes
-	if len(raw) > maxLogBytes {
-		raw = raw[:maxLogBytes]
+	window := newLogWindow(q.logLines())
+	window.truncated = len(raw) >= maxLogBytes
+	raw = raw[:min(len(raw), maxLogBytes)]
+	if err = window.read(ctx, bytes.NewReader(raw)); err != nil {
+		return textResult{}, networkIssue(err)
 	}
-	// Some proxies ignore tailLines. Apply the same bound locally without
-	// allocating one string for each line in a large response.
-	start := len(bytes.TrimSuffix(raw, []byte{'\n'}))
-	for n := 0; n < lines; n++ {
-		start = bytes.LastIndexByte(raw[:start], '\n')
-		if start < 0 {
-			break
-		}
-	}
-	if start >= 0 {
-		raw = raw[start+1:]
-		truncated = true
-	}
-	text := redactText(strings.ToValidUTF8(string(raw), "�"))
-	if len(text) > maxLogBytes {
-		text = strings.ToValidUTF8(text[:maxLogBytes], "")
-		truncated = true
-	}
-	return textResult{Text: text, Truncated: truncated}, nil
+	return window.snapshot(), nil
 }
 
 // A preview is intentionally not an apply-ready manifest. Remove generated

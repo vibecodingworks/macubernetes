@@ -6,7 +6,7 @@ import Security
 /// Only opaque IDs cross into connections.json. Keep disk and Keychain I/O off the main actor.
 actor ConfigVault {
     static let shared = ConfigVault()
-    private static let limit = 2 * 1024 * 1024
+    private static let limit = Profile.kubeconfigLimit
     private static let overhead = 1 + 12 + 16  // format byte, GCM nonce, authentication tag
     private let previewKey: SymmetricKey?
     private var temporaryDirectory: URL?
@@ -141,7 +141,7 @@ actor ConfigVault {
     }
 
     func write(_ text: String) throws -> String {
-        guard text.utf8.count <= Self.limit else { throw VaultError("kubeconfig 不能超过 2 MiB。") }
+        guard text.utf8.count <= Self.limit else { throw VaultError("kubeconfig 不能超过 8 MiB。") }
         let id = UUID().uuidString
         let folder = try directory()
         defer { close(folder) }

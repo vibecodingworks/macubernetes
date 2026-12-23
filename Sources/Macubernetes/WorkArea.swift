@@ -32,7 +32,10 @@ struct WorkArea: View {
                 } message: {
                     Text("请先关闭不再使用的标签，再打开新内容。")
                 }
-            if s.showDock {
+            if let log = s.dockedLog {
+                PaneDivider(size: $s.podLogHeight, limits: 155...310, vertical: true, reversed: true)
+                DocumentPage(store: store, s: $s, doc: log, docked: true).id(log.id).frame(height: s.podLogHeight)
+            } else if s.showDock {
                 PaneDivider(
                     size: $store.layout.dockHeight, limits: 106...225, vertical: true, reversed: true)
                 VStack(spacing: 0) {

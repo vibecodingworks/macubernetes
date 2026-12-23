@@ -13,9 +13,10 @@ struct ConnectSheet: View {
     @LocalState private var checkedFile = ""
     @LocalState private var success = false
     @LocalState private var advanced = false
-    @LocalState private var managed = false
     @LocalState private var reveal = false
     @LocalState private var rejectedKey = false
+    private enum Activity { case inspecting, testing, saving }
+    @LocalState private var activity = Activity.inspecting
     @LocalState private var task: Task<Void, Never>?
     @LocalState private var requestID = UUID()
     private var info: ClusterInfo? { contexts.first { $0.name == draft.context } }
@@ -33,7 +34,8 @@ struct ConnectSheet: View {
     private var ready: Bool {
         guard inputIssue == nil, let info, !info.server.isEmpty, store.rpc != nil,
             !draft.name.trimmingCharacters(in: .whitespaces).isEmpty,
-            checkedFile == draft.file, !managed || sourceText == inspectedText
+            checkedFile == draft.file,
+            draft.demo || (!sourceText.isEmpty && sourceText.utf8.elementsEqual(inspectedText.utf8))
         else { return false }
         return (!draft.ssh || !draft.host.isEmpty) && (info.exec.isEmpty || draft.trustExec)
     }
@@ -56,87 +58,75 @@ struct ConnectSheet: View {
     }
     private var source: some View {
         Section {
-            if !draft.demo {
-                Picker("来源", selection: Binding(get: { managed }, set: { changeMode($0) })) {
-                    Text("本机文件 · 只读").tag(false)
-                    Text("独立配置 · 加密").tag(true)
-                }.pickerStyle(.segmented)
-            }
-            if managed {
-                HStack {
-                    Label("独立 kubeconfig", systemImage: "lock.doc")
-                    Spacer()
-                    Button("导入副本…") { selectFile("导入副本") { loadCopy($0) } }
-                    Button(reveal ? "隐藏内容" : "编辑 YAML") { reveal.toggle() }
-                    Button("解析") { inspect() }.disabled(sourceText.isEmpty || task != nil)
-                }
-                if reveal {
-                    TextEditor(
-                        text: Binding(
-                            get: { sourceText },
-                            set: { value in
-                                invalidate()
-                                sourceText = value
-                            })
-                    ).font(.system(size: 12, design: .monospaced)).autocorrectionDisabled(true)
-                        .scrollContentBackground(.hidden).padding(7).frame(height: 140)
-                        .background(Color.surface, in: RoundedRectangle(cornerRadius: 9))
-                        .overlay(alignment: .topLeading) {
-                            if sourceText.isEmpty {
-                                Text("粘贴 kubeconfig YAML，然后点击「解析」").foregroundStyle(.tertiary).padding(12)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                        .accessibilityLabel("独立 kubeconfig YAML")
-                }
-                if let base = draft.baseDir, !base.isEmpty {
-                    LabeledContent("相对路径基准") {
-                        Text(base).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(base)
-                        Button("清除") {
-                            invalidate()
-                            draft.baseDir = nil
-                        }
-                    }
-                }
+            if draft.demo {
+                LabeledContent("kubeconfig", value: "本机实验环境 · 临时文件")
             } else {
-                if !draft.demo {
-                    HStack(spacing: 10) {
-                        Image(systemName: "folder").foregroundStyle(.blue)
-                        Text("~/.kube").font(.body.monospaced())
-                        Spacer()
-                        if choices.isEmpty {
-                            Text(finding.isEmpty ? "未发现配置" : finding).foregroundStyle(.secondary).font(.callout)
-                        } else {
-                            Menu {
-                                ForEach(choices) { c in
-                                    Button("\(c.label)    ·    \(c.contexts) 个 Context") { useFile(c.file) }
+                HStack(spacing: 10) {
+                    Label("kubeconfig", systemImage: "lock.doc")
+                    Spacer()
+                    Menu {
+                        if !choices.isEmpty {
+                            Section("~/.kube") {
+                                ForEach(choices) { item in
+                                    Button("\(item.label)  ·  \(item.contexts) 个 Context") {
+                                        loadCopy(URL(fileURLWithPath: item.file))
+                                    }
                                 }
-                            } label: {
-                                Text(
-                                    choices.contains(where: { $0.file == draft.file })
-                                        ? (draft.file as NSString).lastPathComponent
-                                        : "发现 \(choices.count) 个配置，选择文件")
-                            }.frame(maxWidth: 245)
+                            }
+                        } else {
+                            Text(finding.isEmpty ? "未在 ~/.kube 发现配置" : finding)
                         }
-                        IconAction("arrow.clockwise", "重新扫描 ~/.kube") { Task { await discover() } }
+                        Divider()
+                        Button("选择文件…") { selectFile("导入 kubeconfig") { loadCopy($0) } }
+                        Button("重新扫描 ~/.kube") { Task { await discover() } }
+                    } label: {
+                        Label("从本机导入", systemImage: "folder")
+                    }
+                    .fixedSize()
+                    Button("粘贴") {
+                        guard let value = NSPasteboard.general.string(forType: .string),
+                            !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        else {
+                            message = "剪贴板中没有可用的文本。"
+                            return
+                        }
+                        acceptSource(value, base: nil, editing: false, replacement: true)
                     }
                 }
-                LabeledContent("kubeconfig") {
-                    HStack {
-                        TextField(
-                            "~/.kube/config",
+                if sourceText.isEmpty || reveal {
+                    VStack(alignment: .trailing, spacing: 5) {
+                        ConfigTextInput(
                             text: Binding(
-                                get: { draft.demo ? "本机实验环境 · 临时文件" : draft.file },
-                                set: { v in
-                                    invalidate()
-                                    draft.file = v
-                                })
-                        )
-                        .labelsHidden().truncationMode(.middle).onSubmit { inspect() }
-                        Button("选择…") { selectFile("kubeconfig") { useFile($0.path) } }
-                        Button("读取") { inspect() }.disabled(draft.file.isEmpty || task != nil)
+                                get: { sourceText },
+                                set: { value in
+                                    acceptSource(value, base: draft.baseDir, editing: true)
+                                }),
+                            replaceAll: { acceptSource($0, base: nil, editing: false, replacement: true) }
+                        ).frame(height: 116).background(Color.surface, in: RoundedRectangle(cornerRadius: 7))
+                            .clipShape(RoundedRectangle(cornerRadius: 7))
+                            .overlay(alignment: .topLeading) {
+                                if sourceText.isEmpty {
+                                    Text("在这里粘贴 kubeconfig 内容").foregroundStyle(.tertiary).padding(11)
+                                        .allowsHitTesting(false)
+                                }
+                            }.privacySensitive()
+                        if !sourceText.isEmpty {
+                            Button("隐藏内容") { reveal = false }.buttonStyle(.link).font(.callout)
+                        }
                     }
-                }.disabled(draft.demo)
+                } else {
+                    HStack {
+                        Image(systemName: contexts.isEmpty ? "doc.text" : "checkmark.circle.fill")
+                            .foregroundStyle(contexts.isEmpty ? Color.secondary : Color.green)
+                        Text(
+                            contexts.isEmpty
+                                ? (task == nil ? "请检查 kubeconfig" : "正在解析…") : "已识别 \(contexts.count) 个 Context"
+                        )
+                        .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("查看和编辑…") { reveal = true }
+                    }
+                }
             }
             if !contexts.isEmpty {
                 Picker("Context", selection: Binding(get: { draft.context }, set: { choose($0) })) {
@@ -156,12 +146,11 @@ struct ConnectSheet: View {
         } header: {
             Text("Kubernetes")
         } footer: {
-            if draft.demo {
-                EmptyView()
-            } else if managed {
-                Text("在本机独立加密保存，密钥由钥匙串管理。不会修改 ~/.kube。仅复制 YAML，引用的证书、密钥等文件仍需可用。")
-            } else {
-                Text("仅在 Macubernetes 中切换 Context，kubectl 的默认配置保持不变。")
+            if !draft.demo {
+                Text("配置仅在 Macubernetes 内加密保存，不会修改 ~/.kube 或切换 kubectl 的当前 Context。")
+                if let base = draft.baseDir, !base.isEmpty {
+                    Text("配置引用的相对路径以 " + base + " 为准。").lineLimit(1).truncationMode(.middle).help(base)
+                }
             }
         }
     }
@@ -197,7 +186,7 @@ struct ConnectSheet: View {
     }
     private var sheetHeight: CGFloat {
         let rows: CGFloat = contexts.isEmpty ? 0 : 106
-        let source: CGFloat = managed && reveal ? 126 : 0
+        let source: CGFloat = draft.demo ? 0 : (sourceText.isEmpty || reveal ? 89 : 0)
         let extra: CGFloat = draft.ssh ? 163 : (advanced ? 36 : 0)
         return min(529 + rows + source + extra, 756, (NSScreen.main?.visibleFrame.height ?? 860) - 104)
     }
@@ -215,14 +204,15 @@ struct ConnectSheet: View {
                 source
                 network
             }.formStyle(.grouped).scrollContentBackground(.hidden)
+                .disabled(task != nil && activity != .inspecting)
             HStack(spacing: 8) {
                 if let issue = inputIssue {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.khOrange)
                     Text(issue).lineLimit(3).help(issue)
                     if rejectedKey { Button("清空") { rejectedKey = false } }
-                } else if task != nil {
+                } else if task != nil && activity != .inspecting {
                     ProgressView().controlSize(.small)
-                    Text("正在处理，可随时停止").foregroundStyle(.secondary)
+                    Text(activity == .testing ? "正在测试连接…" : "正在保存…").foregroundStyle(.secondary)
                 } else if !message.isEmpty {
                     Image(systemName: success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .foregroundStyle(success ? Color.khGreen : Color.khOrange)
@@ -232,9 +222,13 @@ struct ConnectSheet: View {
                 }
                 Spacer()
             }.font(.callout).padding(.horizontal, 22).frame(
-                height: inputIssue == nil && message.isEmpty && task == nil ? 0 : 46)
+                height: inputIssue == nil && message.isEmpty && (task == nil || activity == .inspecting) ? 0 : 46)
             HStack {
-                if task != nil { Button("停止") { cancel() } } else { Button("测试连接") { test() }.disabled(!ready) }
+                if task != nil && activity == .testing {
+                    Button("取消测试") { cancel() }
+                } else {
+                    Button("测试连接") { test() }.disabled(!ready || task != nil)
+                }
                 Spacer()
                 Button(draft.demo ? "关闭" : "取消") {
                     cancel()
@@ -248,16 +242,27 @@ struct ConnectSheet: View {
         .frame(width: 608, height: sheetHeight)
         .background(WindowBackdrop())
         .task {
-            if let id = draft.managedID {
-                managed = true
-                do {
-                    sourceText = try await ConfigVault.shared.read(id)
-                    inspect()
-                } catch { message = error.localizedDescription }
-            } else {
-                if !draft.file.isEmpty { inspect() }
-                if !draft.demo { await discover() }
+            if draft.demo {
+                inspect()
+                return
             }
+            let original = draft
+            draft.file = "managed://draft"
+            let current = requestID
+            if let id = original.managedID {
+                do {
+                    let text = try await ConfigVault.shared.read(id)
+                    if current == requestID && !Task.isCancelled {
+                        acceptSource(text, base: original.baseDir, editing: false)
+                    }
+                } catch {
+                    if current == requestID && !Task.isCancelled { message = error.localizedDescription }
+                }
+            } else if !original.file.isEmpty {
+                // Old profiles retain their read-only path until the user saves a copy.
+                loadCopy(URL(fileURLWithPath: (original.file as NSString).expandingTildeInPath), restoring: true)
+            }
+            if !Task.isCancelled { await discover() }
         }
         .onDisappear {
             cancel()
@@ -266,16 +271,22 @@ struct ConnectSheet: View {
         }
         .onChange(of: draft) { _, _ in if task == nil { message = "" } }
     }
-    private func changeMode(_ value: Bool) {
-        guard managed != value else { return }
+    private func acceptSource(_ value: String, base: String?, editing: Bool, replacement: Bool = false) {
+        guard value.utf8.count <= Profile.kubeconfigLimit else {
+            message = "kubeconfig 最大为 8 MiB。"
+            return
+        }
         invalidate()
-        managed = value
-        reveal = value
-        draft.file = value ? "managed://draft" : ""
-        draft.baseDir = nil
-        draft.context = ""
-        sourceText = ""
-        if !value { Task { await discover() } }
+        if replacement || value.isEmpty {
+            if draft.name == draft.context { draft.name = "" }
+            draft.context = ""
+            draft.namespace = ""
+        }
+        draft.file = "managed://draft"
+        draft.baseDir = value.isEmpty ? nil : base
+        sourceText = value
+        reveal = editing
+        if !value.isEmpty { inspect(debounce: editing) }
     }
     private func discover() async {
         if benchMode && (!qaMode || SelfCheckPaths.sandbox == nil) { return }
@@ -290,25 +301,16 @@ struct ConnectSheet: View {
             finding = ""
         } catch { finding = "未能读取，可手动选择文件" }
     }
-    private func useFile(_ path: String) {
+    private func loadCopy(_ url: URL, restoring: Bool = false) {
         invalidate()
-        draft.file = path
-        draft.baseDir = nil
-        inspect()
-    }
-    private func loadCopy(_ url: URL) {
-        invalidate()
+        activity = .inspecting
         let request = requestID
         task = Task {
             do {
                 let input = try await Profile.importFile(url)
                 guard requestID == request else { return }
-                draft.file = "managed://draft"
-                sourceText = input
-                reveal = false
-                draft.baseDir = url.deletingLastPathComponent().path
-                task = nil
-                inspect()
+                acceptSource(
+                    input, base: url.deletingLastPathComponent().path, editing: false, replacement: !restoring)
             } catch { finish(request, error) }
         }
     }
@@ -347,17 +349,20 @@ struct ConnectSheet: View {
             message = e.localizedDescription
         }
     }
-    private func inspect() {
+    private func inspect(debounce: Bool = false) {
         cancel()
         guard let rpc = store.rpc else {
-            message = "引擎尚未就绪，请稍后读取。"
+            message = "引擎尚未就绪，请稍后重新导入。"
             return
         }
         let request = requestID
         let p = draft
-        let text = managed ? sourceText : nil
+        let text = draft.demo ? nil : sourceText
+        activity = .inspecting
         task = Task {
             do {
+                if debounce { try await Task.sleep(for: .milliseconds(320)) }
+                try Task.checkCancellation()
                 let raw = try await rpc.call("inspect", try p.requestPayload(contents: text), timeout: 6)
                 guard request == requestID else { return }
                 contexts = try JSONDecoder().decode([ClusterInfo].self, from: Data(raw.utf8))
@@ -367,6 +372,7 @@ struct ConnectSheet: View {
                     choose(first.name)
                 }
                 if info?.execDigest != draft.execDigest { draft.trustExec = false }
+                store.inspectObserver?(draft, contexts.map(\.name))
                 task = nil
             } catch {
                 if requestID == request { contexts = [] }
@@ -379,7 +385,8 @@ struct ConnectSheet: View {
         guard let rpc = store.rpc else { return }
         let request = requestID
         let p = profile()
-        let text = managed ? sourceText : nil
+        let text = draft.demo ? nil : sourceText
+        activity = .testing
         task = Task {
             do {
                 let raw = try await rpc.call("test", try p.requestPayload(contents: text), timeout: 26)
@@ -396,9 +403,69 @@ struct ConnectSheet: View {
         cancel()
         let request = requestID
         let p = profile()
-        let text = managed ? sourceText : nil
+        guard !draft.demo, ready else { return }
+        let text = sourceText
+        activity = .saving
         task = Task {
             do { try await store.saveDraft(p, contents: text) } catch { finish(request, error) }
         }
+    }
+}
+
+/// Plain text only. Avoid smart quotes, substitutions and an undo history of credentials.
+private struct ConfigTextInput: NSViewRepresentable {
+    @Binding var text: String
+    let replaceAll: (String) -> Void
+    @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
+        var input: ConfigTextInput
+        var replacing = false
+        init(_ input: ConfigTextInput) { self.input = input }
+        func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString value: String?)
+            -> Bool
+        {
+            replacing =
+                range.location == 0 && range.length == (textView.string as NSString).length
+                && (value?.utf8.count ?? 0) > 1
+            return true
+        }
+        func textDidChange(_ notification: Notification) {
+            guard let t = notification.object as? NSTextView, !t.hasMarkedText() else { return }
+            if replacing { input.replaceAll(t.string) } else { input.text = t.string }
+            replacing = false
+            if !input.text.utf8.elementsEqual(t.string.utf8) { t.string = input.text }
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        let t = scroll.documentView as! NSTextView
+        t.isRichText = false
+        t.allowsUndo = false
+        t.drawsBackground = false
+        t.isAutomaticQuoteSubstitutionEnabled = false
+        t.isAutomaticDashSubstitutionEnabled = false
+        t.isAutomaticTextReplacementEnabled = false
+        t.isAutomaticSpellingCorrectionEnabled = false
+        t.isAutomaticLinkDetectionEnabled = false
+        t.isAutomaticDataDetectionEnabled = false
+        t.isContinuousSpellCheckingEnabled = false
+        t.textContainerInset = NSSize(width: 7, height: 10)
+        t.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        t.setAccessibilityLabel("kubeconfig 内容")
+        t.identifier = .init("kubeconfig.input")
+        t.delegate = context.coordinator
+        if text.isEmpty {
+            DispatchQueue.main.async { [weak t] in
+                guard let t, let window = t.window, t.string.isEmpty else { return }
+                window.makeFirstResponder(t)
+            }
+        }
+        scroll.drawsBackground = false
+        return scroll
+    }
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.input = self
+        guard let t = scroll.documentView as? NSTextView, !t.hasMarkedText() else { return }
+        if !t.string.utf8.elementsEqual(text.utf8) { t.string = text }
     }
 }

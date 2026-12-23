@@ -30,6 +30,9 @@ type server struct {
 	mu          sync.Mutex
 	next        uint64
 	active      map[string]subscription
+	runtimeDir  string
+	contexts    map[string]*contextHandle
+	stopping    bool
 	streams     map[string]*podStream
 	mutations   map[string]mutationPlan
 	secretPlans map[string]secretReceipt
@@ -69,6 +72,10 @@ func (s *server) Call(ctx context.Context, q *pb.Request) (*pb.Response, error) 
 		return &pb.Response{Payload: "pong"}, nil
 	}
 	switch q.Command {
+	case "openContext", "closeContext":
+		return payload(s.contextRPC(ctx, q.Command, q.Payload), nil)
+	case "lintYAML":
+		return payload(lintYAML(ctx, q.Payload), nil)
 	case "secretKeys", "previewSecret", "commitSecret", "checkSecret":
 		return payload(s.opaque(ctx, q.Command, q.Payload), nil)
 	case "helm", "secrets", "revealSecret":
@@ -126,6 +133,9 @@ func (s *server) Call(ctx context.Context, q *pb.Request) (*pb.Response, error) 
 func (s *server) Subscribe(q *pb.Request, stream pb.Engine_SubscribeServer) error {
 	if err := s.authorize(q); err != nil {
 		return err
+	}
+	if q.Command == "followLogs" {
+		return s.subscribeLogs(q, stream)
 	}
 	if q.Command == "terminal" || q.Command == "forward" {
 		return s.subscribePod(q, stream)
@@ -218,7 +228,8 @@ func serve() error {
 	}
 	defer os.Remove(*socket)
 	g := grpc.NewServer(grpc.MaxSendMsgSize(32<<20), grpc.MaxRecvMsgSize(16<<20))
-	srv := &server{token: line[:len(line)-1], active: make(map[string]subscription)}
+	srv := &server{token: line[:len(line)-1], active: make(map[string]subscription), runtimeDir: dir}
+	defer srv.stopContexts()
 	pb.RegisterEngineServer(g, srv)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -238,6 +249,7 @@ func serve() error {
 		stream.cancel(nil)
 	}
 	srv.mu.Unlock()
+	srv.stopContexts()
 	done := make(chan struct{})
 	go func() { g.GracefulStop(); close(done) }()
 	select {

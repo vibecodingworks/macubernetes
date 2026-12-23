@@ -29,6 +29,7 @@ enum SelfCheckPaths {
 }
 
 extension Profile {
+    static let kubeconfigLimit = 8 << 20
     // These fields go into connections.json in plain text. The separate
     // managed YAML is deliberately excluded: it may contain embedded keys.
     static func containsKeyMaterial(_ value: String) -> Bool {
@@ -70,9 +71,10 @@ extension Profile {
     func requestPayload(contents: String?) throws -> String {
         try validateMetadata()
         guard let text = contents else { return payload }
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 2 << 20
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            text.utf8.count <= Profile.kubeconfigLimit
         else {
-            throw Failure("请提供非空的 kubeconfig，最大 2 MiB。")
+            throw Failure("请提供非空的 kubeconfig，最大 8 MiB。")
         }
         let data = try JSONEncoder().encode(self)
         guard var obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -92,11 +94,11 @@ extension Profile {
             }
             let handle = try FileHandle(forReadingFrom: url)
             defer { try? handle.close() }
-            let max = 2 << 20
+            let max = Profile.kubeconfigLimit
             guard let data = try handle.read(upToCount: max + 1), !data.isEmpty, data.count <= max,
                 let text = String(data: data, encoding: .utf8)
             else {
-                throw Failure("需要 UTF-8 文本，最大 2 MiB。")
+                throw Failure("需要 UTF-8 文本，最大 8 MiB。")
             }
             return text
         }.value

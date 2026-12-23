@@ -51,11 +51,13 @@ final class Workspace: ObservableObject {
             || secretWriter.map { [.sending, .checking, .ambiguous].contains($0.phase) } == true
     }
     var streams = [String: PodStream]()
+    var terminals = [UUID: ClusterTerminal]()
     @Published var sessions: [Session] = [] {
         didSet {
             if !changes.isEmpty {
                 for item in changes.values { item.validate(sessions) }
             }
+            for terminal in terminals.values { terminal.verify(sessions) }
             if !streams.isEmpty {
                 for stream in streams.values { stream.verify(sessions) }
             }
@@ -63,6 +65,7 @@ final class Workspace: ObservableObject {
     }
     @Published var selection = "tunnel"
     @Published var editing: Profile?
+    var inspectObserver: ((Profile, [String]) -> Void)?
     @Published var removal: Profile?
     @Published var demo = DemoMode.normal
     @Published var alertText: String?
@@ -209,6 +212,7 @@ final class Workspace: ObservableObject {
     }
 
     private func endEngine() {
+        for terminal in terminals.values { terminal.finish("本地引擎已断开。请重新打开实例终端。") }
         for stream in streams.values { stream.finish("引擎已断开") }
         for sub in subscriptions.values { sub.cancel() }
         subscriptions = [:]
@@ -219,7 +223,21 @@ final class Workspace: ObservableObject {
         if let dir = directory {
             // A stopped engine may still be cleaning its listener.
             try? FileManager.default.removeItem(at: dir.appendingPathComponent("rpc"))
-            _ = rmdir(dir.path)
+            // Only this worker's private, per-launch directory is eligible.
+            // A force-killed engine may leave inactive context files behind.
+            Task.detached(priority: .utility) {
+                if let entries = try? FileManager.default.contentsOfDirectory(
+                    at: dir, includingPropertiesForKeys: nil)
+                {
+                    for item in entries where item.lastPathComponent.hasPrefix("context-") {
+                        var st = stat()
+                        if lstat(item.path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR && st.st_uid == getuid() {
+                            try? FileManager.default.removeItem(at: item)
+                        }
+                    }
+                }
+                _ = rmdir(dir.path)
+            }
         }
         directory = nil
         for i in sessions.indices where sessions[i].active {
@@ -377,24 +395,38 @@ final class Workspace: ObservableObject {
             return p
         }
         let path = storage.appendingPathComponent("connections.json")
-        try JSONEncoder().encode(records).write(to: path, options: .atomic)
-        try fs.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path.path)
+        try Self.replaceMetadata(JSONEncoder().encode(records), at: path)
     }
-    func saveDraft(_ profile: Profile, contents: String?) async throws {
+
+    // Do not report failure after committing the new vault reference. The caller
+    // rolls back the new encrypted file on any thrown error.
+    static func replaceMetadata(_ data: Data, at path: URL) throws {
+        let tmp = path.deletingLastPathComponent().appendingPathComponent(".connections-" + UUID().uuidString)
+        let fd = Darwin.open(tmp.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw Failure("无法创建本地连接记录。") }
+        defer { _ = unlink(tmp.path) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try handle.write(contentsOf: data)
+        try handle.synchronize()
+        try handle.close()
+        guard Darwin.rename(tmp.path, path.path) == 0 else { throw Failure("无法更新本地连接记录。") }
+    }
+    func saveDraft(_ profile: Profile, contents: String) async throws {
         try profile.validateMetadata()
         var next = profile
         let old = sessions.first(where: { $0.id == profile.id })?.profile.managedID
-        var newID: String?
-        if let contents {
-            let id = try await ConfigVault.shared.write(contents)
-            next.file = "managed://" + id
-            newID = id
+        guard !profile.demo, !contents.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            contents.utf8.count <= Profile.kubeconfigLimit
+        else {
+            throw Failure("请导入或粘贴有效的 kubeconfig。")
         }
+        let newID = try await ConfigVault.shared.write(contents)
+        next.file = "managed://" + newID
         do {
             try Task.checkCancellation()
             try save(next)
         } catch {
-            if let newID { try? await ConfigVault.shared.remove(newID) }
+            try? await ConfigVault.shared.remove(newID)
             throw error
         }
         if let old, old != next.managedID { purgeIfUnused(old) }
@@ -405,7 +437,7 @@ final class Workspace: ObservableObject {
             do { try await ConfigVault.shared.remove(id) } catch { alertText = "本地连接已更新，但旧的加密副本未能移除。" }
         }
     }
-    func save(_ profile: Profile) throws {
+    private func save(_ profile: Profile) throws {
         guard !profile.demo else { return }
         var next = sessions
         if let i = next.firstIndex(where: { $0.id == profile.id }) {

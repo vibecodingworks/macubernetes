@@ -10,6 +10,9 @@ struct ResourceDocument: Identifiable, Sendable {
     var containers: [String] = []
     var container = ""
     var previous = false, automatic = false
+    var follows: Bool { isLog && automatic && !previous }
+    var logQuery = ""
+    var logLevel: LogLevel?
     var tail = 200
     var revision = UUID()
     var displayed: UUID?
@@ -34,7 +37,7 @@ struct ResourceDocument: Identifiable, Sendable {
             displayed = nil
         }
     }
-    func read(_ profile: Profile, via rpc: EngineRPC) async throws -> DocumentReply {
+    private func payload(_ profile: Profile) async throws -> String {
         let data = try await profile.runtimePayload()
         var input: [String: Any] = [
             "resource": resource, "namespace": namespace, "name": name, "uid": uid,
@@ -42,10 +45,15 @@ struct ResourceDocument: Identifiable, Sendable {
         ]
         input["profile"] = try JSONSerialization.jsonObject(with: Data(data.utf8))
         try Task.checkCancellation()
+        return String(decoding: try JSONSerialization.data(withJSONObject: input), as: UTF8.self)
+    }
+    func stream(_ profile: Profile, via rpc: EngineRPC) async throws -> AsyncThrowingStream<String, Error> {
+        guard follows else { throw CancellationError() }
+        return rpc.subscribe(try await payload(profile), command: "followLogs")
+    }
+    func read(_ profile: Profile, via rpc: EngineRPC) async throws -> DocumentReply {
         let raw = try await rpc.call(
-            isLog ? "podLogs" : "document",
-            String(decoding: try JSONSerialization.data(withJSONObject: input), as: UTF8.self),
-            timeout: 12)
+            isLog ? "podLogs" : "document", payload(profile), timeout: 12)
         try Task.checkCancellation()
         return try JSONDecoder().decode(DocumentReply.self, from: Data(raw.utf8))
     }
@@ -54,6 +62,10 @@ struct ResourceDocument: Identifiable, Sendable {
 struct DocumentReply: Decodable, Sendable {
     let text, stage, error: String
     let truncated: Bool
+    static func decodeLog(_ event: String) async throws -> Self {
+        try Task.checkCancellation()
+        return try JSONDecoder().decode(Self.self, from: Data(event.utf8))
+    }
 }
 
 extension Session {
@@ -62,7 +74,8 @@ extension Session {
         openDocument(
             ResourceDocument(
                 resource: "pods", namespace: pod.namespace, name: pod.name, uid: pod.uid,
-                isLog: logs, containers: containers, container: logs ? (containers.first ?? "") : ""))
+                isLog: logs, containers: containers, container: logs ? (containers.first ?? "") : "",
+                automatic: logs))
     }
     mutating func open(_ item: CatalogItem) {
         openDocument(
@@ -87,7 +100,31 @@ extension Session {
         selectedTab = next.id
     }
 
+    var dockedLog: ResourceDocument? {
+        guard let id = podLogDock, let pod = currentDocument, !pod.isLog, pod.resource == "pods" else { return nil }
+        return documents.first {
+            $0.id == id && $0.isLog && $0.uid == pod.uid && $0.namespace == pod.namespace && $0.name == pod.name
+        }
+    }
+    mutating func toggleBottomPane() {
+        guard let pod = currentDocument, !pod.isLog, pod.resource == "pods" else {
+            showDock.toggle()
+            return
+        }
+        if dockedLog != nil {
+            podLogDock = nil
+            return
+        }
+        let original = selectedTab
+        openDocument(
+            ResourceDocument(
+                resource: "pods", namespace: pod.namespace, name: pod.name, uid: pod.uid,
+                isLog: true, containers: pod.containers, container: pod.containers.first ?? "", automatic: true))
+        if selectedTab != original { podLogDock = selectedTab }
+        selectedTab = original
+    }
     mutating func closeTab(_ id: UUID) {
+        if podLogDock == id { podLogDock = nil }
         documents.removeAll { $0.id == id }
         if selectedTab == id { selectedTab = nil }
     }
@@ -105,6 +142,14 @@ extension Session {
         if result.stage == "auth" {
             clearSensitiveSnapshots()
             log("AUTH", result.error, true)
+            return
+        }
+        if result.stage == "stale" && doc.isLog {
+            documents[i].request(clear: true)
+            documents[i].requestPending = false
+            documents[i].automatic = false
+            documents[i].error = result.error
+            documents[i].stage = result.stage
             return
         }
         if result.stage == "rbac" {
@@ -156,7 +201,7 @@ struct DocumentTabs: View {
                             Button {
                                 s.selectedTab = tab.id
                             } label: {
-                                Label(tab.name, systemImage: tab.isLog ? "text.alignleft" : "doc.text")
+                                Label(tab.name, systemImage: tab.isLog ? "terminal" : "doc.text")
                                     .lineLimit(1).truncationMode(.middle).frame(maxWidth: 190)
                                     .padding(.leading, 10).frame(height: 30).contentShape(Rectangle())
                             }.buttonStyle(.plain).help(tab.description)
@@ -201,24 +246,15 @@ struct DocumentPage: View {
     @ObservedObject var store: Workspace
     @Binding var s: Session
     let doc: ResourceDocument
+    var docked = false
     @LocalState private var comparing = false
     @LocalState private var loading: UUID?
+    @LocalState private var streaming: UUID?
     private var key: ReadKey {
         .init(
             session: s.id, generation: s.generation, id: doc.id, revision: doc.revision,
             online: s.isOnline,
-            automatic: doc.automatic)
-    }
-    private func edit<T>(_ path: WritableKeyPath<ResourceDocument, T>, reload: Bool = true)
-        -> Binding<T>
-    {
-        Binding(
-            get: { doc[keyPath: path] },
-            set: { value in
-                guard let i = s.documents.firstIndex(where: { $0.id == doc.id }) else { return }
-                s.documents[i][keyPath: path] = value
-                if reload { s.documents[i].request(clear: true) }
-            })
+            automatic: doc.follows)
     }
     private func reload() {
         if let i = s.documents.firstIndex(where: { $0.id == doc.id }) { s.documents[i].request() }
@@ -233,15 +269,38 @@ struct DocumentPage: View {
     }
     var body: some View {
         let request = key
+        Group {
+            if doc.isLog {
+                LogConsole(
+                    session: $s, doc: doc, loading: loading != nil, streaming: streaming == doc.revision,
+                    reload: reload, docked: docked)
+            } else {
+                yaml
+            }
+        }.task(id: request) { await read(request) }
+    }
+
+    private var yaml: some View {
         VStack(spacing: 0) {
             HStack(spacing: 9) {
-                Text(doc.label).fontWeight(.semibold)
+                Image(systemName: "doc.text").foregroundStyle(.secondary)
+                Text(doc.label).fontWeight(.medium)
                 Text(doc.namespace.isEmpty ? doc.name : doc.namespace + " / " + doc.name).foregroundStyle(
                     .secondary
                 )
                 .lineLimit(1).truncationMode(.middle).help(doc.description + "\n" + doc.uid)
                 Spacer(minLength: 2)
-                if !doc.isLog, doc.loaded != nil, !doc.truncated, doc.error.isEmpty {
+                if doc.resource == "pods" {
+                    Button {
+                        s.toggleBottomPane()
+                    } label: {
+                        Label("日志", systemImage: "rectangle.bottomthird.inset.filled")
+                    }.buttonStyle(.borderless).foregroundStyle(
+                        s.dockedLog == nil ? Color.primary : Color.accentColor
+                    )
+                    .help("在下方显示或隐藏当前 Pod 的日志  ⌘J")
+                }
+                if doc.loaded != nil, !doc.truncated, doc.error.isEmpty {
                     Button {
                         comparing = true
                     } label: {
@@ -266,21 +325,6 @@ struct DocumentPage: View {
                 IconAction("arrow.clockwise", "重新读取  ⌘R", action: reload).disabled(
                     !s.isOnline || loading != nil)
             }.padding(.horizontal, 13).frame(height: 36)
-            if doc.isLog {
-                HStack(spacing: 12) {
-                    if !doc.containers.isEmpty {
-                        Picker("容器", selection: edit(\.container)) {
-                            ForEach(doc.containers, id: \.self) { Text($0).tag($0) }
-                        }.frame(maxWidth: 235)
-                    }
-                    Picker("最近", selection: edit(\.tail)) {
-                        ForEach([100, 200, 500, 1000, 2000], id: \.self) { Text("\($0) 行").tag($0) }
-                    }.frame(width: 131)
-                    Toggle("上一实例", isOn: edit(\.previous))
-                    Spacer()
-                    Toggle("自动刷新", isOn: edit(\.automatic, reload: false)).help("仅在此页可见时每 5 秒读取一次")
-                }.controlSize(.small).padding(.horizontal, 14).padding(.bottom, 10).disabled(!s.isOnline)
-            }
             if !message.isEmpty {
                 Text(message).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14).padding(.bottom, 8).textSelection(.enabled)
@@ -289,103 +333,75 @@ struct DocumentPage: View {
             if doc.body.isEmpty {
                 VStack {
                     if doc.loaded != nil {
-                        Text(doc.isLog ? "暂时没有日志" : "空文档")
+                        Text("空文档")
                     } else if loading != nil {
                         Text("读取中…")
                     }
                 }.foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                DocumentText(value: doc.body, stamp: doc.displayed, log: doc.isLog)
+                YAMLWorkbench(text: .constant(doc.body), editable: false, rpc: nil)
             }
-            Divider()
-            HStack {
-                Text(doc.isLog ? "日志快照 · 分享前请检查敏感信息" : "只读 YAML · 已隐藏部分敏感字段")
-                Spacer()
-                Button("查找  ⌘F") { NotificationCenter.default.post(name: .documentFind, object: nil) }
-                    .buttonStyle(.plain).disabled(doc.body.isEmpty)
-            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 13).frame(height: 26)
         }.font(.system(size: 12))
             .sheet(isPresented: $comparing) { CompareSheet(store: store, sourceID: s.id, tabID: doc.id) }
-            .task(id: request) { await read(request) }
+
     }
 
     @MainActor private func read(_ request: ReadKey) async {
-        guard request.online, let rpc = store.rpc else {
-            loading = nil
-            return
-        }
+        streaming = nil
+        loading = nil
+        guard request.online, let rpc = store.rpc, doc.requestPending || request.automatic else { return }
         let profile = s.profile
-        while !Task.isCancelled {
-            guard store.selection == request.session, let state = store.current,
-                state.isOnline, state.generation == request.generation, let current = state.currentDocument,
-                current.id == request.id, current.revision == request.revision,
-                current.automatic == request.automatic
-            else { return }
-            if current.requestPending || current.automatic {
-                let mark = UUID()
-                loading = mark
-                let reply: DocumentReply
-                do { reply = try await current.read(profile, via: rpc) } catch {
-                    reply = DocumentReply(text: "", stage: "rpc", error: "读取失败，请检查连接后刷新。", truncated: false)
+        let mark = UUID()
+        loading = mark
+        defer { if loading == mark { loading = nil } }
+        func currentIndex() -> Int? {
+            guard !Task.isCancelled, store.selection == request.session, store.rpc === rpc,
+                let index = store.index, store.sessions[index].generation == request.generation,
+                store.sessions[index].isOnline, store.sessions[index].profile == profile,
+                let active = docked ? store.sessions[index].dockedLog : store.sessions[index].currentDocument,
+                active.id == request.id, active.revision == request.revision,
+                active.follows == request.automatic
+            else { return nil }
+            return index
+        }
+        guard currentIndex() != nil else { return }
+        do {
+            if request.automatic {
+                let events = try await doc.stream(profile, via: rpc)
+                for try await event in events {
+                    let reply = try await DocumentReply.decodeLog(event)
+                    guard let index = currentIndex() else { return }
+                    if loading == mark { loading = nil }
+                    store.sessions[index].received(reply, for: doc)
+                    guard reply.error.isEmpty else {
+                        streaming = nil
+                        return
+                    }
+                    streaming = doc.revision
                 }
-                if loading == mark { loading = nil }
-                guard !Task.isCancelled, store.selection == request.session, store.rpc === rpc,
-                    let index = store.index, store.sessions[index].generation == request.generation,
-                    store.sessions[index].isOnline, store.sessions[index].selectedTab == request.id,
-                    store.sessions[index].profile == profile
+                // A completed container ends its stream. Keep the last window
+                // and let the user decide whether to attach to it again.
+                guard let i = currentIndex(),
+                    let d = store.sessions[i].documents.firstIndex(where: { $0.id == doc.id })
                 else { return }
-                store.sessions[index].received(reply, for: current)
-                if !reply.error.isEmpty { return }
+                store.sessions[i].documents[d].requestPending = false
+                store.sessions[i].documents[d].automatic = false
+                streaming = nil
+            } else {
+                let reply = try await doc.read(profile, via: rpc)
+                guard let index = currentIndex() else { return }
+                store.sessions[index].received(reply, for: doc)
             }
-            if !request.automatic { return }
-            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+        } catch {
+            guard let index = currentIndex() else { return }
+            streaming = nil
+            store.sessions[index].received(
+                DocumentReply(text: "", stage: "rpc", error: "读取失败，请检查连接后刷新。", truncated: false),
+                for: doc)
         }
     }
 }
 
 extension Notification.Name {
     static let documentFind = Notification.Name("MacubernetesDocumentFind")
-}
-
-private struct DocumentText: NSViewRepresentable {
-    let value: String
-    let stamp: UUID?
-    let log: Bool
-    @MainActor final class Coordinator: NSObject {
-        weak var text: NSTextView?
-        var stamp: UUID?
-        @objc func find() {
-            guard let text, let window = text.window else { return }
-            window.makeFirstResponder(text)
-            let item = NSMenuItem()
-            item.tag = NSTextFinder.Action.showFindInterface.rawValue
-            text.performTextFinderAction(item)
-        }
-        deinit { NotificationCenter.default.removeObserver(self) }
-    }
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        let t = scroll.documentView as! NSTextView
-        t.isEditable = false
-        t.isSelectable = true
-        t.isRichText = false
-        t.usesFindBar = true
-        t.isAutomaticLinkDetectionEnabled = false
-        t.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        t.textContainerInset = NSSize(width: 12, height: 10)
-        t.textContainer?.lineBreakMode = .byCharWrapping
-        context.coordinator.text = t
-        NotificationCenter.default.addObserver(
-            context.coordinator, selector: #selector(Coordinator.find), name: .documentFind, object: nil)
-        return scroll
-    }
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard context.coordinator.stamp != stamp, let t = context.coordinator.text else { return }
-        let atEnd = t.visibleRect.maxY >= t.bounds.height - 5
-        let first = context.coordinator.stamp == nil
-        context.coordinator.stamp = stamp
-        t.string = value
-        if log && (first || atEnd) { t.scrollToEndOfDocument(nil) }
-    }
 }

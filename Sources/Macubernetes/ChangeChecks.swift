@@ -94,6 +94,16 @@ extension AppDelegate {
         let apply = try open(.apply)
         try await wait(apply, "draft")
         guard apply.yaml.contains("replicas: 4") else { throw Failure("scale readback") }
+        try await Task.sleep(for: .milliseconds(500))
+        guard let editorWindow = apply.window, let editor = YAMLTextView.inWindow(editorWindow), editor.isEditable
+        else { throw Failure("workload YAML editor") }
+        try snapshot("yaml-edit", editorWindow.contentView)
+        let invalid = try await YAMLDiagnostic.check("kind: Pod\nkind: Service\n", via: client)
+        let valid = try await YAMLDiagnostic.check(apply.yaml, via: client)
+        guard invalid.line > 0, !invalid.message.isEmpty, valid.message.isEmpty else {
+            throw Failure("local syntax feedback")
+        }
+        print("PASS local YAML lint and duplicate key feedback")
         apply.yaml = apply.yaml.replacingOccurrences(of: "replicas: 4", with: "replicas: 2")
         apply.prepare()
         try await wait(apply, "preview")

@@ -58,13 +58,9 @@ struct ChangeView: View {
                 }.padding(14)
                 Divider()
                 if model.action == .apply {
-                    YAMLSource(text: $model.yaml)
+                    YAMLWorkbench(text: $model.yaml, editable: true, rpc: model.rpc)
                 } else {
-                    ScrollView([.horizontal, .vertical]) {
-                        Text(model.initial).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
-                            .padding(12)
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(
-                        Color.surface)
+                    YAMLWorkbench(text: .constant(model.initial), editable: false, rpc: nil)
                 }
             } else if let reply = model.preview {
                 ReviewDiff(old: reply.before, new: reply.after) { model.previewVisible = true }
@@ -122,35 +118,4 @@ struct ChangeView: View {
             }.padding(14)
         }
     }
-}
-
-/// Prevent automatic punctuation substitutions in Kubernetes identifiers and YAML.
-private struct YAMLSource: NSViewRepresentable {
-    @Binding var text: String
-    @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
-        var text: Binding<String>
-        init(_ text: Binding<String>) { self.text = text }
-        func textDidChange(_ notification: Notification) {
-            if let editor = notification.object as? NSTextView { text.wrappedValue = editor.string }
-        }
-    }
-    func makeCoordinator() -> Coordinator { Coordinator($text) }
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        let editor = scroll.documentView as! NSTextView
-        editor.isRichText = false
-        editor.allowsUndo = true
-        editor.isAutomaticQuoteSubstitutionEnabled = false
-        editor.isAutomaticDashSubstitutionEnabled = false
-        editor.isAutomaticTextReplacementEnabled = false
-        editor.isAutomaticSpellingCorrectionEnabled = false
-        editor.isContinuousSpellCheckingEnabled = false
-        editor.isAutomaticLinkDetectionEnabled = false
-        editor.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        editor.textContainerInset = .init(width: 10, height: 10)
-        editor.string = text
-        editor.delegate = context.coordinator
-        return scroll
-    }
-    func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.text = $text }
 }

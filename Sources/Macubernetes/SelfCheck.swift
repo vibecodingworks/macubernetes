@@ -105,6 +105,7 @@ extension AppDelegate {
             try await checkChanges()
             try await checkSecretReveal()
             try await checkOpaque()
+            try await checkInstanceTerminal()
             let tunnel = w.sessions[0].profile
             guard let client = w.rpc else { throw Failure("rpc") }
             let contexts = try await client.call("inspect", tunnel.payload, timeout: 5)
@@ -163,14 +164,61 @@ extension AppDelegate {
             w.selection = "tunnel"
             w.editing = Profile()
             try await Task.sleep(for: .milliseconds(550))
-            if let sheet = window.attachedSheet?.contentView { try snapshot("add", sheet) }
+            guard let sheet = window.attachedSheet?.contentView else { throw Failure("add sheet") }
+            try snapshot("add", sheet)
+            func editor(_ root: NSView) -> NSTextView? {
+                if root.identifier?.rawValue == "kubeconfig.input" { return root as? NSTextView }
+                for child in root.subviews { if let t = editor(child) { return t } }
+                return nil
+            }
+            guard let t = editor(sheet) else { throw Failure("kubeconfig input") }
+            var parsed: Profile?
+            w.inspectObserver = { profile, names in
+                if names.count == 2 { parsed = profile }
+            }
+            t.insertText(localText, replacementRange: NSRange(location: 0, length: 0))
+            try await until("paste and automatic context selection") {
+                parsed?.context == list.first?.name && parsed?.baseDir == nil && parsed?.managedID == "draft"
+            }
+            try await Task.sleep(for: .milliseconds(400))
+            guard editor(sheet) == nil else { throw Failure("full paste should collapse the source") }
+            try snapshot("add-imported", sheet)
             w.editing = nil
+            try await Task.sleep(for: .milliseconds(450))
+            parsed = nil
+            var legacy = imported
+            legacy.file = localFile.path
+            legacy.context = "direct-lab"
+            legacy.namespace = "platform"
+            w.editing = legacy
+            try await until("local file import preserves existing context and relative paths") {
+                parsed?.context == legacy.context && parsed?.namespace == legacy.namespace
+                    && parsed?.baseDir == localFile.deletingLastPathComponent().path && parsed?.managedID == "draft"
+            }
+            w.inspectObserver = nil
+            w.editing = nil
+            guard try Data(contentsOf: localFile) == bytes, w.sessions.count == 2 else {
+                throw Failure("cancelled import changed a connection")
+            }
+            let metadata = sandbox.appendingPathComponent("qa-connections.json")
+            try Workspace.replaceMetadata(Data("[]".utf8), at: metadata)
+            try Workspace.replaceMetadata(Data("[{}]".utf8), at: metadata)
+            guard try Data(contentsOf: metadata) == Data("[{}]".utf8),
+                try FileManager.default.attributesOfItem(atPath: metadata.path)[.posixPermissions] as? Int == 0o600
+            else { throw Failure("metadata replacement") }
+            print("PASS local import, paste, cancellation and atomic metadata replacement")
             try await Task.sleep(for: .milliseconds(450))
             w.editing = tunnel
             try await Task.sleep(for: .milliseconds(750))
             if let sheet = window.attachedSheet?.contentView { try snapshot("settings", sheet) }
             w.editing = nil
             try await Task.sleep(for: .milliseconds(350))
+            guard let shell = w.openTerminal(w.sessions[0]), let secondShell = w.openTerminal(w.sessions[1]) else {
+                throw Failure("terminals before stall")
+            }
+            try await until("two instance terminals before stall") {
+                shell.phase == .running && secondShell.phase == .running
+            }
             let streams = try await checkStreams()
             let stalledAt = ProcessInfo.processInfo.systemUptime
             w.simulate(.blackhole)
@@ -180,6 +228,15 @@ extension AppDelegate {
             guard streams.0.phase == .ended, streams.1.phase == .ended, streams.2.phase == .running else {
                 throw Failure("offline shell or forwarding not isolated")
             }
+            guard shell.phase == .ended, secondShell.phase == .running else {
+                throw Failure("instance shell not scoped to connection")
+            }
+            secondShell.shell.sendInput("print -r -- MACU''ALIVE\r")
+            try await until("unaffected instance terminal during stall") {
+                secondShell.shell.screenContains("MACUALIVE")
+            }
+            shell.window?.close()
+            secondShell.window?.close()
             try await checkForward(streams.2)
             for stream in [streams.0, streams.1, streams.2] { stream.window?.close() }
             guard w.streams.isEmpty else { throw Failure("window cleanup") }
