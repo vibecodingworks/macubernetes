@@ -60,7 +60,7 @@
         <img class="app-icon" src="assets/Macubernetes-Apple-Helm.png" width="128" height="128" alt="" fetchpriority="high" />
         <h1 id="title">Macubernetes</h1>
         <p class="tagline" data-en="A fast, fluid Kubernetes GUI, native to macOS">精美的 macOS 原生界面，响应迅速，操作丝滑。</p>
-        <p class="lead"><span data-en="Beautifully crafted with SwiftUI and AppKit. ">在我们心中，这是 Mac 上 K8s 驾驶员</span><span data-en="We think it’s the best way to manage clusters on a Mac.">最好用的可视化工具，</span><strong data-en=" Bar none.">没有之一。</strong></p>
+        <p class="lead"><span data-en="Beautifully crafted with SwiftUI and AppKit. ">这是 K8s 驾驶员在 Mac 上</span><span data-en="It’s the best way to manage clusters on a Mac.">最好用的可视化工具，</span><strong data-en=" Bar none.">没有之一。</strong></p>
         <div class="actions">
           <a class="button primary" href="#download"><svg class="icon" aria-hidden="true"><use href="#apple"/></svg><span data-en="Download for Mac">下载 Mac 版</span></a>
           <a class="button secondary" href="https://github.com/vibecodingworks/macubernetes" rel="noopener noreferrer" target="_blank"><svg class="icon" aria-hidden="true"><use href="#github"/></svg>GitHub</a>
