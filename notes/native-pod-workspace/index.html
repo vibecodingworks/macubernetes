@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN" id="top">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>切回一万个 Pod 的列表，要多久？ · Macubernetes 原生 macOS 客户端实测</title>
+  <meta name="description" content="Macubernetes 用 SwiftUI 和 AppKit 做原生 Mac Kubernetes 客户端。看看它怎样记住每个集群的滚动位置、让日志选区保持稳定，以及 RC5 切换与布局 P95 为 48 毫秒的测量方法。">
+  <link rel="canonical" href="https://vibecodingworks.github.io/macubernetes/notes/native-pod-workspace/">
+  <link rel="icon" href="../../assets/Macubernetes-Apple-Helm.png">
+  <link rel="stylesheet" href="../../style.css?v=native1">
+  <link rel="stylesheet" href="article.css">
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:site_name" content="Macubernetes">
+  <meta property="og:url" content="https://vibecodingworks.github.io/macubernetes/notes/native-pod-workspace/">
+  <meta property="og:title" content="切回一万个 Pod 的列表，要多久？">
+  <meta property="og:description" content="两个模拟集群，一边的 API 停止响应 60 秒。看看这款原生 macOS Kubernetes 客户端怎样切回另一边，接着查日志。">
+  <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/share-zh.png?v=native1">
+  <meta property="og:image:alt" content="Macubernetes 深浅两种外观下的 Pod YAML 和容器日志">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "inLanguage": "zh-CN",
+    "headline": "切回一万个 Pod 的列表，要多久？",
+    "datePublished": "2026-12-23",
+    "mainEntityOfPage": "https://vibecodingworks.github.io/macubernetes/notes/native-pod-workspace/",
+    "author": {"@type": "Organization", "name": "Vibe Coding Works", "url": "https://github.com/vibecodingworks"},
+    "about": {"@id": "https://vibecodingworks.github.io/macubernetes/#app"},
+    "image": ["https://vibecodingworks.github.io/macubernetes/assets/online.png", "https://vibecodingworks.github.io/macubernetes/assets/pod-workspace-dark.png"]
+  }
+  </script>
+</head>
+<body>
+  <nav class="nav-inner" aria-label="Macubernetes">
+    <a class="brand" href="../../"><img src="../../assets/Macubernetes-Apple-Helm.png" alt="" width="40" height="40">Macubernetes</a>
+    <a href="https://github.com/vibecodingworks/macubernetes">GitHub</a>
+    <a class="try" href="#lab">试用 RC5</a>
+  </nav>
+  <main>
+    <article>
+      <header>
+        <p class="byline">开发手记 <span>·</span> <time datetime="2026-12-23">2026 年 12 月 23 日</time></p>
+        <h1>切回一万个 Pod 的列表，<wbr><span>要多久？</span></h1>
+        <p class="intro-text">我们用 SwiftUI 和 AppKit 做了 Macubernetes，一款原生 macOS Kubernetes 客户端。RC5 在两个模拟集群间切换，计时 30 次。切回已缓存的直连集群并完成布局，耗时 <a href="#timing">P95 为 48 毫秒</a>。</p>
+      </header>
+      <figure class="cover">
+        <a href="../../assets/online.png"><img src="../../assets/online.png" width="1310" height="764" fetchpriority="high" alt="Macubernetes 浅色界面，Lab Alpha 中有 10,000 个模拟 Pod。选中的 api-gateway 已重启两次。"></a>
+        <figcaption>Lab Alpha 的第一个 Pod 显示 Running，重启次数却已经到了 2。点图可看原图。</figcaption>
+      </figure>
+
+      <section>
+        <h2>切去另一个集群，再切回来</h2>
+        <p>看到这个「2」，你可能想切到另一个集群，看看同一批服务有没有一起重启。现在想象一下，这个 Pod 排在第 5000 行。切回来时，你还得从头再找一遍吗？</p>
+        <p>在 Macubernetes 里，按 <kbd>⌘2</kbd> 看第二个集群，再按 <kbd>⌘1</kbd> 回来，列表会停在刚才的滚动位置。按键后响应迅速，切回来就能接着读，这才是我们想要的丝滑体验。</p>
+        <p>这里有一个容易忽略的细节。两个集群碰巧都有一万个 Pod，行数相等，内容却完全不同。AppKit 的 <code>NSTableView</code> 可以复用已有的行视图，所以切换时要把屏幕内和预加载的单元格都重新绑定到目标集群的数据上。</p>
+        <p><a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/Sources/Macubernetes/PodGrid.swift#L62-L125">PodGrid</a> 分开记录两件事。每条连接用 <code>visibleRect.minY</code> 记住列表滚到哪里，选中的 Pod 则按 UID 识别。如果这期间有 Pod 增删或重新排序，同一位置出现的对象也会变化。</p>
+      </section>
+
+      <section id="timing">
+        <h2>48 毫秒，计时从哪儿开始？</h2>
+        <p>实验中，Lab Alpha 经 SSH 跳板机接入。我们保留 SSH 连接，让它的 API 停止响应 60 秒。直连的 Lab Beta 继续接收更新。两边都已经各自加载了 10,000 个模拟 Pod。</p>
+        <p>每轮先选中 Alpha，在切向 Beta 前启动计时。程序更新窗口布局、请求显示，再让出一次执行权，随后停止计时。把 30 个耗时从小到大排序，取第 29 个，得到这次的 P95。</p>
+        <details>
+          <summary>展开看 RC5 的 Swift 计时代码</summary>
+          <pre tabindex="0"><code>let start = ProcessInfo.processInfo.systemUptime
+w.selection = "direct"
+window.contentView?.layoutSubtreeIfNeeded()
+window.displayIfNeeded()
+await Task.yield()
+timings.append((ProcessInfo.processInfo.systemUptime - start) * 1000)</code></pre>
+          <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/Sources/Macubernetes/SelfCheck.swift#L280-L297">查看完整循环与 P95 计算 →</a>
+        </details>
+        <p><strong>48 毫秒只描述这次实验中的缓存切换与布局。</strong> 第一次从 Kubernetes API 拉取数据要多久，按键后屏幕何时显示第一帧，都需要单独测量。<a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md#断线与恢复">RC5 验收记录</a>还列出了断线检测和恢复连接的耗时。</p>
+      </section>
+
+      <section>
+        <h2>选中一行报错，抬眼就能看配置</h2>
+        <p>回到那个重启了两次的 <code>api-gateway</code>。点开检查器里的 YAML，按 <kbd>⌘J</kbd>，窗口下方就会出现这个 Pod 的实时日志。要追查上一次重启的原因，可以切到对应容器，选「上一实例」，查看 Kubernetes 仍然保留的输出。</p>
+        <p>选中一条报错时，日志会停止自动跟随。新消息仍在进来，你可以从容核对上方的镜像版本和探针。我们专门写了一个<a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/Sources/Macubernetes/ConsoleChecks.swift#L43-L53">原生界面测试</a>，选中 <code>ERROR</code>，等下一批日志到达，再检查选区和画面里的文字有没有变化。</p>
+      </section>
+      <figure class="appearance">
+        <div class="chooser" role="group" aria-label="切换工作区截图">
+          <input type="radio" name="theme" id="light"><label for="light">浅色</label>
+          <input type="radio" name="theme" id="dark" checked><label for="dark">深色</label>
+          <a class="light" href="../../assets/pod-workspace.png"><img loading="lazy" src="../../assets/pod-workspace.png" width="1310" height="764" alt="浅色工作区，上方是 api-gateway 的 Pod YAML，下方是实时日志"></a>
+          <a class="dark" href="../../assets/pod-workspace-dark.png"><img loading="lazy" src="../../assets/pod-workspace-dark.png" width="1310" height="764" alt="深色工作区，Pod YAML 的语法高亮与下方日志级别的颜色清晰可辨"></a>
+        </div>
+        <figcaption>按 <kbd>⌘,</kbd> 打开设置。窗口可以跟随系统外观，日志控制台也可以单独调成深色。</figcaption>
+      </figure>
+
+      <section id="lab">
+        <h2>在自己的 Mac 上试试</h2>
+        <p>在我们心里，这是 Mac 上 K8s 驾驶员最好用的可视化工具，没有之一。深浅两套界面可以从截图里看，切换集群有多顺手，值得你亲自试一下。</p>
+        <p>从左下角的更多菜单打开<a href="../../#lab">实验环境</a>，无需导入自己的 kubeconfig。默认两个模拟集群各有 20 个 Pod。把窗口调矮，让列表可以滚动，再试试上面的快捷键。想看断线时会怎样，点 Lab Alpha 右上角的烧杯，选「API 无响应」，然后切到 Lab Beta。</p>
+        <div class="links">
+          <a class="button primary" href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.0-rc.5">下载 Macubernetes RC5</a>
+          <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.zh-CN.md#从源码构建">从源码构建 →</a>
+        </div>
+        <p class="fine">RC5 是预发布版，需要 macOS 15 或更高版本。Apple Silicon 和 Intel 分包，均为临时签名，未经 Apple 公证，系统可能阻止打开。Intel 版仅在 Rosetta 下通过自检。</p>
+      </section>
+    </article>
+  </main>
+  <footer><div>
+    <a class="brand" href="../../"><img src="../../assets/Macubernetes-Apple-Helm.png" alt="" width="40" height="40">Macubernetes</a>
+    <a href="../../#preview">界面预览</a>
+    <a href="../../#faq">常见问题</a>
+    <a href="https://github.com/vibecodingworks/macubernetes/issues">反馈问题</a>
+  </div></footer>
+</body>
+</html>

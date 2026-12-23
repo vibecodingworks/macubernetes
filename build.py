@@ -137,7 +137,9 @@ def main():
     args = parser.parse_args()
     outputs = {path + 'index.html': page(lang) for lang, path in PAGES.items()}
     sitemap = ET.Element('urlset', xmlns='http://www.sitemaps.org/schemas/sitemap/0.9')
-    for path in PAGES.values():
+    notes = sorted(path.parent.relative_to(ROOT).as_posix() + '/'
+                   for path in (ROOT / 'notes').glob('*/index.html'))
+    for path in [*PAGES.values(), *notes]:
         ET.SubElement(ET.SubElement(sitemap, 'url'), 'loc').text = SITE + path
     ET.indent(sitemap)
     outputs['sitemap.xml'] = ET.tostring(sitemap, encoding='unicode') + '\n'

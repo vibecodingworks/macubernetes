@@ -140,6 +140,7 @@
           <div class="timing"><strong>48 <span>ms</span></strong><span data-en="P95 · Switch and layout">P95 · 切换与布局</span></div>
           <div>
             <p data-en="In the RC5 lab, each of two simulated clusters held 10,000 Pods. Across 30 switches to the cached direct cluster, the 95th percentile for switching and layout was 48 ms. The test did not measure API latency or time from keypress to first frame.">RC5 测试用了两个模拟集群，每个有 10,000 个 Pod。切到已缓存的直连集群，30 次切换与布局的耗时 P95 为 48 毫秒。该测试未测量 API 拉取或按键到屏幕首帧的延迟。</p>
+            <a href="https://vibecodingworks.github.io/macubernetes/notes/native-pod-workspace/" hreflang="zh-CN" data-en="How fast is switching back to 10,000 Pods? (Chinese) →">开发手记 · 切回一万个 Pod 的列表，要多久？ →</a><span aria-hidden="true">　</span>
             <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md#断线与恢复" hreflang="zh-CN" data-en="See the RC5 measurements (Chinese) →">查看 RC5 实测记录 →</a>
           </div>
         </aside>
