@@ -28,7 +28,7 @@
   <meta name="twitter:image:alt" content="Macubernetes 0.4.1 showing its native Pod list, YAML editor and log console on Mac">
   <link rel="icon" type="image/png" href="../assets/Macubernetes-Apple-Helm.png">
   <link rel="apple-touch-icon" href="../assets/Macubernetes-Apple-Helm.png">
-  <link rel="stylesheet" href="../style.css?v=native1">
+  <link rel="stylesheet" href="../style.css?v=042">
   <script src="../site.js?v=native1" defer></script>
   <script type="application/ld+json">
 {
@@ -43,7 +43,7 @@
       "description": "A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Switch clusters by keyboard, inspect Pod YAML alongside live logs and connect through SSH.",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS 15+",
-      "softwareVersion": "0.4.1",
+      "softwareVersion": "0.4.2",
       "downloadUrl": "https://github.com/vibecodingworks/macubernetes/releases/latest",
       "releaseNotes": "https://github.com/vibecodingworks/macubernetes/releases/latest",
       "image": "https://vibecodingworks.github.io/macubernetes/assets/Macubernetes-Apple-Helm.png",
@@ -134,7 +134,7 @@
           "name": "Which Macs are supported, and why might macOS block the app?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Macubernetes 0.4.1 (build 15) requires macOS 15 or later. Check your chip in About This Mac, then choose the Apple Silicon or Intel download. Both builds use ad hoc signing without a Developer ID signature or Apple notarization. macOS may block them. See the release notes for validation results by architecture."
+            "text": "Macubernetes 0.4.2 (build 16) requires macOS 15 or later. Check your chip in About This Mac, then choose the Apple Silicon or Intel download. Both builds use ad hoc signing without a Developer ID signature or Apple notarization. macOS may block them. See the release notes for validation results by architecture."
           }
         }
       ]
@@ -191,7 +191,7 @@
         <a href="#features">Features</a>
         <a href="#lab">Lab</a>
         <a href="#faq">FAQ</a>
-        <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/README.md#install-and-try-the-app" hreflang="en" target="_blank" rel="noopener noreferrer">Guide</a>
+        <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/README.md#install-and-try-the-app" hreflang="en" target="_blank" rel="noopener noreferrer">Guide</a>
       </nav>
       <div class="nav-tools">
         <a id="language" href="../" lang="zh-CN" hreflang="zh-CN" aria-label="切换到中文" title="切换到中文"><svg class="icon" aria-hidden="true"><use href="#globe"></use></svg><span>中文</span></a>
@@ -342,18 +342,18 @@
         <article class="feature edit" id="yaml">
           <div class="feature-copy">
             <svg class="icon" aria-hidden="true"><use href="#cube"></use></svg>
-            <h2>Review each YAML change</h2>
-            <p>Press ⇧⌘E to edit supported fields in the current tab. ⌘S requests a server-side dry run. Review the diff, enter namespace/name, then confirm to save.</p>
+            <h2>Read and edit YAML in the same tab</h2>
+            <p>Open a supported resource and type directly in its native YAML editor. Fold sections while you work. Press ⌘S for a server-side dry run, review the diff, then enter namespace/name and confirm to save.</p>
             <div class="switcher edit-controls" role="group" aria-label="Edit and save" hidden="hidden">
               <button type="button" data-edit="editor" aria-pressed="false">Edit YAML</button>
               <button type="button" data-edit="diff" aria-pressed="true">Review diff</button>
             </div>
           </div>
           <button type="button" class="enlarge detail-shot" data-edit-view="editor" hidden="hidden">
-            <img loading="lazy" src="../assets/build-15/pod-edit.png" width="1310" height="764" alt="Editing labels on the api-gateway Pod">
+            <img loading="lazy" src="../assets/yaml-edit-042.png" width="2620" height="1528" alt="Adding a label directly in the Lab Alpha Deployment YAML tab with the spec section folded">
           </button>
           <button type="button" class="enlarge detail-shot" data-edit-view="diff">
-            <img loading="lazy" src="../assets/build-15/pod-save.png" width="1310" height="764" alt="Reviewing the team label change from platform to console before saving">
+            <img loading="lazy" src="../assets/yaml-preview-042.png" width="2620" height="1528" alt="Server-side dry-run diff in the same Lab Alpha tab, with the target confirmation field below">
           </button>
         </article>
         <article class="feature shell" id="cluster-terminal">
@@ -444,7 +444,7 @@
         </details>
         <details id="requirements">
           <summary>Which Macs are supported, and why might macOS block the app?</summary>
-          <p>Macubernetes 0.4.1 (build 15) requires macOS 15 or later. Check your chip in About This Mac, then choose the Apple Silicon or Intel download. Both builds use ad hoc signing without a Developer ID signature or Apple notarization. macOS may block them. See the release notes for validation results by architecture.</p>
+          <p>Macubernetes 0.4.2 (build 16) requires macOS 15 or later. Check your chip in About This Mac, then choose the Apple Silicon or Intel download. Both builds use ad hoc signing without a Developer ID signature or Apple notarization. macOS may block them. See the release notes for validation results by architecture.</p>
         </details>
       </div>
     </section>
@@ -456,8 +456,16 @@
         <a class="button primary" data-download-arch="arm64" href="https://github.com/vibecodingworks/macubernetes/releases/latest"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Apple Silicon · DMG</a>
         <a class="button secondary" data-download-arch="x86_64" href="https://github.com/vibecodingworks/macubernetes/releases/latest"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Intel · DMG</a>
       </div>
-      <p class="note"><span id="download-prerelease" hidden="hidden">Pre-release · </span><span>0.4.1 (build 15) · Requires macOS 15 or later.</span></p>
-      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/latest">Release notes</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.1/SHA256SUMS">0.4.1 SHA-256 checksums</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/docs/ACCEPTANCE-M3.md" hreflang="zh-CN">0.4.1 test results (Chinese)</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/README.md#build-from-source" hreflang="en">Build from source</a></p>
+      <p class="note"><span id="download-prerelease" hidden="hidden">Pre-release · </span><span>0.4.2 (build 16) · Requires macOS 15 or later.</span></p>
+      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/latest">Release notes</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/SHA256SUMS">0.4.2 SHA-256 checksums</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/docs/ACCEPTANCE-M3.md" hreflang="zh-CN">0.4.2 test results (Chinese)</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/README.md#build-from-source" hreflang="en">Build from source</a></p>
+      <div class="release-summary" id="whats-new">
+        <h3>What’s new in 0.4.2</h3>
+        <ul>
+          <li>Edit and fold YAML in the same native tab. ⌘S shows a server-side dry run before you confirm the write.</li>
+          <li>View and edit supported ConfigMap and Secret keys in place. Secret values stay hidden until you ask to reveal or load the selected key.</li>
+          <li>Current container logs stream by default. After a temporary interruption, the app tries to reconnect to the same container and Pod UID.</li>
+        </ul>
+      </div>
     </section>
   </main>
   <footer>

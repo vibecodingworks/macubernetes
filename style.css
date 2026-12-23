@@ -152,6 +152,10 @@ details p { margin: -.3rem 2rem 1.5rem 0; }
 .download { text-align: center; padding: 74px 20px 68px; background: radial-gradient(ellipse at 50% 50%,#fff 5%,#edf6ff 87%); }
 .download img { margin: 0 auto 20px; filter: drop-shadow(0 6px 8px #183d721c); }
 .download .note { margin: 1.5rem auto 0; max-width: 38rem; font-size: .875rem; color: #58677b; text-wrap: balance; }
+.release-summary { max-width: 42rem; margin: 2rem auto 0; padding: 1.1rem 1.35rem; text-align: start; border: 1px solid #185ca822; border-radius: 14px; background: #ffffffa6; }
+.release-summary h3 { margin: 0 0 .45rem; font-size: 1.1rem; }
+.release-summary ul { margin: 0; padding-inline-start: 1.15rem; color: var(--secondary); line-height: 1.58; }
+.release-summary li + li { margin-top: .35rem; }
 footer>div { min-height: 90px; gap: clamp(18px,2.2vw,36px); }
 footer .brand { font-size: 1.1rem; }
 footer .brand img { width: 2rem; }

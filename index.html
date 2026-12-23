@@ -28,7 +28,7 @@
   <meta name="twitter:image:alt" content="Macubernetes 0.4.1 的原生 Mac 界面，展示 Pod 列表与 YAML 和日志工作区">
   <link rel="icon" type="image/png" href="assets/Macubernetes-Apple-Helm.png">
   <link rel="apple-touch-icon" href="assets/Macubernetes-Apple-Helm.png">
-  <link rel="stylesheet" href="style.css?v=native1">
+  <link rel="stylesheet" href="style.css?v=042">
   <script src="site.js?v=native1" defer></script>
   <script type="application/ld+json">
 {
@@ -43,7 +43,7 @@
       "description": "Macubernetes 是一款用 SwiftUI 和 AppKit 打造的原生 macOS Kubernetes 图形客户端。界面精美，响应迅速，操作丝滑。用快捷键切换集群，同屏查看 Pod YAML 和实时日志，支持 SSH 跳板机与离线快照。",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS 15+",
-      "softwareVersion": "0.4.1",
+      "softwareVersion": "0.4.2",
       "downloadUrl": "https://github.com/vibecodingworks/macubernetes/releases/latest",
       "releaseNotes": "https://github.com/vibecodingworks/macubernetes/releases/latest",
       "image": "https://vibecodingworks.github.io/macubernetes/assets/Macubernetes-Apple-Helm.png",
@@ -134,7 +134,7 @@
           "name": "哪些 Mac 可以运行？为什么系统可能阻止打开？",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Macubernetes 0.4.1（构建 15）需要 macOS 15 或更高版本。在「关于本机」中查看芯片，再选择对应的安装包。两个版本均采用临时签名，未使用 Developer ID 签名，也未经过 Apple 公证，macOS 可能阻止打开。各架构的验证结果见发行说明。"
+            "text": "Macubernetes 0.4.2（构建 16）需要 macOS 15 或更高版本。在「关于本机」中查看芯片，再选择对应的安装包。两个版本均采用临时签名，未使用 Developer ID 签名，也未经过 Apple 公证，macOS 可能阻止打开。各架构的验证结果见发行说明。"
           }
         }
       ]
@@ -191,7 +191,7 @@
         <a href="#features">核心功能</a>
         <a href="#lab">断线演练</a>
         <a href="#faq">常见问题</a>
-        <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/README.zh-CN.md#安装与试用" hreflang="zh-CN" target="_blank" rel="noopener noreferrer">使用文档</a>
+        <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/README.zh-CN.md#安装与试用" hreflang="zh-CN" target="_blank" rel="noopener noreferrer">使用文档</a>
       </nav>
       <div class="nav-tools">
         <a id="language" href="en/" lang="en" hreflang="en" aria-label="Switch to English" title="English"><svg class="icon" aria-hidden="true"><use href="#globe"></use></svg><span>EN</span></a>
@@ -342,18 +342,18 @@
         <article class="feature edit" id="yaml">
           <div class="feature-copy">
             <svg class="icon" aria-hidden="true"><use href="#cube"></use></svg>
-            <h2>保存前先看 YAML 差异</h2>
-            <p>按 ⇧⌘E 在当前标签页编辑支持的字段。按 ⌘S 请求服务端预演，核对差异并输入完整的「命名空间/名称」后，再确认保存。</p>
+            <h2>在同一个标签页查看和编辑 YAML</h2>
+            <p>打开支持编辑的资源后，可直接在原生 YAML 编辑器里输入，也可以折叠区块。按 ⌘S 请求服务端预演，核对差异、输入完整的「命名空间/名称」后再确认保存。</p>
             <div class="switcher edit-controls" role="group" aria-label="编辑与保存" hidden="hidden">
               <button type="button" data-edit="editor" aria-pressed="false">编辑 YAML</button>
               <button type="button" data-edit="diff" aria-pressed="true">预览差异</button>
             </div>
           </div>
           <button type="button" class="enlarge detail-shot" data-edit-view="editor" hidden="hidden">
-            <img loading="lazy" src="assets/build-15/pod-edit.png" width="1310" height="764" alt="在编辑器中修改 api-gateway Pod 的标签">
+            <img loading="lazy" src="assets/yaml-edit-042.png" width="2620" height="1528" alt="在 Lab Alpha 的 Deployment YAML 标签页直接添加标签并折叠 spec 区块">
           </button>
           <button type="button" class="enlarge detail-shot" data-edit-view="diff">
-            <img loading="lazy" src="assets/build-15/pod-save.png" width="1310" height="764" alt="确认变更前查看 team 标签从 platform 变为 console">
+            <img loading="lazy" src="assets/yaml-preview-042.png" width="2620" height="1528" alt="在 Lab Alpha 的原标签页查看服务端预演差异，下方有目标确认输入框">
           </button>
         </article>
         <article class="feature shell" id="cluster-terminal">
@@ -444,7 +444,7 @@
         </details>
         <details id="requirements">
           <summary>哪些 Mac 可以运行？为什么系统可能阻止打开？</summary>
-          <p>Macubernetes 0.4.1（构建 15）需要 macOS 15 或更高版本。在「关于本机」中查看芯片，再选择对应的安装包。两个版本均采用临时签名，未使用 Developer ID 签名，也未经过 Apple 公证，macOS 可能阻止打开。各架构的验证结果见发行说明。</p>
+          <p>Macubernetes 0.4.2（构建 16）需要 macOS 15 或更高版本。在「关于本机」中查看芯片，再选择对应的安装包。两个版本均采用临时签名，未使用 Developer ID 签名，也未经过 Apple 公证，macOS 可能阻止打开。各架构的验证结果见发行说明。</p>
         </details>
       </div>
     </section>
@@ -456,8 +456,16 @@
         <a class="button primary" data-download-arch="arm64" href="https://github.com/vibecodingworks/macubernetes/releases/latest"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Apple Silicon · DMG</a>
         <a class="button secondary" data-download-arch="x86_64" href="https://github.com/vibecodingworks/macubernetes/releases/latest"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Intel · DMG</a>
       </div>
-      <p class="note"><span id="download-prerelease" hidden="hidden">预发行版 · </span><span>0.4.1（构建 15） · 需要 macOS 15 或更高版本。</span></p>
-      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/latest">发行说明</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.1/SHA256SUMS">0.4.1 SHA-256 校验值</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/docs/ACCEPTANCE-M3.md" hreflang="zh-CN">0.4.1 验收记录</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/README.zh-CN.md#从源码构建" hreflang="zh-CN">从源码构建</a></p>
+      <p class="note"><span id="download-prerelease" hidden="hidden">预发行版 · </span><span>0.4.2（构建 16） · 需要 macOS 15 或更高版本。</span></p>
+      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/latest">发行说明</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/SHA256SUMS">0.4.2 SHA-256 校验值</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/docs/ACCEPTANCE-M3.md" hreflang="zh-CN">0.4.2 验收记录</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/README.zh-CN.md#从源码构建" hreflang="zh-CN">从源码构建</a></p>
+      <div class="release-summary" id="whats-new">
+        <h3>0.4.2 更新内容</h3>
+        <ul>
+          <li>在同一个原生标签页查看、编辑和折叠 YAML。按 ⌘S 查看服务端预演，再确认写入。</li>
+          <li>在原处查看和编辑 ConfigMap 和 Secret 中支持的键值。Secret 的值保持隐藏，只有明确查看或载入选中的键才会显示。</li>
+          <li>当前容器的日志默认实时跟随。遇到暂时断流，会尝试重连原容器和原 Pod UID。</li>
+        </ul>
+      </div>
     </section>
   </main>
   <footer>

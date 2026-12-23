@@ -66,7 +66,7 @@ def structured_data(body, url, description):
         '@type': 'SoftwareApplication', '@id': SITE + '#app', 'name': 'Macubernetes',
         'url': SITE, 'sameAs': REPO, 'description': description,
         'applicationCategory': 'DeveloperApplication', 'operatingSystem': 'macOS 15+',
-        'softwareVersion': '0.4.1', 'downloadUrl': latest, 'releaseNotes': latest,
+        'softwareVersion': '0.4.2', 'downloadUrl': latest, 'releaseNotes': latest,
         'image': SITE + 'assets/Macubernetes-Apple-Helm.png',
         'screenshot': SITE + 'assets/build-15/pod-workspace.png',
     }
@@ -120,7 +120,7 @@ def page(lang):
   <meta name="twitter:image:alt" content="{alt}">
   <link rel="icon" type="image/png" href="{prefix}assets/Macubernetes-Apple-Helm.png">
   <link rel="apple-touch-icon" href="{prefix}assets/Macubernetes-Apple-Helm.png">
-  <link rel="stylesheet" href="{prefix}style.css?v=native1">
+  <link rel="stylesheet" href="{prefix}style.css?v=042">
   <script src="{prefix}site.js?v=native1" defer></script>
   <script type="application/ld+json">
 {schema}
