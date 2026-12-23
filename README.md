@@ -1,4 +1,4 @@
-# Macubernetes
+# <img src="docs/macubernetes.png" width="56" height="56" align="absmiddle" alt=""> Macubernetes
 
 A native macOS Kubernetes client with per-cluster SSH tunnels, isolated kubeconfigs and offline snapshots.
 
