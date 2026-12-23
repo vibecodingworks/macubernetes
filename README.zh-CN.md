@@ -4,7 +4,7 @@
 
 **为 K8s 驾驶员打造的原生 Mac 客户端。界面精美，响应迅速，操作丝滑。**
 
-Macubernetes 用 SwiftUI 和 AppKit 打造原生 macOS 界面。在我们心中，这是 Mac 上最好用的 Kubernetes 可视化工具，**没有之一。**
+Macubernetes 用 SwiftUI 和 AppKit 打造原生 macOS 界面。这是 K8s 驾驶员在 Mac 上最好用的可视化工具，**没有之一。**
 
 按 ⌘1、⌘2 来回切换集群，Pod 列表会记住你刚才滚到哪里。打开 Pod YAML，按 ⌘J，实时日志就在下方。选中一段报错，画面会稳住，让你对照上方的镜像和探针配置慢慢看。
 

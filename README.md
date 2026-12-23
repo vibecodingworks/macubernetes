@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**Macubernetes is a fast, fluid Kubernetes GUI for macOS 15 and later, built with SwiftUI and AppKit.** We think it’s the best way to manage Kubernetes on a Mac. Bar none.
+**Macubernetes is a fast, fluid Kubernetes GUI for macOS 15 and later, built with SwiftUI and AppKit.** It’s the best way to manage Kubernetes on a Mac. Bar none.
 
 Press ⌘1 and ⌘2 to switch between clusters. Each Pod list remembers where you scrolled. Open Pod YAML and press ⌘J to follow logs underneath it. Select an error and it stays in view while you check the image and probes above.
 
