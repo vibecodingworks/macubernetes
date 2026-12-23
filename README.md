@@ -84,9 +84,9 @@ Each cluster supports up to 12 document tabs. Tabs track resource UIDs, so reope
 
 ### Edit and confirm changes
 
-Open a supported resource and type directly in its [YAML editor](docs/screenshots/yaml.png). Folding, search and line navigation stay available while you edit. Changes stay in a local draft and the editor checks syntax as you type. Kubernetes-managed and protected fields must keep their original values. **⌘S requests a server-side dry run.** Review the diff and destination, type the full `namespace/name` and confirm the save. On a version conflict, reload, review and preview again. If the outcome is unclear, check the live resource before submitting another change.
+Open a supported resource and type directly in its [YAML editor](docs/screenshots/m3-build-16/yaml-direct-open.png). Folding, search and line navigation stay available while you edit. Changes stay in a local draft and the editor checks syntax as you type. Kubernetes-managed and protected fields must keep their original values. **⌘S requests a server-side dry run.** Review the diff and destination, type the full `namespace/name` and confirm the save. On a version conflict, reload, review and preview again. If the outcome is unclear, check the live resource before submitting another change.
 
-![Deployment change preview for a guarded edit in the main window](docs/screenshots/m3-build-15/deployment-save.png)
+![Deployment change preview for a guarded edit in the main window](docs/screenshots/m3-build-16/yaml-direct-preview.png)
 
 | Existing resource | Editable fields |
 | --- | --- |
@@ -125,6 +125,7 @@ Press ⌘, to customize the [app appearance](docs/screenshots/settings-general.p
 | ⌘J | Toggle logs in Pod YAML, or diagnostics on other pages |
 | ⌘T | Open a local terminal for the selected cluster |
 | ⌘L | Go to a line in YAML |
+| ⌘S | Preview a save in the YAML editor |
 | ⌘, | Open Macubernetes settings |
 | ⌘1 through ⌘9 | Switch clusters in sidebar order, including those in folders |
 | ⌘F | Filter the current resource list or search the document |

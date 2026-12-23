@@ -1,5 +1,34 @@
 # Macubernetes · M3 验收记录
 
+## 0.4.2 · 构建 16
+
+发行包源码为 `169210fc9b910072bafceceae433a5bbaba8ec15`。截图来自 Apple Silicon 应用运行本机 Lab 的实际界面。
+
+| 项目 | 验收结果 |
+| --- | --- |
+| 命名空间多选 | [Deployment 原生选择器](screenshots/m3-build-16/deployment-namespace-selection.png)可勾选多个命名空间。回归覆盖 Pods、14 类命名空间级内置资源、命名空间级 CRD、选择跨资源共享、连接间隔离、固定范围与部分权限拒绝。 |
+| 原位 YAML | 打开 [Deployment YAML](screenshots/m3-build-16/yaml-direct-open.png)即可编辑。首个按键保留原 AppKit 编辑器和光标，编辑中仍可[折叠](screenshots/m3-build-16/yaml-direct-folded.png)。刷新、关闭和切换连接保持草稿与写入目标。⌘S 触发[预演](screenshots/m3-build-16/yaml-direct-preview.png)。确认后提交，在 Lab 中读取结果并恢复。SSH 实例的 Pod 也通过原标签内的编辑、预演、确认和恢复。 |
+| ConfigMap | 默认展示[键和值预览](screenshots/m3-build-16/configmap-keys.png)。验证了逐键铅笔可[在原列表打开编辑](screenshots/m3-build-16/configmap-inline-open.png)、[多行输入](screenshots/m3-build-16/configmap-data-edit.png)、保存预演、读回和恢复。完整 YAML 保留原值，保护字段的写入会被拒绝。 |
+| Opaque Secret | 键旁的铅笔在同一面板打开[编辑框](screenshots/m3-build-16/secret-inline-edit.png)。核对默认空白、显式载入、多行输入、[只显示键名的预演](screenshots/m3-build-16/secret-inline-preview.png)、取消和失焦清空。连接断开和结果不明的保护通过隔离回归。 |
+| Pod 日志 | [Pod 工作区](screenshots/m3-build-16/pod-workspace.png)和[独立日志标签](screenshots/m3-build-16/logs.png)默认流式接收当前容器的日志。原生回归中断日志流，验证同一 Pod UID 自动继续接收，无需刷新资源或重连 Pod Watch。上一实例仍以快照显示。 |
+
+Go 引擎的竞态检查、Go vet 和 Lab 协议回归通过。本机隔离 Kubernetes 1.23.5 与 1.36.2 均通过直连和 SSH 的读写回归，覆盖 Pod、Service、ConfigMap 与带受保护字段的 Deployment。写入与故障测试仅在 Lab 或隔离控制面进行。
+
+在明确授权的真实集群上，经 SSH 只读验证 Pod 订阅、Pod YAML、最近 10 行日志、日志跟随、编辑器完整 YAML、Deployment 列表与 API 版本。核对了本机及远端原配置保持不变，临时文件已清理。真实集群未做预演、写入、Pod 或节点 Shell、故障注入。
+
+### 发行安装包
+
+Apple Silicon 应用从只读挂载的 DMG 内通过完整原生自检。Lab Alpha 经 SSH，Lab Beta 直连，各有 10,000 个 Pod。API 停止响应后，Alpha 在 5.643 秒标记快照过期，Beta 的订阅、终端和转发维持可用。缓存切换与布局测得 P95 为 41 毫秒，未测键盘到屏幕首帧。另验证了 SSH 恢复、旧终端与转发回收、快照保留和引擎自恢复。未运行长耐久或定时测试。
+
+双架构 DMG 均完成磁盘映像校验、只读挂载、Applications 链接、签名和包内三个可执行文件架构检查。两个包均采用临时签名，未经过 Apple 公证。Intel 版未在 Intel 或 Rosetta 下运行。
+
+| 安装包 | SHA-256 |
+| --- | --- |
+| Macubernetes-0.4.2-macOS-arm64.dmg | `63742d28f981f2bb277785390bd4af6adaeda7898ef3fe7ce56c8e287eee1956` |
+| Macubernetes-0.4.2-macOS-x86_64.dmg | `3f882a03a4f0657e6ad565944d2c1668c705e9af127bf03320248950659dea52` |
+
+[发行说明与下载](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2) · [SHA-256 校验值](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/SHA256SUMS)
+
 ## 0.4.1 · 构建 15
 
 本轮构建源码 `d7ab213`。截图来自 Apple Silicon 应用运行本机 Lab 的实际界面。
