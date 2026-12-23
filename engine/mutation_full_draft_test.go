@@ -23,7 +23,11 @@ func TestFullDraftDisplaysAndVerifiesProtectedFields(t *testing.T) {
 				return r
 			}
 			loaded := read(input)
-			if loaded.State != "loaded" || !strings.Contains(loaded.Before, "annotation-canary") ||
+			snapshot := s.readText(t.Context(), readQuery{
+				Profile: input.Profile, Resource: input.Resource, Namespace: input.Namespace, Name: input.Name, UID: input.UID,
+			}, false)
+			if loaded.State != "loaded" || snapshot.Error != "" || snapshot.EditVersion != loaded.ResourceVersion ||
+				snapshot.Text != loaded.Before || !strings.Contains(loaded.Before, "annotation-canary") ||
 				!strings.Contains(loaded.Before, "label-canary") || strings.Contains(loaded.Before, redacted) {
 				t.Fatal("expected a full source object")
 			}
@@ -34,10 +38,10 @@ func TestFullDraftDisplaysAndVerifiesProtectedFields(t *testing.T) {
 			if !strings.Contains(loaded.Before, sensitive) {
 				t.Fatal("the full editor omitted an authorized value")
 			}
-			input.ResourceVersion = loaded.ResourceVersion
+			input.ResourceVersion = snapshot.EditVersion
 			// Even a mixture of allowed and protected changes cannot get as
 			// far as a server dry run.
-			good := strings.Replace(loaded.Before, oldValue, newValue, 1)
+			good := strings.Replace(snapshot.Text, oldValue, newValue, 1)
 			input.YAML = strings.Replace(good, sensitive, "unauthorized-change", 1)
 			if r := callMutation(t, s, "previewMutation", input); r.State != "error" {
 				t.Fatal("accepted a modified protected field")

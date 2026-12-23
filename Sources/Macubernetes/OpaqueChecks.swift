@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import SwiftUI
 
 extension AppDelegate {
@@ -51,8 +52,8 @@ extension AppDelegate {
         print("PASS accepted Secret then namespace 401, manual verification, quit guard and Beta isolation")
     }
 
-    /// Only runs against the two disposable in-process QA profiles. Never reads
-    /// current values or prints RPC responses, input values or confirmation tokens.
+    /// Only runs against the two disposable QA profiles. Never prints RPC
+    /// responses, synthetic input values or confirmation tokens.
     func checkOpaque() async throws {
         let w = workspace
         guard qaMode, w.sessions.count == 2, w.sessions.allSatisfy({ $0.profile.demo && $0.isOnline }),
@@ -61,13 +62,16 @@ extension AppDelegate {
         else { throw Failure("isolated Opaque Secret lab") }
         let profile = w.sessions[0].profile
         let old = w.sessions[0].route
+        let oldTab = w.sessions[0].selectedTab
         let name = "macubernetes-qa-opaque-" + UUID().uuidString.prefix(8).lowercased()
         w.sessions[0].route = .secrets
+        w.sessions[0].selectedTab = nil
         defer {
             if w.demo != .normal { w.simulate(.normal) }
             w.selection = "tunnel"
             if let i = w.sessions.firstIndex(where: { $0.profile == profile }) {
                 w.sessions[i].route = old
+                w.sessions[i].selectedTab = oldTab
             }
         }
         func wait(_ editor: OpaqueEditor, _ phase: OpaqueEditor.Phase) async throws {
@@ -140,6 +144,7 @@ extension AppDelegate {
         guard create.entries.isEmpty, create.review == nil, let item = try await locate() else {
             throw Failure("Secret creation")
         }
+        try await checkSecretInlineUI(item, profile: profile)
         let edit = try open(.edit, item)
         try await wait(edit, .draft)
         guard edit.entries.map(\.key) == ["first", "second"],
@@ -255,6 +260,13 @@ extension AppDelegate {
         try await wait(focused, .draft)
         guard focused.entries.map(\.operation) == [.update, .keep], focused.entries.allSatisfy({ $0.value.isEmpty })
         else { throw Failure("focused Secret opened with existing values") }
+        focused.entries[1].choose(.update)
+        focused.entries[1].value = "unexpected-second-key"
+        focused.prepare()
+        guard focused.phase == .draft, focused.review == nil, !focused.info.isEmpty else {
+            throw Failure("focused Secret escaped its target key")
+        }
+        focused.entries[1].choose(.keep)
         focused.loadCurrentValue()
         for _ in 0..<120 {
             if !focused.loadingCurrentValue { break }
@@ -279,6 +291,29 @@ extension AppDelegate {
             item, target: SecretKeyTarget(key: "first", version: updatedVersion), client: client, profile: profile)
         guard value.values?.first?.value == multiline else { throw Failure("multiline Secret readback") }
         print("PASS focused Secret editing, explicit prefill, key-only preview and multiline readback")
+        guard
+            let detached = OpaqueEditor(
+                store: w, action: .edit, scope: "default", item: item,
+                focus: SecretKeyTarget(key: "first", version: updatedVersion))
+        else { throw Failure("detached Secret target") }
+        detached.begin()
+        try await wait(detached, .draft)
+        detached.entries[0].value = "detached-synthetic"
+        detached.prepare()
+        try await wait(detached, .preview)
+        w.simulate(.unknown)
+        try await Task.sleep(for: .milliseconds(180))
+        detached.confirmation = detached.target
+        detached.submit()
+        try await wait(detached, .ambiguous)
+        detached.detachInline()
+        guard detached.phase == .manualCheck, detached.inlineDetached, detached.entries.isEmpty,
+            detached.review == nil, !detached.canSubmit, w.secretWriter === detached, w.needsQuitConfirmation
+        else { throw Failure("Secret pending outcome lost after leaving its row") }
+        w.secretWriter = nil
+        w.simulate(.normal)
+        try await Task.sleep(for: .milliseconds(180))
+        print("PASS detached inline Secret preserves a pending-result reminder without values or receipt")
         let remove = try open(.delete, item)
         try await wait(remove, .draft)
         guard remove.entries.map(\.key) == ["first", "third"] else {
@@ -295,5 +330,137 @@ extension AppDelegate {
         print(
             "PASS isolated Opaque Secret creation, key-only preview, replacement, removal, unknown outcome, readback and deletion"
         )
+    }
+
+    private func checkSecretInlineUI(_ item: ExtraMetadata, profile: Profile) async throws {
+        guard AXIsProcessTrusted() else {
+            print("SKIP native Secret key controls: Accessibility authorization unavailable")
+            return
+        }
+        let w = workspace
+        guard qaMode, profile.demo, w.current?.profile == profile, let client = w.rpc,
+            let i = w.index, let panel = window, let content = panel.contentView
+        else { throw Failure("Secret UI check requires the disposable Lab") }
+        let before = try await ExplicitReveal.request(item, client: client, profile: profile)
+        let previousScopes = w.sessions[i].resourceNamespaces
+        let previousTab = w.sessions[i].selectedTab
+        let previousPolicy = NSApp.activationPolicy()
+        let previousOrigin = panel.frame.origin
+        defer {
+            w.sessions[i].setResourceNamespaces(previousScopes)
+            w.sessions[i].selectedTab = previousTab
+            panel.setFrameOrigin(previousOrigin)
+            panel.orderBack(nil)
+            NSApp.setActivationPolicy(previousPolicy)
+        }
+        func until(_ name: String, _ condition: () -> Bool) async throws {
+            for _ in 0..<120 {
+                content.layoutSubtreeIfNeeded()
+                if condition() { return }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw Failure("Secret inline UI timeout " + name)
+        }
+        let app = AXUIElementCreateApplication(getpid())
+        func attr(_ name: String, _ element: AXUIElement) -> CFTypeRef? {
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+        }
+        func find(_ id: String, in element: AXUIElement, depth: Int = 0) -> AXUIElement? {
+            guard depth < 24, attr(kAXRoleAttribute, element) as? String != kAXTableRole else { return nil }
+            if attr(kAXIdentifierAttribute, element) as? String == id { return element }
+            return (attr(kAXChildrenAttribute, element) as? [AXUIElement] ?? []).lazy.compactMap {
+                find(id, in: $0, depth: depth + 1)
+            }.first
+        }
+        func press(_ id: String) async throws {
+            var control: AXUIElement?
+            try await until("find enabled " + id) {
+                guard let element = find(id, in: app), attr(kAXEnabledAttribute, element) as? Bool != false
+                else { return false }
+                control = element
+                return true
+            }
+            guard let control else { throw Failure("Secret missing control " + id) }
+            // Updating the row can invalidate its accessibility element during the press.
+            // Each caller checks that the expected UI state was reached.
+            _ = AXUIElementPerformAction(control, kAXPressAction as CFString)
+        }
+        func table(in view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView,
+                table.tableColumns.map(\.title) == ["Name", "Namespace", "Storage", "Created"]
+            {
+                return table
+            }
+            return view.subviews.lazy.compactMap { table(in: $0) }.first
+        }
+        func textArea(in view: NSView) -> NSTextView? {
+            if let text = view as? NSTextView, text.isEditable, !text.isFieldEditor,
+                text.window === panel, !text.isHiddenOrHasHiddenAncestor
+            { return text }
+            return view.subviews.lazy.compactMap { textArea(in: $0) }.first
+        }
+        guard NSApp.setActivationPolicy(.regular) else { throw Failure("Secret Lab activation") }
+        panel.center()
+        panel.orderFrontRegardless()
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        try await until("Lab focus") { NSApp.isActive && panel.isKeyWindow }
+
+        // A selected document takes precedence over the requested resource page.
+        // Show the actual list and refresh after creating the disposable Secret.
+        w.sessions[i].selectedTab = nil
+        w.sessions[i].setResourceNamespaces([item.namespace])
+        try await until("show the Secret resource page") {
+            find("secrets.namespaces", in: app) != nil
+        }
+        NotificationCenter.default.post(name: Notification.Name("MacubernetesDirectoryRefresh"), object: nil)
+        let scoped = try await ExtraListing.read(client, profile: profile, namespace: item.namespace, helm: false)
+        guard let row = scoped.latest.firstIndex(where: { $0.uid == item.uid }) else {
+            throw Failure("Secret UI fixture not found")
+        }
+        try await until("select Secret fixture") {
+            guard let grid = table(in: content), grid.numberOfRows == scoped.latest.count else { return false }
+            grid.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            return grid.selectedRow == row
+        }
+        try await press("secret.key.edit.first")
+        try await until("blank inline editor") {
+            panel.attachedSheet == nil && find("secret.key.loadCurrent", in: app) != nil
+                && textArea(in: content)?.string.isEmpty == true
+        }
+        try snapshot("secret-inline-edit")
+        try await press("secret.key.loadCurrent")
+        try await until("explicit prefill") {
+            textArea(in: content)?.string == "synthetic"
+        }
+        guard let input = textArea(in: content) else {
+            throw Failure("Secret draft input")
+        }
+        let replacement = "changed in the Lab\n"
+        input.insertText(replacement, replacementRange: NSRange(location: 0, length: input.string.utf16.count))
+        try await until("native multiline input") { textArea(in: content)?.string == replacement }
+        try await press("secret.key.save")
+        try await until("inline Secret preview awaits explicit confirmation") {
+            guard let confirm = find("secret.key.commit", in: app) else { return false }
+            return panel.attachedSheet == nil && attr(kAXEnabledAttribute, confirm) as? Bool == false
+                && textArea(in: content) == nil
+        }
+        try snapshot("secret-inline-preview")
+        try await press("secret.key.cancel")
+        try await until("inline editor canceled") {
+            guard let pencil = find("secret.key.edit.first", in: app) else { return false }
+            return w.secretWriter == nil && attr(kAXEnabledAttribute, pencil) as? Bool != false
+                && find("secret.key.commit", in: app) == nil
+        }
+        try await press("secret.key.edit.first")
+        try await until("inline editor reopened") { textArea(in: content)?.string.isEmpty == true }
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: panel)
+        try await until("inline input cleared on focus loss") { textArea(in: content) == nil }
+        let after = try await ExplicitReveal.request(item, client: client, profile: profile)
+        guard before.resourceVersion == after.resourceVersion, before.keys == after.keys else {
+            throw Failure("Secret UI dry run or cancel mutated fixture")
+        }
+        print("PASS Secret row pencil, explicit prefill, in-window preview, cancel and focus loss")
     }
 }

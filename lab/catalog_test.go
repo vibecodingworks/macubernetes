@@ -49,6 +49,7 @@ type readReply struct {
 	Items              []catalogRow
 	Text, Stage, Error string
 	Truncated          bool
+	ResumeOnReconnect  bool
 }
 
 func (c engineClient) read(t *testing.T, command string, q obj, want string) readReply {

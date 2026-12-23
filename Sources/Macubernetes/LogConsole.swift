@@ -135,7 +135,9 @@ struct LogConsole: View {
     private var subdued: Color { Color(nsColor: format.color(0xacb4c2, 0x525865)) }
     private var live: Bool { pin && session.isOnline && streaming && doc.follows && doc.error.isEmpty }
     private var message: String {
-        if !doc.error.isEmpty { return doc.error }
+        if !doc.error.isEmpty {
+            return doc.follows && session.isOnline ? "正在重连 · " + doc.error : doc.error
+        }
         if !session.isOnline { return "连接中断 · 已保留上次输出" }
         if doc.fromEarlierConnection || (visible.map { $0.snapshot.generation != session.connectionEpoch } ?? false)
         {
@@ -304,8 +306,17 @@ struct LogConsole: View {
                 .help("切换容器或查看上一实例的输出")
             separator
             if !doc.previous {
-                tool(doc.follows ? "pause.fill" : "play.fill", doc.follows ? "暂停实时输出" : "继续实时输出", action: playPause)
-                    .disabled(!session.isOnline)
+                Button(action: playPause) {
+                    Label(
+                        doc.follows ? "暂停" : "实时跟随",
+                        systemImage: doc.follows ? "pause.fill" : "play.fill"
+                    )
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 6).frame(height: 26).contentShape(Rectangle())
+                }
+                .buttonStyle(HoverAction()).fixedSize().disabled(!session.isOnline)
+                .help(doc.follows ? "暂停接收新日志" : "继续接收当前容器的实时日志")
+                .accessibilityIdentifier("pod.logs.follow")
             }
             tool("arrow.clockwise", "重新读取  ⌘R", action: reload).disabled(!session.isOnline || loading)
             separator

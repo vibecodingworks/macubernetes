@@ -77,21 +77,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func add() {
         if window.isKeyWindow && window.attachedSheet == nil { workspace.editing = Profile() }
     }
-    @objc func editYAML() {
-        guard let front = NSApp.keyWindow, front === window, front.attachedSheet == nil,
-            let session = workspace.current, let doc = session.currentDocument, doc.canEditYAML
-        else { return }
-        workspace.changeWindow(session, doc, .apply)
-    }
     @objc func saveYAML() {
-        guard let front = NSApp.keyWindow, front === window, front.attachedSheet == nil,
-            let session = workspace.current, let doc = session.currentDocument
-        else { return }
-        if workspace.inlineChange(sessionID: session.id, documentID: doc.id) != nil {
-            prepareSave(in: front)
-        } else {
-            editYAML()
-        }
+        guard let front = NSApp.keyWindow else { return }
+        prepareSave(in: front)
     }
     func prepareSave(in front: NSWindow) {
         guard front === window, front.attachedSheet == nil,
@@ -116,17 +104,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func reload() {
         guard window.isKeyWindow, window.attachedSheet == nil else { return }
         if let session = workspace.current, session.selectedTab != nil, session.currentDocument == nil { return }
-        if let session = workspace.current, let doc = session.currentDocument,
-            let model = workspace.inlineChange(sessionID: session.id, documentID: doc.id)
-        {
-            model.reloadDocument()
-            return
-        }
-        if let i = workspace.index, workspace.sessions[i].isOnline,
-            let id = workspace.sessions[i].selectedTab,
-            let j = workspace.sessions[i].documents.firstIndex(where: { $0.id == id })
-        {
-            workspace.sessions[i].documents[j].request()
+        if let session = workspace.current, let doc = session.currentDocument, session.isOnline {
+            workspace.requestDocumentRefresh(sessionID: session.id, documentID: doc.id)
         } else if let s = workspace.current, s.isOnline,
             s.route.isCatalog || [Route.pods, .nodes, .groups, .secrets, .helm].contains(s.route)
         {
@@ -179,11 +158,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         workspace.sessions[i].showInspector.toggle()
     }
     @objc func toggleDock() { if let i = workspace.index { workspace.sessions[i].toggleBottomPane() } }
+    private var reviewingDocument: Bool {
+        guard let session = workspace.current, let doc = session.currentDocument,
+            let model = workspace.inlineChange(sessionID: session.id, documentID: doc.id)
+        else { return false }
+        return model.phase != "draft" && !model.isSaved
+    }
     @objc func jumpToLine() {
-        guard let front = NSApp.keyWindow, let editor = YAMLTextView.inWindow(front) else { return }
+        guard let front = NSApp.keyWindow, front !== window || !reviewingDocument,
+            let editor = YAMLTextView.inWindow(front)
+        else { return }
         NotificationCenter.default.post(name: .yamlJump, object: editor)
     }
     @objc func search() {
+        if window.isKeyWindow && reviewingDocument { return }
         if window.isKeyWindow, let session = workspace.current,
             session.selectedTab != nil, session.currentDocument == nil
         { return }
@@ -233,7 +221,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let file = menu("集群")
         file.addItem(withTitle: "添加集群…", action: #selector(add), keyEquivalent: "n").target = self
         file.addItem(withTitle: "打开实例终端", action: #selector(newTerminal), keyEquivalent: "t").target = self
-        file.addItem(withTitle: "编辑 YAML…", action: #selector(editYAML), keyEquivalent: "E").target = self
         file.addItem(withTitle: "保存 YAML…", action: #selector(saveYAML), keyEquivalent: "s").target = self
         file.addItem(withTitle: "刷新资源或重连", action: #selector(reload), keyEquivalent: "r").target = self
         file.addItem(.separator())
@@ -280,14 +267,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 }
 extension AppDelegate: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        guard item.action == #selector(saveYAML) || item.action == #selector(editYAML) else { return true }
+        guard item.action == #selector(saveYAML) else { return true }
         guard let front = NSApp.keyWindow, front.attachedSheet == nil else { return false }
         guard front === window, let session = workspace.current, session.isOnline, let doc = session.currentDocument
         else { return false }
-        if let editor = workspace.inlineChange(sessionID: session.id, documentID: doc.id) {
-            return item.action == #selector(saveYAML) && editor.canPreview
-        }
-        return doc.canEditYAML
+        return workspace.inlineChange(sessionID: session.id, documentID: doc.id)?.canPreview == true
     }
 }
 signal(SIGPIPE, SIG_IGN)

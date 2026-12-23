@@ -68,9 +68,9 @@ struct ChangeView: View {
                     Divider()
                 }
                 if model.editsConfigMapData {
-                    ConfigMapDraftView(model: model)
+                    if let data = model.configMapDraft?.original { ConfigMapValuesView(data: data) }
                 } else if model.action == .apply {
-                    YAMLWorkbench(text: $model.yaml, editable: true, rpc: model.rpc)
+                    YAMLWorkbench(text: $model.yaml, editable: true, rpc: model.rpc, hasDraft: model.hasDraft)
                 } else {
                     YAMLWorkbench(text: .constant(model.initial), editable: false, rpc: nil)
                 }
@@ -146,6 +146,7 @@ struct ChangeView: View {
     }
 
     private var returnTitle: String {
+        if model.inlineDocumentID != nil, model.hasDraft { return "放弃修改…" }
         if model.inlineDocumentID != nil { return model.editsConfigMapData ? "返回数据" : "返回 YAML" }
         return model.terminal || model.phase == "ambiguous" || model.phase == "unverified" ? "关闭" : "取消"
     }

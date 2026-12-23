@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 
 extension AppDelegate {
     private func checkConfigMapEditing() async throws {
@@ -7,12 +8,12 @@ extension AppDelegate {
             w.sessions.allSatisfy({ $0.profile.demo && $0.isOnline }), let rpc = w.rpc,
             let item = w.sessions[0].catalog[.configmaps]?.items.first(where: { $0.name == "api-gateway-settings" })
         else { throw Failure("ConfigMap Lab fixture") }
-        func until(_ condition: () -> Bool) async throws {
+        func until(_ step: String, _ condition: () -> Bool) async throws {
             for _ in 0..<120 {
                 if condition() { return }
                 try await Task.sleep(for: .milliseconds(65))
             }
-            throw Failure("ConfigMap edit timed out")
+            throw Failure("ConfigMap · " + step)
         }
         let route = w.sessions[0].route
         let selected = w.sessions[0].selectedTab
@@ -26,11 +27,73 @@ extension AppDelegate {
             w.sessions[0].selectedTab = selected
             w.sessions[0].route = route
         }
-        try await until { w.sessions[0].currentDocument?.canEditYAML == true }
+        try await until("initial GET") { w.sessions[0].currentDocument?.canEditYAML == true }
         guard let values = w.sessions[0].currentDocument?.configMap,
             values.text["region"] == "local", values.protected.contains("lab-token"),
             values.binary.contains("sample.bin"), values.text["lab-token"] == nil
         else { throw Failure("ConfigMap data view exposed protected values or omitted text") }
+        try snapshot("configmap-keys")
+        if AXIsProcessTrusted(), let window, let content = window.contentView {
+            let app = AXUIElementCreateApplication(getpid())
+            let policy = NSApp.activationPolicy()
+            let origin = window.frame.origin
+            defer {
+                window.setFrameOrigin(origin)
+                window.orderBack(nil)
+                NSApp.setActivationPolicy(policy)
+            }
+            guard NSApp.setActivationPolicy(.regular) else { throw Failure("ConfigMap Lab activation") }
+            window.center()
+            window.orderFrontRegardless()
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            try await until("focus the Lab window") { NSApp.isActive && window.isKeyWindow }
+
+            func attribute(_ name: String, _ element: AXUIElement) -> CFTypeRef? {
+                var value: CFTypeRef?
+                return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+            }
+            func find(_ id: String, _ element: AXUIElement, depth: Int = 0) -> AXUIElement? {
+                let role = attribute(kAXRoleAttribute, element) as? String
+                guard depth < 32, role != kAXTableRole else { return nil }
+                if role == kAXButtonRole,
+                    attribute(kAXIdentifierAttribute, element) as? String == id
+                        || [kAXTitleAttribute, kAXDescriptionAttribute].contains(where: {
+                            (attribute($0, element) as? String) == "编辑 region"
+                        })
+                { return element }
+                return (attribute(kAXChildrenAttribute, element) as? [AXUIElement] ?? []).lazy.compactMap {
+                    find(id, $0, depth: depth + 1)
+                }.first
+            }
+            func valueEditor(_ view: NSView) -> NSTextView? {
+                if let text = view as? NSTextView, text.isEditable, !text.isFieldEditor,
+                    text.window === window, !text.isHiddenOrHasHiddenAncestor, text.string == "local"
+                { return text }
+                return view.subviews.lazy.compactMap(valueEditor).first
+            }
+            try await until("find the region row pencil") {
+                content.layoutSubtreeIfNeeded()
+                return find("configmap.editKey.key:region", app) != nil
+            }
+            guard let pencil = find("configmap.editKey.key:region", app) else {
+                throw Failure("ConfigMap row pencil disappeared before editing")
+            }
+            // SwiftUI can replace the accessibility element during the action.
+            // Verify the visible editor instead of the status of the old element.
+            _ = AXUIElementPerformAction(pencil, kAXPressAction as CFString)
+            try await until("render the region value in the original window") {
+                content.layoutSubtreeIfNeeded()
+                return valueEditor(content) != nil && window.attachedSheet == nil
+            }
+            guard let opened = w.inlineChange(sessionID: w.selection, documentID: tab.id),
+                opened.editsConfigMapData, opened.phase == "draft", !opened.hasDraft, opened.window == nil,
+                window.attachedSheet == nil
+            else { throw Failure("ConfigMap row pencil did not open a local editor in its list") }
+            try snapshot("configmap-inline-open", content)
+            opened.closeNow()
+            print("PASS ConfigMap row pencil opens the value beside the other keys")
+        }
         let beta = w.sessions[1].profile
         let listing = try await CatalogResponse.fetch(
             rpc, profile: beta, resource: "configmaps", namespace: item.namespace)
@@ -53,7 +116,7 @@ extension AppDelegate {
         guard let betaEditor = w.changeWindow(w.sessions[1], betaTab, .apply)
         else { throw Failure("ConfigMap Beta edit command") }
         defer { betaEditor.closeNow() }
-        try await until { betaEditor.phase == "draft" }
+        try await until("Beta draft") { betaEditor.phase == "draft" }
         let betaYAML = betaEditor.yaml
 
         let protectedValues = [
@@ -86,12 +149,19 @@ extension AppDelegate {
             guard let m = w.changeWindow(w.sessions[0], tab, .apply), m.window == nil, m.inlineDocumentID == tab.id
             else { throw Failure("ConfigMap inline edit command") }
             defer { m.closeNow() }
-            try await until { m.phase == "draft" && YAMLTextView.inWindow(panel)?.isEditable == true }
+            try await until("render native YAML draft") {
+                guard m.phase == "draft", w.current?.currentDocument?.id == tab.id,
+                    let editor = YAMLTextView.inWindow(panel), editor.isEditable, editor.change != nil
+                else { return false }
+                return editor.string.utf8.elementsEqual(m.yaml.utf8) && editor.string.contains(from)
+            }
             guard let editor = YAMLTextView.inWindow(panel), editor.isEditable, editor.window === window,
                 w.current?.currentDocument?.id == tab.id,
                 m.yaml.contains(from), hasFullConfigMap(m.yaml)
             else { throw Failure("ConfigMap editor omitted full YAML fields") }
-            editor.insertText(to, replacementRange: (editor.string as NSString).range(of: from))
+            let range = (editor.string as NSString).range(of: from)
+            guard range.location != NSNotFound else { throw Failure("ConfigMap value missing in native editor") }
+            editor.insertText(to, replacementRange: range)
             guard m.hasDraft, m.canPreview, m.yaml.contains(to) else { throw Failure("ConfigMap typing") }
             if !restore {
                 try await Task.sleep(for: .milliseconds(240))
@@ -107,7 +177,7 @@ extension AppDelegate {
                 let allowedDraft = m.yaml
                 m.yaml = allowedDraft.replacingOccurrences(of: protectedValues[0], with: "synthetic-blocked-change")
                 prepareSave(in: panel)
-                try await until { m.phase == "draft" && !m.info.isEmpty }
+                try await until("reject a protected value change") { m.phase == "draft" && !m.info.isEmpty }
                 guard m.hasDraft, m.canPreview, m.preview == nil, !m.canSubmit,
                     m.yaml.contains("synthetic-blocked-change")
                 else { throw Failure("ConfigMap edit allowed modification of a protected field") }
@@ -116,7 +186,7 @@ extension AppDelegate {
                 try w.simulateForCheck("write-invalid")
                 try await Task.sleep(for: .milliseconds(180))
                 prepareSave(in: panel)
-                try await until { m.phase == "draft" && !m.info.isEmpty }
+                try await until("preserve draft after server validation failure") { m.phase == "draft" && !m.info.isEmpty }
                 guard m.hasDraft, m.canPreview, m.yaml.contains(to), betaEditor.yaml == betaYAML,
                     m.preview == nil, !m.canSubmit
                 else { throw Failure("ConfigMap validation rejected or changed the wrong draft") }
@@ -124,7 +194,7 @@ extension AppDelegate {
                 try await Task.sleep(for: .milliseconds(180))
             }
             prepareSave(in: panel)
-            try await until { m.phase == "preview" && m.previewVisible }
+            try await until("render the YAML preview") { m.phase == "preview" && m.previewVisible }
             let before = try await readEditable(alpha, tab)
             guard before.state == "loaded", before.before.contains(from), let preview = m.preview,
                 preview.after.contains(to), !m.canSubmit,
@@ -136,7 +206,7 @@ extension AppDelegate {
             }
             m.confirmation = m.target
             m.submit()
-            try await until { m.phase == "committed" }
+            try await until("commit YAML") { m.phase == "committed" }
             let after = try await readEditable(alpha, tab)
             guard after.state == "loaded", after.resourceVersion != before.resourceVersion,
                 after.before.contains(to), !after.before.contains(from), hasFullConfigMap(after.before)
@@ -146,7 +216,9 @@ extension AppDelegate {
                 betaAfter.resourceVersion == betaBefore.resourceVersion, betaAfter.before == betaBefore.before
             else { throw Failure("ConfigMap edit crossed instances or windows") }
             w.selection = "tunnel"
-            try await until { w.sessions[0].documents.first(where: { $0.id == tab.id })?.canEditYAML == true }
+            try await until("refresh the saved YAML") {
+                w.sessions[0].documents.first(where: { $0.id == tab.id })?.canEditYAML == true
+            }
         }
         let text = "first line\n空行后保留换行\n\n"
         for value in [text, "local"] {
@@ -156,7 +228,7 @@ extension AppDelegate {
                 m.window == nil, m.inlineDocumentID == tab.id
             else { throw Failure("ConfigMap inline key edit command") }
             defer { m.closeNow() }
-            try await until { m.phase == "draft" }
+            try await until("start a key draft") { m.phase == "draft" }
             guard let i = m.configMapDraft?.entries.firstIndex(where: { $0.key == "region" }),
                 !m.hasDraft, m.configMapDraft?.entries[i].value == (value == text ? "local" : text)
             else { throw Failure("ConfigMap key draft initialization") }
@@ -167,7 +239,7 @@ extension AppDelegate {
                 try snapshot("configmap-data-edit", window?.contentView)
             }
             prepareSave(in: window!)
-            try await until { m.phase == "preview" && m.previewVisible }
+            try await until("render the key preview") { m.phase == "preview" && m.previewVisible }
             let before = try await readEditable(alpha, tab, fullDocument: false)
             guard before.configMap?.text["region"] == (value == text ? "local" : text), !m.canSubmit,
                 let preview = m.preview,
@@ -175,8 +247,8 @@ extension AppDelegate {
             else { throw Failure("ConfigMap key preview wrote, exposed protected data, or skipped confirmation") }
             m.confirmation = m.target
             m.submit()
-            try await until { m.phase == "committed" }
-            try await until { w.sessions[0].currentDocument?.configMap?.text["region"] == value }
+            try await until("commit the key draft") { m.phase == "committed" }
+            try await until("read back the saved key") { w.sessions[0].currentDocument?.configMap?.text["region"] == value }
         }
         print(
             "PASS ConfigMap key-value and full YAML in the original tab, protected fields rejected on write, multiline readback and restore"

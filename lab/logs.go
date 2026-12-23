@@ -41,6 +41,10 @@ func (l *lab) podLog(id string, pod obj, w http.ResponseWriter, r *http.Request,
 	}
 
 	follow := q.Get("follow") == "true"
+	if follow && mode == "logs-transient" {
+		status(http.StatusServiceUnavailable, "ServiceUnavailable")
+		return
+	}
 	if previous && follow {
 		status(http.StatusBadRequest, "BadRequest")
 		return
@@ -116,6 +120,9 @@ func (l *lab) podLog(id string, pod obj, w http.ResponseWriter, r *http.Request,
 				continue
 			case "logs-eof", "api-down":
 				return
+			case "logs-transient":
+				// Fail only this response. The Pod watch remains healthy.
+				panic(http.ErrAbortHandler)
 			}
 			if _, err := fmt.Fprint(w, record(stamp, liveLog(container, n))); err != nil {
 				return

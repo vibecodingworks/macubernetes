@@ -64,6 +64,7 @@ struct OpaqueReply: Decodable {
     @Published var understood = false
     @Published private(set) var dismissRequested = false
     @Published private(set) var loadingCurrentValue = false
+    @Published private(set) var inlineDetached = false
     private var task: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
     private var currentValueTask: Task<Void, Never>?
@@ -76,6 +77,7 @@ struct OpaqueReply: Decodable {
             session.route == .secrets, session.currentDocument == nil,
             (action == .create) == (item == nil), focus == nil || action == .edit
         else { return nil }
+        if focus != nil, session.selectedTab != nil { return nil }
         let allowed = session.profile.namespace
         let ns = item?.namespace ?? (allowed.isEmpty ? scope : allowed)
         guard allowed.isEmpty || allowed == ns, scope.isEmpty || scope == ns,
@@ -125,6 +127,7 @@ struct OpaqueReply: Decodable {
         return s.profile == profile && s.accessEpoch == accessEpoch && s.generation == generation
             && s.connectionEpoch == connectionEpoch
             && s.route == .secrets && s.currentDocument == nil
+            && (focus == nil || s.selectedTab == nil)
     }
     var online: Bool { matches && owner?.current?.isOnline == true }
     var canSubmit: Bool {
@@ -153,6 +156,10 @@ struct OpaqueReply: Decodable {
         if action == .delete { return [] }
         let touched = entries.filter { $0.operation != .keep }
         guard (1...64).contains(touched.count) else { throw Failure("每次请变更 1 到 64 个键。") }
+        if let focus {
+            guard touched.count == 1, touched[0].key == focus.key, touched[0].operation == .update
+            else { throw Failure("快捷编辑只能替换选中的键。") }
+        }
         guard entries.contains(where: { $0.operation != .remove }) else { throw Failure("请至少保留一个键。") }
         guard Set(entries.map(\.key)).count == entries.count else { throw Failure("键名不能重复。") }
         var size = 0
@@ -229,6 +236,17 @@ struct OpaqueReply: Decodable {
         loadingCurrentValue = false
     }
 
+    func detachInline() {
+        guard focus != nil else { return }
+        inlineDetached = true
+        invalidate()
+    }
+
+    func clearInlineDraftOnFocusLoss() {
+        guard focus != nil, [.loading, .draft, .validating, .preview].contains(phase) else { return }
+        requestClose()
+    }
+
     func prepare() { if phase == .draft && !loadingCurrentValue { perform("previewSecret") } }
     func revise() {
         guard phase == .preview else { return }
@@ -266,6 +284,7 @@ struct OpaqueReply: Decodable {
         review = nil
         phase = uncertain ? .manualCheck : .invalid
         info = uncertain ? "已清除输入和回执。请在原实例手动核对，切勿重复提交。" : "连接或目标已变化，输入已清除。请重新打开。"
+        releaseWriterIfResolved()
     }
 
     func validate() {
@@ -281,6 +300,10 @@ struct OpaqueReply: Decodable {
         let sending = command == "commitSecret"
         let checking = command == "checkSecret"
         let loading = command == "secretKeys"
+        if sending, let pending = owner?.secretWriter, pending !== self, pending.awaitingResult {
+            info = "请先核对 " + pending.profile.name + " 中的上一笔 Secret 变更。"
+            return
+        }
         var changes = [[String: String]]()
         if !loading && !checking {
             do { changes = try edits() } catch {
@@ -340,6 +363,7 @@ struct OpaqueReply: Decodable {
                     review = nil
                     info = "未能完成请求，请刷新后重试。"
                 }
+                releaseWriterIfResolved()
             }
         }
     }
@@ -403,8 +427,13 @@ struct OpaqueReply: Decodable {
         }
         clearInputs()
         if phase != .ambiguous { review = nil }
+        releaseWriterIfResolved()
         if result.stage == "auth", let owner, let index = owner.index, matches {
             owner.sessions[index].clearSensitiveSnapshots()
         }
+    }
+
+    private func releaseWriterIfResolved() {
+        if !awaitingResult, owner?.secretWriter === self { owner?.secretWriter = nil }
     }
 }

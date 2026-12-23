@@ -32,6 +32,8 @@ type textResult struct {
 	Error             string         `json:"error"`
 	Truncated         bool           `json:"truncated"`
 	ConfigMap         *configMapData `json:"configMap,omitempty"`
+	EditVersion       string         `json:"editVersion,omitempty"`
+	EditHint          string         `json:"editHint,omitempty"`
 }
 
 func (s *server) readText(ctx context.Context, q readQuery, logs bool) textResult {
@@ -54,10 +56,22 @@ func (s *server) readText(ctx context.Context, q readQuery, logs bool) textResul
 			return q.logs(ctx, k, path, data)
 		}
 		doc, bad := renderDocument(data)
-		if bad == nil && q.Resource == "configmaps" && q.ConfigMapData {
-			doc.ConfigMap = configMapContents(decodeWorkload(data))
+		if bad != nil {
+			return doc, bad
 		}
-		return doc, bad
+		edit := workloadTarget{mutationRequest: mutationRequest{
+			Resource: q.Resource, Namespace: ns, Name: q.Name, UID: q.UID, Action: "apply",
+		}}
+		if edit.mergeEdit() {
+			obj := decodeWorkload(data)
+			if edit.matches(obj) && edit.allowed(obj) == nil {
+				doc.EditVersion, doc.EditHint = obj.version(), edit.fullDraftHint(obj)
+			}
+			if q.Resource == "configmaps" && q.ConfigMapData {
+				doc.ConfigMap = configMapContents(obj)
+			}
+		}
+		return doc, nil
 	})
 	if bad != nil {
 		return textResult{Stage: bad.stage, Error: bad.message, ReadDenied: bad.readDenied}

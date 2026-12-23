@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import Transport
 
@@ -18,6 +19,7 @@ struct ResourceDocument: Identifiable, Sendable {
     var revision = UUID()
     var displayed: UUID?
     var body = "", error = "", stage = ""
+    var editVersion: String?, editHint: String?
     var configMap: ConfigMapData?
     var truncated = false, fromEarlierConnection = false
     var loaded: Date?
@@ -31,10 +33,11 @@ struct ResourceDocument: Identifiable, Sendable {
                     "configmaps",
                 ].contains(resource))
     }
-    var canEditYAML: Bool {
+    var hasMutationSource: Bool {
         supportsYAMLEdit && loaded != nil && !body.isEmpty && !truncated && error.isEmpty && !requestPending
-            && !fromEarlierConnection
+            && !fromEarlierConnection && editVersion?.isEmpty == false
     }
+    var canEditYAML: Bool { hasMutationSource && body.utf8.count <= 512 * 1024 }
     var isConfigMap: Bool { resource == "configmaps" && !isLog }
     var label: String { isLog ? "日志" : isConfigMap ? "数据" : "YAML" }
     var description: String {
@@ -48,6 +51,8 @@ struct ResourceDocument: Identifiable, Sendable {
         stage = ""
         if clear {
             body = ""
+            editVersion = nil
+            editHint = nil
             configMap = nil
             loaded = nil
             truncated = false
@@ -94,6 +99,13 @@ struct DocumentReply: Decodable, Sendable {
     var resumeOnReconnect: Bool?
     var readDenied: Bool?
     var configMap: ConfigMapData?
+    var editVersion: String?
+    var editHint: String?
+
+    var canRetryLog: Bool {
+        stage == "session" || (resumeOnReconnect == true && ["api", "rpc", "ssh"].contains(stage))
+    }
+
     static func decodeLog(_ event: String) async throws -> Self {
         try Task.checkCancellation()
         return try JSONDecoder().decode(Self.self, from: Data(event.utf8))
@@ -206,9 +218,9 @@ extension Session {
             }
             documents[i].truncated = result.truncated
             documents[i].configMap = result.configMap
-        } else if !doc.follows
-            || (result.resumeOnReconnect != true && !["session", "rpc"].contains(result.stage))
-        {
+            documents[i].editVersion = result.editVersion
+            documents[i].editHint = result.editHint
+        } else if !doc.follows || !result.canRetryLog {
             documents[i].automatic = false
         }
     }
@@ -229,15 +241,46 @@ struct DocumentPage: View {
     @LocalState private var loading: UUID?
     @LocalState private var streaming: UUID?
     @LocalState private var showsConfigMapData = true
+    @LocalState private var editUpdate = 0
     private var editingData: Bool { doc.isConfigMap && showsConfigMapData }
-    private var canEdit: Bool {
-        s.isOnline && doc.canEditYAML && loading == nil
-            && (!editingData || doc.configMap?.immutable == false)
+    private var hasActiveTab: Bool { store.selection == s.id && s.currentDocument?.id == doc.id }
+    private func canEdit(_ model: ChangeWindow?, data: Bool) -> Bool {
+        guard s.isOnline, hasActiveTab, loading == nil, store.canStageDocument(s, doc),
+            data ? (doc.hasMutationSource && doc.configMap?.immutable == false) : doc.canEditYAML
+        else { return false }
+        if let model, !model.isSaved {
+            return model.phase == "draft" && !model.outdated
+                && (model.editsConfigMapData == data || model.canDiscardCleanDraft)
+        }
+        return true
     }
 
-    private func editData(_ key: String? = nil) {
-        guard canEdit, store.selection == s.id, s.currentDocument?.id == doc.id else { return }
-        store.changeWindow(s, doc, .apply, configMapData: true, configMapKey: key)
+    private func beginDataEdit(_ key: String?) -> ChangeWindow? {
+        guard editingData,
+            let source = store.current?.currentDocument, source.id == doc.id, source.revision == doc.revision,
+            source.editVersion == doc.editVersion, source.hasMutationSource,
+            canEdit(store.inlineChange(sessionID: s.id, documentID: doc.id), data: true)
+        else { return nil }
+        return store.changeWindow(s, doc, .apply, configMapData: true, configMapKey: key)
+    }
+
+    private func yamlText(_ model: ChangeWindow?) -> Binding<String> {
+        Binding {
+            guard let model, !model.editsConfigMapData, !model.isSaved, model.phase != "invalid" else {
+                return doc.body
+            }
+            return model.yaml
+        } set: { value in
+            // Use the exact tab and GET that populated the text view. A stale
+            // callback from a reused view cannot seed a draft from a newer GET.
+            guard !editingData, hasActiveTab,
+                let source = store.current?.currentDocument, source.id == doc.id, source.revision == doc.revision,
+                source.editVersion == doc.editVersion, source.canEditYAML,
+                canEdit(store.inlineChange(sessionID: s.id, documentID: doc.id), data: false),
+                let model = store.changeWindow(s, doc, .apply), model.phase == "draft"
+            else { return }
+            model.yaml = value
+        }
     }
     private var key: ReadKey {
         .init(
@@ -246,7 +289,7 @@ struct DocumentPage: View {
             automatic: doc.follows)
     }
     private func reload() {
-        if let i = s.documents.firstIndex(where: { $0.id == doc.id }) { s.documents[i].request() }
+        store.requestDocumentRefresh(sessionID: s.id, documentID: doc.id)
     }
     private var message: String {
         if !doc.error.isEmpty { return doc.error }
@@ -257,33 +300,45 @@ struct DocumentPage: View {
         return ""
     }
     var body: some View {
+        let _ = editUpdate
         let request = key
         let editor = store.inlineChange(sessionID: s.id, documentID: doc.id)
+        let reviewing = editor.map { $0.phase != "draft" && !$0.isSaved } ?? false
         Group {
             if doc.isLog {
                 LogConsole(
                     session: $s, doc: doc, loading: loading != nil, streaming: streaming == doc.revision,
                     reload: reload, docked: docked)
-            } else if let editor {
-                ChangeView(model: editor).id(editor.id)
             } else {
-                yaml
+                ZStack {
+                    document(editor)
+                        .allowsHitTesting(!reviewing).accessibilityHidden(reviewing)
+                    if reviewing, let editor {
+                        ChangeView(model: editor).id(editor.id)
+                            .background(Color(nsColor: .windowBackgroundColor))
+                    }
+                }
             }
         }
         .onChange(of: editor?.id, initial: true) { _, _ in
             if doc.isConfigMap, let editor { showsConfigMapData = editor.editsConfigMapData }
         }
+        .onReceive(editor?.objectWillChange.eraseToAnyPublisher() ?? Empty<Void, Never>().eraseToAnyPublisher()) { _ in
+            editUpdate &+= 1
+        }
         .task(id: request) { await read(request) }
     }
 
-    private var yaml: some View {
-        VStack(spacing: 0) {
+    private func document(_ model: ChangeWindow?) -> some View {
+        let dataModel = model.flatMap { $0.editsConfigMapData && !$0.isSaved && $0.phase != "invalid" ? $0 : nil }
+        let active = model.flatMap { $0.editsConfigMapData == editingData ? $0 : nil }
+        return VStack(spacing: 0) {
             HStack(spacing: 9) {
                 if doc.isConfigMap {
                     Picker("ConfigMap 视图", selection: $showsConfigMapData) {
                         Text("数据").tag(true)
                         Text("YAML").tag(false)
-                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize().disabled(model?.hasDraft == true)
                 } else {
                     Image(systemName: "doc.text").foregroundStyle(.secondary)
                     Text(doc.customResource == nil ? doc.label : "只读 YAML").fontWeight(.medium)
@@ -292,6 +347,11 @@ struct DocumentPage: View {
                     .secondary
                 )
                 .lineLimit(1).truncationMode(.middle).help(doc.description + "\n" + doc.uid)
+                if model?.hasDraft == true {
+                    Text("未保存").foregroundStyle(.secondary)
+                } else if model?.isSaved == true {
+                    Label("已保存", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+                }
                 Spacer(minLength: 2)
                 if doc.resource == Route.customresourcedefinitions.rawValue.lowercased() {
                     Button {
@@ -308,15 +368,11 @@ struct DocumentPage: View {
                         doc.fromEarlierConnection || s.currentCustomDefinition(name: doc.name, uid: doc.uid) == nil)
                 }
                 if doc.supportsYAMLEdit {
-                    Button {
-                        guard canEdit, store.selection == s.id, s.currentDocument?.id == doc.id else { return }
-                        if editingData { editData() } else { store.changeWindow(s, doc, .apply) }
-                    } label: {
-                        Label(editingData ? "编辑数据" : "编辑 YAML", systemImage: "pencil")
-                    }
-                    .buttonStyle(.borderless).disabled(!canEdit)
-                    .accessibilityIdentifier(editingData ? "document.configmap.data.edit" : "document.yaml.edit")
-                    .help(editingData ? "在此标签编辑 ConfigMap 的键和值" : "在此标签编辑当前资源的 YAML  ⇧⌘E")
+                    Button("保存…") { active?.prepare() }
+                        .buttonStyle(.borderedProminent).controlSize(.small)
+                        .disabled(active?.canPreview != true)
+                        .accessibilityIdentifier("document.yaml.preview")
+                        .help("预览本次更改  ⌘S")
                 }
                 if doc.resource == "pods" {
                     Button {
@@ -345,8 +401,11 @@ struct DocumentPage: View {
                             ) { action in
                                 Button(action.title) { store.changeWindow(s, doc, action) }
                             }
-                        }.fixedSize().disabled(!s.isOnline || doc.fromEarlierConnection)
+                        }.fixedSize().disabled(!s.isOnline || !doc.hasMutationSource || model?.hasDraft == true)
                     }
+                }
+                if active?.phase == "draft", active?.outdated == true {
+                    Button("重新读取…", action: reload).buttonStyle(.borderless)
                 }
                 if let time = doc.loaded {
                     Text(clockStamp(time)).foregroundStyle(.secondary).monospacedDigit()
@@ -359,9 +418,14 @@ struct DocumentPage: View {
                 Text(message).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14).padding(.bottom, 8).textSelection(.enabled)
             }
+            if let active, active.phase == "draft", !active.info.isEmpty {
+                Text(active.info).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14).padding(.bottom, 8).textSelection(.enabled)
+            }
             Divider()
             if editingData, let data = doc.configMap {
-                ConfigMapValuesView(data: data, edit: canEdit ? { editData($0) } : nil)
+                ConfigMapValuesView(
+                    data: data, model: dataModel, edit: canEdit(model, data: true) ? beginDataEdit : nil)
             } else if doc.body.isEmpty || editingData {
                 VStack {
                     if doc.loaded != nil {
@@ -371,7 +435,8 @@ struct DocumentPage: View {
                     }
                 }.foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                YAMLWorkbench(text: .constant(doc.body), editable: false, rpc: nil, hasEditor: doc.supportsYAMLEdit)
+                YAMLWorkbench(text: yamlText(model), editable: canEdit(model, data: false),
+                    rpc: store.rpc, editHint: doc.editHint, hasDraft: active?.hasDraft == true)
             }
         }.font(.system(size: 12))
             .sheet(isPresented: $comparing) { CompareSheet(store: store, sourceID: s.id, tabID: doc.id) }
@@ -379,6 +444,7 @@ struct DocumentPage: View {
     }
 
     @MainActor private func read(_ request: ReadKey) async {
+        guard !Task.isCancelled else { return }
         streaming = nil
         loading = nil
         guard request.online, let rpc = store.rpc, doc.requestPending || request.automatic else { return }
@@ -397,39 +463,64 @@ struct DocumentPage: View {
             return index
         }
         guard currentIndex() != nil else { return }
+        if request.automatic {
+            await followLog(profile, via: rpc, loadingMark: mark, currentIndex: currentIndex)
+            return
+        }
         do {
-            if request.automatic {
-                let events = try await doc.stream(profile, via: rpc)
-                for try await event in events {
-                    let reply = try await DocumentReply.decodeLog(event)
-                    guard let index = currentIndex() else { return }
-                    if loading == mark { loading = nil }
-                    store.sessions[index].received(reply, for: doc)
-                    guard reply.error.isEmpty else {
-                        streaming = nil
-                        return
-                    }
-                    streaming = doc.revision
-                }
-                // A completed container ends its stream. Keep the last window
-                // and let the user decide whether to attach to it again.
-                guard let i = currentIndex(),
-                    let d = store.sessions[i].documents.firstIndex(where: { $0.id == doc.id })
-                else { return }
-                store.sessions[i].documents[d].requestPending = false
-                store.sessions[i].documents[d].automatic = false
-                streaming = nil
-            } else {
-                let reply = try await doc.read(profile, via: rpc)
-                guard let index = currentIndex() else { return }
-                store.sessions[index].received(reply, for: doc)
-            }
+            let reply = try await doc.read(profile, via: rpc)
+            guard let index = currentIndex() else { return }
+            store.sessions[index].received(reply, for: doc)
         } catch {
             guard let index = currentIndex() else { return }
-            streaming = nil
             store.sessions[index].received(
                 DocumentReply(text: "", stage: "rpc", error: "读取失败，请检查连接后刷新。", truncated: false),
                 for: doc)
+        }
+    }
+
+    @MainActor private func followLog(
+        _ profile: Profile, via rpc: EngineRPC, loadingMark: UUID, currentIndex: () -> Int?
+    ) async {
+        // The Pod watch can stay online through a log endpoint or transport
+        // failure. Retry only while the original tab and connection are active.
+        var backoff = 500
+        while currentIndex() != nil {
+            var healthySince: ContinuousClock.Instant?
+            var interruption: DocumentReply?
+            var prepared = false
+            do {
+                let events = try await doc.stream(profile, via: rpc)
+                prepared = true
+                for try await event in events {
+                    let reply = try await DocumentReply.decodeLog(event)
+                    guard let index = currentIndex() else { return }
+                    if loading == loadingMark { loading = nil }
+                    guard reply.error.isEmpty else {
+                        interruption = reply
+                        break
+                    }
+                    if healthySince == nil { healthySince = .now }
+                    store.sessions[index].received(reply, for: doc)
+                    streaming = doc.revision
+                }
+            } catch {
+                interruption = DocumentReply(
+                    text: "", stage: prepared ? "rpc" : "config",
+                    error: prepared ? "日志连接暂时中断。" : "无法读取原连接配置，请检查连接。",
+                    truncated: false, resumeOnReconnect: prepared)
+            }
+            guard let index = currentIndex() else { return }
+            streaming = nil
+            if loading == loadingMark { loading = nil }
+            let reply =
+                interruption
+                ?? DocumentReply(text: "", stage: "api", error: "日志流已结束。", truncated: false)
+            store.sessions[index].received(reply, for: doc)
+            guard reply.canRetryLog else { return }
+            if let healthySince, healthySince.duration(to: .now) >= .seconds(8) { backoff = 500 }
+            do { try await Task.sleep(for: .milliseconds(backoff)) } catch { return }
+            backoff = min(backoff * 2, 8_000)
         }
     }
 }

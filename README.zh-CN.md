@@ -8,9 +8,9 @@ Macubernetes 用 SwiftUI 和 AppKit 打造原生 macOS 界面。这是 K8s 驾�
 
 按 ⌘1、⌘2 来回切换集群，Pod 列表会记住你刚才滚到哪里。打开 Pod YAML，按 ⌘J，实时日志就在下方。选中一段报错，画面会稳住，让你对照上方的镜像和探针配置慢慢看。
 
-**0.4.1 · Build 15** · [官网与截图](https://vibecodingworks.github.io/macubernetes/) · [发行说明](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.1) · [使用指南](docs/M3.md) · [验收记录与 SHA-256](docs/ACCEPTANCE-M3.md)
+**0.4.2 · Build 16** · [官网与截图](https://vibecodingworks.github.io/macubernetes/) · [发行说明](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2) · [使用指南](docs/M3.md) · [验收记录与 SHA-256](docs/ACCEPTANCE-M3.md)
 
-[下载 Apple Silicon 版（arm64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.1/Macubernetes-0.4.1-macOS-arm64.dmg)　·　[下载 Intel 版（x86_64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.1/Macubernetes-0.4.1-macOS-x86_64.dmg)
+[下载 Apple Silicon 版（arm64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-arm64.dmg)　·　[下载 Intel 版（x86_64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-x86_64.dmg)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png">
@@ -80,13 +80,13 @@ Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Node
   <img alt="Pod 工作区上方显示 YAML 行号、折叠和字段路径，下方实时显示容器日志" src="docs/screenshots/pod-workspace.png">
 </picture>
 
-双击 Pod 打开[独立日志标签](docs/screenshots/logs.png)。可以切换容器、查看上一实例、暂停跟随，或[按级别和文字筛选](docs/screenshots/logs-filter.png)。日志保留 ANSI 颜色，选中文字时画面保持稳定。每个日志视图最多保留 2,000 行或 1 MiB，以先达到的限制为准。断线时可回看[已读取的内容](docs/screenshots/frozen.png)。断线或高流量时可能缺行，分享前请检查敏感信息。
+双击 Pod 打开[独立日志标签](docs/screenshots/logs.png)。两个视图都默认流式接收当前容器的日志，暂时中断后会自动续接。上一实例的日志以快照显示。可以切换容器、暂停实时接收，或[按级别和文字筛选](docs/screenshots/logs-filter.png)。日志保留 ANSI 颜色，选中文字时画面保持稳定。每个日志视图最多保留 2,000 行或 1 MiB，以先达到的限制为准。断线时可回看[已读取的内容](docs/screenshots/frozen.png)。断线或高流量时可能缺行，分享前请检查敏感信息。
 
 每个实例最多打开 12 个文档标签。标签按 UID 识别资源，同名重建后需重新打开。正常退出时记住窗口与面板尺寸、资源导航展开状态、当前实例和资源页。日志、资源内容、筛选词和文档标签不会写入布局偏好。
 
 ### 编辑与确认变更
 
-在 [YAML 快照](docs/screenshots/yaml.png)中按 ⇧⌘E，在原标签页直接编辑。编辑器重新读取完整对象，并在本机检查语法。服务端管理字段和受保护字段需保留原值。**⌘S 会请求服务端预演**。核对差异和目标，输入完整的 `命名空间/名称`，点「确认保存」才会提交。遇到版本冲突时请重新读取、核对并预览。若提交结果未知，先只读核对，避免重复操作。
+打开受支持的资源后，可直接在同一个 [YAML 编辑器](docs/screenshots/yaml.png)里查看和修改。编辑时仍能折叠、查找和跳行。键入只改本地草稿，编辑器会检查语法。服务端管理字段和受保护字段需保留原值。**⌘S 会请求服务端预演**。核对差异和目标，输入完整的 `命名空间/名称`，点「确认保存」才会提交。遇到版本冲突时请重新读取、核对并预览。若提交结果未知，先只读核对，避免重复操作。
 
 ![在主窗口预览 Deployment 的变更并确认保存目标](docs/screenshots/m3-build-15/deployment-save.png)
 
@@ -97,7 +97,7 @@ Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Node
 | Service、Ingress、ReplicaSet、Job、CronJob、PVC | 标签和支持修改的 `spec` 字段。不可变字段由 Kubernetes API 校验。 |
 | ConfigMap | 标签和 `data` 中的普通文本。疑似凭据和 `binaryData` 保持原样。不可变的 ConfigMap 只能编辑标签。 |
 
-打开 ConfigMap 后可展开每个键的值，点击行内铅笔可编辑该键，点击「编辑数据」可添加或移除键。用「YAML」切换到资源清单，也可从该视图编辑标签。
+打开 ConfigMap 就能看到键名和值的预览。展开可查看多行全文，点键旁的铅笔可原地修改。添加和移除键也在同一份列表完成。切到「YAML」可编辑资源标签。
 
 资源 YAML 显示当前身份从 API 读取的原始字段值，和 kubectl 的默认行为一样省略 `metadata.managedFields`。Secret 引用保持为引用，内联值原样显示，分享前请检查。只读预览最多 2 MiB，编辑内容最多 512 KiB。权限、版本和准入策略仍由 API Server 校验。
 
@@ -115,7 +115,7 @@ Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Node
 
 Pods 表格可以按 CPU 和内存用量排序。[Pod Metrics](docs/screenshots/metrics.png) 同样展示容器用量总和，需要 `metrics.k8s.io`。在 CRD 定义页或实例列表点图钉，可将该资源固定到当前连接的「扩展」，从左栏直接打开实例列表。还可查看 Events、PVC、PV、StorageClasses、角色和角色绑定及服务版本。[Helm](docs/screenshots/helm.png) 支持查看基于 Secret 存储的发布状态与修订历史。
 
-[Secrets 列表](docs/screenshots/metadata.png)初始只请求元数据。选中普通 Secret 后会列出键名，点击行内眼睛只显示当前键的值，15 秒后隐藏。切换选择、失焦或断线也会隐藏。可编辑的 Opaque Secret 可用行内铅笔修改对应键，具体限制见[试用指南](docs/M3.md)。
+[Secrets 列表](docs/screenshots/metadata.png)初始只请求元数据。选中普通 Secret 后会列出键名，点击行内眼睛只显示当前键的值，15 秒后隐藏。切换选择、失焦或断线也会隐藏。可编辑的 Opaque Secret 也用行内铅笔修改对应键，编辑框默认留空，可手动载入当前值。具体限制见[试用指南](docs/M3.md)。
 
 ### 快捷键与设置
 
@@ -127,7 +127,6 @@ Pods 表格可以按 CPU 和内存用量排序。[Pod Metrics](docs/screenshots/
 | ⌘J | 在 Pod YAML 中显示或隐藏日志，其他页面切换诊断面板 |
 | ⌘T | 打开当前实例的本机终端 |
 | ⌘L | 在 YAML 中跳转到指定行 |
-| ⇧⌘E / ⌘S | 打开 YAML 编辑器 / 从编辑器预览保存 |
 | ⌘, | 打开 Macubernetes 设置 |
 | ⌘1 至 ⌘9 | 按实例顺序切换，包括自定义文件夹中的实例 |
 | ⌘F | 筛选当前资源或查找文档内容 |

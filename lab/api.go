@@ -19,7 +19,11 @@ var apps = []string{
 }
 var namespaces = []string{"default", "platform", "system", "sandbox"}
 
-func (l *lab) rev() int64       { return 100 + int64(time.Since(l.start)/(5*time.Second)) }
+// List and watch simulate changing status independently of edit versions.
+// GET and PATCH share the stored manifest's stable status for each version.
+const podManifestRevision int64 = 100
+
+func (l *lab) rev() int64       { return podManifestRevision + int64(time.Since(l.start)/(5*time.Second)) }
 func podNamespace(i int) string { return namespaces[(i%len(apps))/8] }
 func podImage(app string, i int) string {
 	return "registry.example.invalid/team/" + app + ":1." + strconv.Itoa(i%8) + ".3"
@@ -45,7 +49,7 @@ func (l *lab) podLocked(id string, i int, rev int64) obj {
 	restarts := []int{0, 0, 0, 1, 0, 0, 2, 0, 1, 0}[i%10]
 	// One periodically changing Pod per cluster, easy to recognize in WATCH tests.
 	if i == 0 {
-		restarts = 1 + int((rev-100)%6)
+		restarts = 1 + int((rev-podManifestRevision)%6)
 	}
 	if i == 7 {
 		phase = "Pending"
@@ -296,14 +300,14 @@ func (l *lab) api(id string, w http.ResponseWriter, r *http.Request) {
 			if (i == 0 && mode == "logs-deleted") || podNamespace(i) != ns || podName(id, i) != parts[5] {
 				continue
 			}
-			pod := l.pod(id, i, rev)
 			if len(parts) == 7 {
-				l.podLog(id, pod, w, r, status)
+				l.podLog(id, l.pod(id, i, rev), w, r, status)
 			} else if mode == "document-unauthorized" {
 				status(http.StatusUnauthorized, "Unauthorized")
 			} else if mode == "document-forbidden" {
 				status(http.StatusForbidden, "Forbidden")
 			} else {
+				pod := l.pod(id, i, podManifestRevision)
 				meta := pod["metadata"].(obj)
 				if mode == "write-stale" {
 					meta["resourceVersion"] = "999999"

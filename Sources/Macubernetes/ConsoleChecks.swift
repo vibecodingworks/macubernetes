@@ -84,6 +84,26 @@ extension AppDelegate {
             let d = store.sessions[0].documents[index]
             return !d.requestPending && d.displayed != held && d.error.isEmpty
         }
+        guard let followView = consoleOutput() else { throw Failure("missing native live console") }
+        let stable = store.sessions[0].documents[index]
+        let generation = store.sessions[0].connectionEpoch
+        try store.simulateForCheck("logs-transient")
+        defer { try? store.simulateForCheck("normal") }
+        _ = try await wait("log endpoint failed while Pod watch stayed online") { t in
+            let current = store.sessions[0].documents[index]
+            return t === followView && !current.error.isEmpty && current.follows && !current.body.isEmpty
+                && store.sessions[0].isOnline && store.sessions[0].connectionEpoch == generation
+        }
+        let oldFrame = followView.string
+        try store.simulateForCheck("normal")
+        _ = try await wait("automatic recovery and next live line without a manual refresh") { t in
+            let current = store.sessions[0].documents[index]
+            return t === followView && t.string != oldFrame && t.string.contains("GET /healthz 200 OK")
+                && current.error.isEmpty && current.follows && current.displayed != stable.displayed
+                && current.id == stable.id && current.uid == stable.uid && current.revision == stable.revision
+                && store.sessions[0].isOnline && store.sessions[0].connectionEpoch == generation
+        }
+        print("PASS Pod log stream auto-reconnect without refresh or Pod watch reconnect")
         print(
             "PASS native console ANSI and RGB, live follow, selection stability, severity and text filters, pause and resume"
         )

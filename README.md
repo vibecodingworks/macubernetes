@@ -6,9 +6,9 @@
 
 Press ⌘1 and ⌘2 to switch between clusters. Each Pod list remembers where you scrolled. Open Pod YAML and press ⌘J to follow logs underneath it. Select an error and it stays in view while you check the image and probes above.
 
-**0.4.1 · Build 15** · [Website and screenshots](https://vibecodingworks.github.io/macubernetes/en/) · [Release notes](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.1) · [User guide (Chinese)](docs/M3.md) · [Test results and SHA-256 (Chinese)](docs/ACCEPTANCE-M3.md)
+**0.4.2 · Build 16** · [Website and screenshots](https://vibecodingworks.github.io/macubernetes/en/) · [Release notes](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2) · [User guide (Chinese)](docs/M3.md) · [Test results and SHA-256 (Chinese)](docs/ACCEPTANCE-M3.md)
 
-[Download for Apple Silicon (arm64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.1/Macubernetes-0.4.1-macOS-arm64.dmg) · [Download for Intel (x86_64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.1/Macubernetes-0.4.1-macOS-x86_64.dmg)
+[Download for Apple Silicon (arm64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-arm64.dmg) · [Download for Intel (x86_64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-x86_64.dmg)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png">
@@ -78,13 +78,13 @@ Select a Pod, open YAML in the inspector and press ⌘J to show that Pod’s log
   <img alt="Pod YAML with line numbers, folding controls and a field path above the live container log console" src="docs/screenshots/pod-workspace.png">
 </picture>
 
-Double-click a Pod to open a [dedicated log tab](docs/screenshots/logs.png). Switch containers, inspect the previous container instance, pause following or [filter by level and text](docs/screenshots/logs-filter.png). The console preserves ANSI colors and holds the view steady while you select text. Each log view retains up to 2,000 lines or 1 MiB, whichever comes first. You can [review buffered lines offline](docs/screenshots/frozen.png). Gaps are possible during outages or traffic bursts. Check for sensitive data before sharing logs.
+Double-click a Pod to open a [dedicated log tab](docs/screenshots/logs.png). Both views stream the current container by default and reconnect after a temporary interruption. The previous container instance is available as a snapshot. Switch containers, pause streaming or [filter by level and text](docs/screenshots/logs-filter.png). The console preserves ANSI colors and holds the view steady while you select text. Each log view retains up to 2,000 lines or 1 MiB, whichever comes first. You can [review buffered lines offline](docs/screenshots/frozen.png). Gaps are possible during outages or traffic bursts. Check for sensitive data before sharing logs.
 
 Each cluster supports up to 12 document tabs. Tabs track resource UIDs, so reopen a resource if it’s recreated under the same name. On a normal quit, Macubernetes remembers the window and pane sizes, expanded navigation sections, selected cluster and resource page. Layout preferences exclude logs, resource contents, filters and document tabs.
 
 ### Edit and confirm changes
 
-Press ⇧⌘E in a [YAML snapshot](docs/screenshots/yaml.png) to edit it in the same tab. The editor reloads the full resource and checks syntax locally. Kubernetes-managed and protected fields must keep their original values. **⌘S requests a server-side dry run.** Review the diff and destination, type the full `namespace/name` and confirm the save. On a version conflict, reload, review and preview again. If the outcome is unclear, check the live resource before submitting another change.
+Open a supported resource and type directly in its [YAML editor](docs/screenshots/yaml.png). Folding, search and line navigation stay available while you edit. Changes stay in a local draft and the editor checks syntax as you type. Kubernetes-managed and protected fields must keep their original values. **⌘S requests a server-side dry run.** Review the diff and destination, type the full `namespace/name` and confirm the save. On a version conflict, reload, review and preview again. If the outcome is unclear, check the live resource before submitting another change.
 
 ![Deployment change preview for a guarded edit in the main window](docs/screenshots/m3-build-15/deployment-save.png)
 
@@ -95,7 +95,7 @@ Press ⇧⌘E in a [YAML snapshot](docs/screenshots/yaml.png) to edit it in the 
 | Service, Ingress, ReplicaSet, Job, CronJob, PVC | Labels and supported fields of `spec`. The API enforces immutability rules. |
 | ConfigMap | Labels and ordinary text entries in `data`. Suspected credentials and `binaryData` retain their values. Immutable ConfigMaps allow label edits. |
 
-Open a ConfigMap to see its keys. Expand a row to read its value or use the pencil to edit that key. **Edit Data** also lets you add and remove keys. Switch to **YAML** for metadata and label edits.
+Open a ConfigMap to see its keys and value previews. Expand a row to read the full value, or click its pencil to edit it in place. Add and remove keys from the same list. Switch to **YAML** for label edits.
 
 Resource YAML shows the authorized API response and omits `metadata.managedFields`, as kubectl does by default. It includes inline values and leaves Secret references intact. Check for sensitive values before sharing a snapshot. Preview and edit limits are 2 MiB and 512 KiB. The API server enforces permissions, version checks and admission policies.
 
@@ -113,7 +113,7 @@ Container and node shells open in tabs in the main window. Container shells and 
 
 The Pods table can be sorted by total CPU or memory usage. [Pod Metrics](docs/screenshots/metrics.png) also shows usage totals and requires `metrics.k8s.io`. Pin a CRD from its definition or instance list to open its instance list directly under **Extensions** for that connection. You can also inspect Events, PVCs, PVs, StorageClasses, roles and bindings, and server versions. The [Helm view](docs/screenshots/helm.png) shows release status and revision history for releases stored in Secrets.
 
-The [Secrets list](docs/screenshots/metadata.png) initially requests metadata only. Select a Secret to see its keys, then use a row’s eye button to reveal that value for 15 seconds. Changing selection, losing focus or disconnecting hides the value. On an editable Opaque Secret, use the row’s pencil to edit a key. See the [user guide (Chinese)](docs/M3.md) for restrictions.
+The [Secrets list](docs/screenshots/metadata.png) initially requests metadata only. Select a Secret to see its keys, then use a row’s eye button to reveal that value for 15 seconds. Changing selection, losing focus or disconnecting hides the value. On an editable Opaque Secret, the row’s pencil opens the value editor in place. It starts blank and loads the current value only if you ask for it. See the [user guide (Chinese)](docs/M3.md) for restrictions.
 
 ### Shortcuts and settings
 
@@ -125,7 +125,6 @@ Press ⌘, to customize the [app appearance](docs/screenshots/settings-general.p
 | ⌘J | Toggle logs in Pod YAML, or diagnostics on other pages |
 | ⌘T | Open a local terminal for the selected cluster |
 | ⌘L | Go to a line in YAML |
-| ⇧⌘E / ⌘S | Open the YAML editor / preview a save |
 | ⌘, | Open Macubernetes settings |
 | ⌘1 through ⌘9 | Switch clusters in sidebar order, including those in folders |
 | ⌘F | Filter the current resource list or search the document |

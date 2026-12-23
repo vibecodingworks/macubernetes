@@ -30,7 +30,8 @@ struct YAMLWorkbench: View {
     @Binding var text: String
     let editable: Bool
     let rpc: EngineRPC?
-    var hasEditor = false
+    var editHint: String?
+    var hasDraft = false
     @StateObject private var navigation = YAMLNavigation()
     @LocalState private var destination = ""
     @LocalState private var jumping = false
@@ -60,7 +61,10 @@ struct YAMLWorkbench: View {
             Divider()
             HStack(spacing: 10) {
                 if editable {
-                    if validating {
+                    if !hasDraft {
+                        Label("可编辑", systemImage: "square.and.pencil")
+                            .help(editHint ?? "直接修改 YAML。保存前会预览变更。")
+                    } else if validating {
                         ProgressView().controlSize(.mini)
                     } else if navigation.issue == nil {
                         Label(
@@ -68,11 +72,7 @@ struct YAMLWorkbench: View {
                             systemImage: lintUnavailable ? "questionmark.circle" : "checkmark.circle")
                     }
                 } else {
-                    if hasEditor {
-                        Label("快照", systemImage: "doc.text").help("点击上方的编辑按钮修改允许写入的字段。")
-                    } else {
-                        Label("只读", systemImage: "lock").help("此视图不支持写入。")
-                    }
+                    Label("只读", systemImage: "lock").help("当前内容不可写入。")
                 }
                 Divider().frame(height: 12)
                 Text(navigation.path.joined(separator: "  ›  ")).lineLimit(1).truncationMode(.head)
@@ -106,9 +106,8 @@ struct YAMLWorkbench: View {
                         Button("查找与替换…") { navigation.editor?.showSearch(replace: true) }
                         Button("增加缩进") { navigation.editor?.shift(false) }
                         Button("减少缩进") { navigation.editor?.shift(true) }
-                    } else {
-                        Button("展开全部") { navigation.editor?.expand() }
                     }
+                    Button("展开全部") { navigation.editor?.expand() }
                     Divider()
                     Toggle("自动换行", isOn: $wrap)
                     Picker("字号", selection: $size) {
@@ -126,7 +125,7 @@ struct YAMLWorkbench: View {
             }.controlSize(.small).font(.system(size: 11.5)).foregroundStyle(.secondary)
                 .padding(.horizontal, 13).frame(height: 28)
         }
-        .task(id: editable ? text : "") { await lint() }
+        .task(id: editable && hasDraft ? text : "") { await lint() }
         .onReceive(NotificationCenter.default.publisher(for: .yamlJump)) { signal in
             guard let item = signal.object as? YAMLTextView, navigation.editor === item else { return }
             destination = ""
@@ -139,7 +138,11 @@ struct YAMLWorkbench: View {
         navigation.editor?.jump(n)
     }
     @MainActor private func lint() async {
-        guard editable, let rpc else { return }
+        guard editable, hasDraft, let rpc else {
+            navigation.issue = nil
+            validating = false
+            return
+        }
         let raw = text
         navigation.issue = nil
         validating = true
@@ -201,7 +204,7 @@ private struct YAMLNative: NSViewRepresentable {
         editor.isRichText = false
         editor.usesFindBar = true
         editor.isIncrementalSearchingEnabled = true
-        editor.allowsUndo = editable
+        editor.allowsUndo = true
         editor.isAutomaticQuoteSubstitutionEnabled = false
         editor.isAutomaticDashSubstitutionEnabled = false
         editor.isAutomaticTextReplacementEnabled = false
@@ -212,7 +215,7 @@ private struct YAMLNative: NSViewRepresentable {
         editor.isVerticallyResizable = true
         editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         editor.textContainerInset = NSSize(width: 10, height: 10)
-        editor.setAccessibilityLabel(editable ? "编辑 YAML" : "只读 YAML")
+        editor.setAccessibilityLabel(editable ? "YAML 编辑器" : "只读 YAML")
         editor.navigation = nav
         nav.editor = editor
         context.coordinator.editor = editor
@@ -247,7 +250,11 @@ private struct YAMLNative: NSViewRepresentable {
     }
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let editor = context.coordinator.editor else { return }
-        if editable { editor.change = { value in self.text = value } }
+        if editor.isEditable != editable {
+            editor.isEditable = editable
+            editor.setAccessibilityLabel(editable ? "YAML 编辑器" : "只读 YAML")
+        }
+        editor.change = editable ? { value in self.text = value } : nil
         editor.indentWidth = indent == 4 ? 4 : 2
         editor.configure(wrap: wrap, size: size)
         if !editor.hasMarkedText() { editor.load(text) }

@@ -52,7 +52,7 @@ func (s following) next(t *testing.T) readReply {
 
 // Error replies are terminal. The engine must neither silently resume a
 // failed stream nor include old Pod bytes in an error message.
-func (s following) stopped(t *testing.T, allowInFlight bool, stages ...string) {
+func (s following) stopped(t *testing.T, allowInFlight bool, stages ...string) readReply {
 	t.Helper()
 	for {
 		out := s.next(t)
@@ -65,7 +65,7 @@ func (s following) stopped(t *testing.T, allowInFlight bool, stages ...string) {
 		if _, err := s.Recv(); err != io.EOF {
 			t.Fatal("followLogs did not end on error", err)
 		}
-		return
+		return out
 	}
 }
 
@@ -176,7 +176,9 @@ func TestEngineFollowIdentity(t *testing.T) {
 		c.follow(t, bad).stopped(t, false, stage)
 	}
 	l.setMode(t, "logs-forbidden")
-	c.follow(t, ssh).stopped(t, false, "rbac")
+	if c.follow(t, ssh).stopped(t, false, "rbac").ResumeOnReconnect {
+		t.Fatal("RBAC denial invited an automatic retry")
+	}
 	l.setMode(t, "replaced-during-log")
 	c.follow(t, ssh).stopped(t, false, "stale")
 	l.setMode(t, "normal")
@@ -208,6 +210,28 @@ func TestEngineFollowIdentity(t *testing.T) {
 	}
 	l.setMode(t, "normal")
 	t.Log("follow rejected invalid options, RBAC, UID changes, unexpected EOF and a live Pod deletion")
+}
+
+func TestEngineFollowRetryableLogFailure(t *testing.T) {
+	l, c, ssh, direct, _ := followSetup(t)
+	a, b := c.follow(t, ssh), c.follow(t, direct)
+	a.until(t, "GET /readyz")
+	b.until(t, "GET /readyz")
+	l.setMode(t, "logs-transient")
+	if !a.stopped(t, true, "api").ResumeOnReconnect {
+		t.Fatal("active log I/O failure was reported as permanent")
+	}
+	if !c.follow(t, ssh).stopped(t, false, "api").ResumeOnReconnect {
+		t.Fatal("HTTP 503 cannot be retried on the same watch")
+	}
+	b.until(t, "GET /healthz")
+	l.setMode(t, "normal")
+	restored := c.follow(t, ssh)
+	restored.until(t, "GET /healthz")
+	restored.cancel()
+	b.cancel()
+	l.waitLogFollowers(t, 0)
+	t.Log("log-only outage is retryable without reconnecting the Pod watch, and Beta logs stay live")
 }
 
 func TestEngineFollowOutage(t *testing.T) {

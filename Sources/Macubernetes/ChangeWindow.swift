@@ -82,6 +82,14 @@ extension Workspace {
         changes.values.first { $0.profile.id == sessionID && $0.inlineDocumentID == documentID }
     }
 
+    func canStageDocument(_ session: Session, _ doc: ResourceDocument) -> Bool {
+        let current = inlineChange(sessionID: session.id, documentID: doc.id)
+        return (current != nil || changes.count < 8) && !changes.values.contains {
+            $0.profile.id == session.id && $0.uid == doc.uid && $0 !== current
+                && (!$0.terminal || $0.awaitingResult)
+        }
+    }
+
     var detachedInlineChanges: [ChangeWindow] {
         changes.values.filter { change in
             guard let id = change.inlineDocumentID else { return false }
@@ -104,6 +112,21 @@ extension Workspace {
         return true
     }
 
+    func requestDocumentRefresh(sessionID: String, documentID: UUID) {
+        guard selection == sessionID, let session = current, session.isOnline,
+            session.documents.contains(where: { $0.id == documentID })
+        else { return }
+        let model = inlineChange(sessionID: sessionID, documentID: documentID)
+        guard model?.mayRefresh() != false, selection == sessionID, let i = index,
+            sessions[i].isOnline, sessions[i].connectionEpoch == session.connectionEpoch,
+            let j = sessions[i].documents.firstIndex(where: { $0.id == documentID }),
+            inlineChange(sessionID: sessionID, documentID: documentID) === model,
+            model?.busy != true, model?.awaitingResult != true
+        else { return }
+        model?.closeNow()
+        sessions[i].documents[j].request()
+    }
+
     @discardableResult func changeWindow(
         _ s: Session, _ doc: ResourceDocument, _ action: ChangeAction,
         configMapData: Bool = false, configMapKey: String? = nil
@@ -120,16 +143,21 @@ extension Workspace {
                 $0.id == doc.id && $0.uid == doc.uid && $0.resource == doc.resource
                     && $0.namespace == doc.namespace && $0.name == doc.name
             }),
-            source.canEditYAML, action == .apply || source.supportsChanges,
+            source.hasMutationSource, action == .apply || source.supportsChanges,
+            action != .apply || configMapData || source.canEditYAML,
             !configMapData || (source.isConfigMap && action == .apply && source.configMap?.immutable == false)
         else {
             alertText = "实例或对象已过期，请刷新后再试。"
             return nil
         }
+        if let existing = inlineChange(sessionID: s.id, documentID: doc.id),
+            existing.canDiscardCleanDraft
+                && (action != .apply || existing.phase != "draft" || existing.editsConfigMapData != configMapData)
+        {
+            existing.closeNow()
+        }
         if let existing = changes.values.first(where: {
-            $0.profile.id == s.id && $0.uid == doc.uid
-                && (!$0.terminal || $0.awaitingResult
-                    || ($0.action == .apply && action == .apply && $0.inlineDocumentID == doc.id))
+            $0.profile.id == s.id && $0.uid == doc.uid && (!$0.terminal || $0.awaitingResult)
         }) {
             if existing.action != action || existing.editsConfigMapData != configMapData {
                 alertText = "此对象已有“\(existing.title)”操作。请先结束该操作再发起其他变更。"
@@ -209,6 +237,8 @@ extension Workspace {
     var target: String { namespace + "/" + name }
     var busy: Bool { ["loading", "validating", "sending", "checking"].contains(phase) }
     var terminal: Bool { ["committed", "verified", "invalid", "error"].contains(phase) }
+    var isSaved: Bool { phase == "committed" || phase == "verified" }
+    var canDiscardCleanDraft: Bool { (phase == "draft" || isSaved) && !hasDraft && !awaitingResult }
     var canPreview: Bool {
         guard phase == "draft" else { return false }
         switch action {
@@ -247,12 +277,19 @@ extension Workspace {
         self.configMapKey = configMapKey
         self.initial = action == .apply ? "" : doc.body
         super.init()
+        if action == .apply {
+            version = doc.editVersion ?? ""
+            editHint = doc.editHint ?? ""
+            if configMapData, let data = doc.configMap {
+                configMapDraft = ConfigMapDraft(data)
+            } else {
+                originalYAML = doc.body
+                yaml = doc.body
+            }
+        }
     }
     func present() {
-        if inlineDocumentID != nil {
-            run("editDocument")
-            return
-        }
+        guard inlineDocumentID == nil else { return }
         let w = NSWindow(
             contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
@@ -297,14 +334,13 @@ extension Workspace {
             closeNow()
         }
     }
+    func mayRefresh() -> Bool {
+        !busy && !awaitingResult && ["draft", "error", "invalid", "committed", "verified"].contains(phase)
+            && confirmDiscard("重新读取")
+    }
     func reloadDocument() {
-        guard action == .apply, ["draft", "error"].contains(phase), confirmDiscard("重新读取") else { return }
-        originalYAML = ""
-        yaml = ""
-        configMapDraft = nil
-        outdated = false
-        version = ""
-        run("editDocument")
+        guard let owner, let inlineDocumentID else { return }
+        owner.requestDocumentRefresh(sessionID: profile.id, documentID: inlineDocumentID)
     }
     func windowWillClose(_ notification: Notification) { closeNow() }
     func closeNow() {
@@ -376,8 +412,7 @@ extension Workspace {
         guard phase != "invalid" else { return }
         if sending { dispatched = false }
         phase =
-            sending
-            ? "sending" : checking ? "checking" : operation == "editDocument" ? "loading" : "validating"
+            sending ? "sending" : checking ? "checking" : "validating"
         info = ""
         let token = preview?.token ?? ""
         let current = phase
@@ -433,22 +468,6 @@ extension Workspace {
     private func accept(_ response: ChangeReply, sending: Bool, checking: Bool) {
         info = [response.error, response.hint].filter { !$0.isEmpty }.joined(separator: "  ")
         switch response.state {
-        case "loaded" where phase == "loading":
-            editHint = response.hint
-            info = ""
-            if editsConfigMapData {
-                guard let data = response.configMap else {
-                    info = "服务端未返回 ConfigMap 键值。请重新读取。"
-                    phase = "error"
-                    return
-                }
-                configMapDraft = ConfigMapDraft(data)
-            } else {
-                originalYAML = response.before
-                yaml = response.before
-            }
-            version = response.resourceVersion
-            phase = "draft"
         case "preview" where phase == "validating" && !response.token.isEmpty:
             preview = response
             version = response.resourceVersion

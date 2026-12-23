@@ -389,10 +389,11 @@ extension AppDelegate {
                 print("SAMPLE editor frame", reader.frame, reader.visibleRect, reader.gutter?.frame ?? .zero)
                 let intact = reader.string
                 reader.fold(row)
-                guard reader.string != intact && reader.raw == intact && w.current?.currentDocument?.body == intact
-                else { throw Failure("fold edited YAML") }
+                guard reader.string == intact, reader.raw == intact, reader.folds.contains(row),
+                    w.current?.currentDocument?.body == intact
+                else { throw Failure("fold changed the original YAML or did not collapse") }
                 reader.expand()
-                guard reader.string == intact else { throw Failure("expand") }
+                guard reader.string == intact, reader.folds.isEmpty else { throw Failure("expand") }
                 reader.jump(5)
                 guard reader.selectedRow == 4 else { throw Failure("YAML jump") }
                 print("PASS YAML line navigation, folding, integrity and syntax")
@@ -407,10 +408,18 @@ extension AppDelegate {
         w.sessions[0].open(pod, logs: false)
         try await wait("Pod YAML") { w.current?.currentDocument?.body.contains("kind: Pod") == true }
         w.sessions[0].toggleBottomPane()
-        try await wait("docked output") { w.current?.dockedLog?.body.contains("/api-gateway current") == true }
-        guard w.current?.currentDocument?.isLog == false, let dock = w.current?.dockedLog, dock.uid == pod.uid
-        else { throw Failure("cross-Pod dock") }
-        try await Task.sleep(for: .milliseconds(350))
+        try await wait("docked history and automatic live output") {
+            w.current?.dockedLog?.body.contains("/api-gateway current") == true
+                && self.consoleOutput()?.string.contains("GET /healthz 200 OK") == true
+        }
+        guard w.current?.currentDocument?.isLog == false, let dock = w.current?.dockedLog,
+            dock.uid == pod.uid, dock.follows, let dockedView = consoleOutput()
+        else { throw Failure("docked logs did not follow the original Pod") }
+        let dockedOutput = dockedView.string
+        try await wait("next native docked log frame") {
+            guard self.consoleOutput() === dockedView else { return false }
+            return dockedView.string != dockedOutput
+        }
         if let podYAML = YAMLTextView.inWindow(window) {
             podYAML.jump(7)
         }
@@ -424,7 +433,7 @@ extension AppDelegate {
         guard w.current?.currentDocument?.id == dock.id, w.current?.dockedLog == nil else {
             throw Failure("log expansion")
         }
-        print("PASS Pod YAML and linked console, reused stream tab")
+        print("PASS Pod YAML and default streaming in the linked console, reused stream tab")
         try await wait("first container") {
             w.current?.currentDocument?.body.contains("/api-gateway current") == true
         }

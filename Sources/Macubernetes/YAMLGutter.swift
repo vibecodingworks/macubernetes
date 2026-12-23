@@ -30,6 +30,7 @@ extension YAMLTextView {
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect.intersection(visibleRect))
         let full = visibleRect
+        let text = folds.isEmpty ? nil : string as NSString
         visibleLines { index, row, box in
             let line = index.visible[row]
             let entry = index.source.lines[line]
@@ -46,6 +47,27 @@ extension YAMLTextView {
             for step in 0..<min(48, entry.indent / 2) {
                 let x = floor(box.minX + CGFloat(step * 2) * cellWidth) + 0.5
                 NSRect(x: x, y: box.minY, width: 0.5, height: box.height).fill()
+            }
+            if index.folds.contains(line), let end = entry.foldEnd, entry.content.length > 0,
+                let text, NSMaxRange(entry.content) <= text.length,
+                let manager = layoutManager, let container = textContainer
+            {
+                let last = text.rangeOfComposedCharacterSequence(at: NSMaxRange(entry.content) - 1)
+                let glyphs = manager.glyphRange(forCharacterRange: last, actualCharacterRange: nil)
+                let mark = manager.boundingRect(forGlyphRange: glyphs, in: container)
+                    .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+                let count = "⋯ \(end - line) 行" as NSString
+                let style: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.monospacedSystemFont(ofSize: font?.pointSize ?? 13, weight: .regular),
+                    .foregroundColor: NSColor.secondaryLabelColor,
+                ]
+                let size = count.size(withAttributes: style)
+                let x = mark.maxX + cellWidth
+                if x + size.width < full.maxX {
+                    let y = mark.midY - size.height / 2
+                    // Drawn decoration only. It is never selectable or part of NSTextStorage.
+                    count.draw(at: NSPoint(x: x, y: y), withAttributes: style)
+                }
             }
         }
     }
@@ -79,10 +101,7 @@ extension YAMLTextView {
                 withAttributes: attrs)
             let cx = bounds.width - 11
             let cy = here.midY
-            if error {
-                color.setFill()
-                NSBezierPath(ovalIn: NSRect(x: cx - 3.5, y: cy - 3.5, width: 7, height: 7)).fill()
-            } else if !editor.isEditable, page.source.lines[row].foldEnd != nil {
+            if page.source.lines[row].foldEnd != nil {
                 let folded = editor.folds.contains(row)
                 let path = NSBezierPath()
                 path.lineWidth = 1.2
@@ -94,6 +113,9 @@ extension YAMLTextView {
                 (folded ? NSColor.controlAccentColor : NSColor.secondaryLabelColor).setStroke()
                 path.stroke()
                 actions.append((NSRect(x: cx - 10, y: here.minY, width: 20, height: here.height), row))
+            } else if error {
+                color.setFill()
+                NSBezierPath(ovalIn: NSRect(x: cx - 3.5, y: cy - 3.5, width: 7, height: 7)).fill()
             }
         }
     }

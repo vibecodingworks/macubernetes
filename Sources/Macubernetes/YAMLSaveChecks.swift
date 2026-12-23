@@ -81,7 +81,14 @@ extension AppDelegate {
                 m.inlineDocumentID == doc.id
             else { throw Failure("Pod inline edit command") }
             defer { m.closeNow() }
-            try await wait("editor") { m.phase == "draft" && YAMLTextView.inWindow(panel)?.isEditable == true }
+            // The previously selected tab can still have an editable native
+            // view during SwiftUI's update. Wait for this Pod's actual text.
+            try await wait("editor") {
+                guard m.phase == "draft", store.current?.currentDocument?.id == doc.id,
+                    let editor = YAMLTextView.inWindow(panel), editor.isEditable, editor.change != nil
+                else { return false }
+                return editor.string.utf8.elementsEqual(m.yaml.utf8) && editor.string.contains(from)
+            }
             guard let editor = YAMLTextView.inWindow(panel), editor.isEditable, editor.window === window,
                 store.current?.currentDocument?.id == doc.id,
                 store.sessions[0].documents.map(\.id) == tabs,
@@ -99,7 +106,12 @@ extension AppDelegate {
                 sample.insertBacktab(nil)
                 guard sample.string.hasSuffix("\n") else { throw Failure("YAML outdent") }
             }
-            editor.insertText(to, replacementRange: (editor.string as NSString).range(of: from))
+            let range = (editor.string as NSString).range(of: from)
+            guard range.location != NSNotFound else { throw Failure("Pod label missing in native editor") }
+            editor.insertText(to, replacementRange: range)
+            guard m.yaml.contains(to), m.hasDraft, m.canPreview else {
+                throw Failure("native Pod edit failed to reach the draft")
+            }
             guard m.yaml.contains(to), m.hasDraft, m.canPreview, store.needsQuitConfirmation,
                 !m.mayClose(), !store.closeDocumentTabs(sessionID: "tunnel", ids: Set(tabs)),
                 store.sessions[0].documents.map(\.id) == tabs

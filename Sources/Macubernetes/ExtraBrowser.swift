@@ -58,6 +58,7 @@ private struct ExtraPage: View {
     @LocalState private var loading = false
     @LocalState private var refresh = UUID()
     @LocalState private var revealID: RevealID?
+    @LocalState private var inlineEditor: OpaqueEditor?
     @FocusState private var focused: Bool
 
     private var helm: Bool { identity.route == .helm }
@@ -126,11 +127,13 @@ private struct ExtraPage: View {
                         Divider()
                         SecretPanel(
                             item: item, client: rpc, profile: s.profile, accessEpoch: epoch, revealID: $revealID,
+                            inlineEditor: inlineEditor,
                             authorized: {
                                 current && token == refresh && listingScope == scope && listingEpoch == epoch
                                     && selection == item.uid && s.accessEpoch == epoch
                             },
-                            edit: { manage(.edit, focus: $0) },
+                            edit: { startInlineEdit(item, target: $0) },
+                            endEdit: { inlineEditor = nil },
                             denied: { stage in
                                 guard current, token == refresh, listingScope == scope,
                                     selection == item.uid, s.accessEpoch == epoch
@@ -149,6 +152,7 @@ private struct ExtraPage: View {
             // A single request can lose authentication while the Pod watch stays online.
             // Invalidate locally without restarting the list task on another 401.
             hide()
+            detachInlineEditor()
             selection = nil
             loading = false
             listingEpoch = nil
@@ -159,6 +163,7 @@ private struct ExtraPage: View {
         .onChange(of: reloadID) { _, _ in reload(keepSelection: true) }
         .onChange(of: selection) { _, next in
             hide()
+            if inlineEditor?.uid != next { detachInlineEditor() }
             if let editor, editor.phase != .invalid, editor.action != .create, editor.uid != next {
                 editor.invalidate()
             }
@@ -182,38 +187,77 @@ private struct ExtraPage: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
             hide()
+            clearInlineDraftOnFocusLoss()
         }
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)
         ) { _ in
             hide()
+            clearInlineDraftOnFocusLoss()
         }
         .onReceive(
             NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)
         ) { _ in
             hide()
+            clearInlineDraftOnFocusLoss()
         }
         .onReceive(
             NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidSleepNotification)
         ) {
-            _ in hide()
+            _ in
+            hide()
+            clearInlineDraftOnFocusLoss()
         }
         .onReceive(
             NSWorkspace.shared.notificationCenter.publisher(
                 for: NSWorkspace.sessionDidResignActiveNotification)
-        ) { _ in hide() }
-        .onDisappear { hide() }
+        ) { _ in
+            hide()
+            clearInlineDraftOnFocusLoss()
+        }
+        .onDisappear {
+            hide()
+            detachInlineEditor()
+        }
     }
 
     private func hide() { revealID = nil }
 
-    private func manage(_ action: OpaqueAction, focus: SecretKeyTarget? = nil) {
-        guard current, !helm, editor == nil, !loading else { return }
+    private func startInlineEdit(_ item: ExtraMetadata, target: SecretKeyTarget) {
+        guard current, !helm, !loading, inlineEditor == nil, editor == nil, selected?.uid == item.uid,
+            NSApp.isActive, NSApp.keyWindow != nil, canStartSecretEdit()
+        else { return }
+        guard
+            let model = OpaqueEditor(store: store, action: .edit, scope: item.namespace, item: item, focus: target)
+        else { return }
+        hide()
+        inlineEditor = model
+        model.begin()
+    }
+
+    private func clearInlineDraftOnFocusLoss() {
+        inlineEditor?.clearInlineDraftOnFocusLoss()
+        if inlineEditor?.dismissRequested == true { inlineEditor = nil }
+    }
+
+    private func detachInlineEditor() {
+        inlineEditor?.detachInline()
+        inlineEditor = nil
+    }
+
+    private func canStartSecretEdit() -> Bool {
+        guard let pending = store.secretWriter, pending.awaitingResult else { return true }
+        store.alertText = "请先核对 " + pending.profile.name + " 中的上一笔 Secret 变更。"
+        return false
+    }
+
+    private func manage(_ action: OpaqueAction) {
+        guard current, !helm, editor == nil, inlineEditor == nil, !loading, canStartSecretEdit() else { return }
         let item = action == .create ? nil : selected
         guard action == .create || item != nil else { return }
         hide()
         editor = OpaqueEditor(
-            store: store, action: action, scope: item?.namespace ?? creationNamespace, item: item, focus: focus)
+            store: store, action: action, scope: item?.namespace ?? creationNamespace, item: item)
     }
 
     private var management: some View {
@@ -241,12 +285,13 @@ private struct ExtraPage: View {
             Label("管理", systemImage: "ellipsis.circle")
         }
         .menuStyle(.borderlessButton).fixedSize()
-        .disabled(!current || loading)
+        .disabled(!current || loading || inlineEditor != nil)
         .help("只管理普通 Opaque Secret，提交前需预览和确认")
     }
 
     private func reload(keepSelection: Bool = false) {
         hide()
+        detachInlineEditor()
         if !keepSelection { selection = nil }
         listingEpoch = nil
         listingScope = nil
@@ -422,8 +467,10 @@ private struct SecretPanel: View {
     let profile: Profile
     let accessEpoch: UUID
     @Binding var revealID: RevealID?
+    let inlineEditor: OpaqueEditor?
     let authorized: () -> Bool
     let edit: (SecretKeyTarget) -> Void
+    let endEdit: () -> Void
     let denied: (String) -> Void
     @LocalState private var keys: [String]?
     @LocalState private var version = ""
@@ -440,8 +487,15 @@ private struct SecretPanel: View {
                 }
                 Text(verbatim: item.group).foregroundStyle(.secondary).truncationMode(.middle)
                 Spacer()
-                Button("刷新键列表", systemImage: "arrow.clockwise") { reloadID = UUID() }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("刷新键列表")
+                Button("刷新键列表", systemImage: "arrow.clockwise") {
+                    if let inlineEditor {
+                        inlineEditor.requestClose()
+                        guard inlineEditor.dismissRequested else { return }
+                        endEdit()
+                    }
+                    reloadID = UUID()
+                }
+                .labelStyle(.iconOnly).buttonStyle(.borderless).help("刷新键列表")
             }.font(.system(size: 12)).lineLimit(1)
             if !error.isEmpty {
                 Label(error, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.secondary)
@@ -449,14 +503,19 @@ private struct SecretPanel: View {
             if let keys, keys.isEmpty {
                 Text("此 Secret 没有数据").font(.callout).foregroundStyle(.secondary)
             } else if let keys {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(keys, id: \.self) { key in
-                            row(key)
-                            Divider()
+                ScrollViewReader { reader in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(keys, id: \.self) { key in
+                                row(key).id(key)
+                                Divider()
+                            }
                         }
+                        .padding(.trailing, 1)
                     }
-                    .padding(.trailing, 1)
+                    .onChange(of: inlineEditor?.id) { _, _ in
+                        if let key = inlineEditor?.focus?.key { reader.scrollTo(key, anchor: .top) }
+                    }
                 }
             } else if error.isEmpty {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -470,6 +529,7 @@ private struct SecretPanel: View {
     private func row(_ key: String) -> some View {
         let target = SecretKeyTarget(key: key, version: version)
         let active = revealID?.key == key && revealID?.matches(item.uid, epoch: accessEpoch) == true
+        let editing = inlineEditor?.focus == target && inlineEditor?.uid == item.uid
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 10) {
                 Text(verbatim: key).font(.system(size: 12, weight: .medium, design: .monospaced))
@@ -485,16 +545,24 @@ private struct SecretPanel: View {
                 }
                 .help(active ? "隐藏当前值" : "显示当前值 15 秒")
                 .accessibilityLabel((active ? "隐藏值" : "显示值") + " " + key)
+                .disabled(inlineEditor != nil)
                 if editable {
                     Button("编辑值", systemImage: "pencil") {
                         if authorized() { edit(target) }
                     }
                     .help("编辑当前键")
                     .accessibilityLabel("编辑值 " + key)
+                    .accessibilityIdentifier("secret.key.edit." + key)
+                    .disabled(inlineEditor != nil)
                 }
             }
             .labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.small)
-            if let id = revealID, active {
+            if let inlineEditor, editing {
+                SecretInlineEditor(model: inlineEditor) { reload in
+                    endEdit()
+                    if reload { reloadID = UUID() }
+                }.id(inlineEditor.id)
+            } else if let id = revealID, active {
                 SecretValueView(
                     item: item, target: target, client: client, profile: profile,
                     authorized: {

@@ -43,7 +43,7 @@ func (l *lab) currentSample(id string, r catalogKind, i int) obj {
 
 func (l *lab) lookupLocked(id string, r catalogKind, i int) (string, obj) {
 	if r.kind == "Pod" {
-		return podKey(id, i), l.podLocked(id, i, l.rev())
+		return podKey(id, i), l.podLocked(id, i, podManifestRevision)
 	}
 	key := id + "/" + r.resource + "/" + apps[i]
 	if saved, ok := l.workloads.rows[key]; ok {

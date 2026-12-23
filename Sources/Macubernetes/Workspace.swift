@@ -50,8 +50,9 @@ final class Workspace: ObservableObject {
         didSet { appPreferences.set(customResourcePins, forKey: Self.customResourcePinsKey) }
     }
     @Published var changes = [UUID: ChangeWindow]()
-    // There is only one Secret sheet. Never retain its input or a copy of the request.
-    weak var secretWriter: OpaqueEditor?
+    // Keep an outstanding Secret result when its row leaves the workbench.
+    // The editor clears the input before submitting and releases this reference when resolved.
+    @Published var secretWriter: OpaqueEditor?
     var needsQuitConfirmation: Bool {
         changes.values.contains { $0.awaitingResult || $0.hasDraft }
             || secretWriter?.awaitingResult == true
@@ -139,11 +140,10 @@ final class Workspace: ObservableObject {
         monitor?.cancel()
         endEngine()
     }
-    // A Secret sheet belongs to its resource view. Removing the parent can dismiss it
-    // even when interactive dismissal is disabled and a spent receipt is no longer usable.
+    // Keep the original instance available while a Secret write needs verification.
     private func canRemoveHost(for matches: (Profile) -> Bool) -> Bool {
         guard let writer = secretWriter, writer.awaitingResult, matches(writer.profile) else { return true }
-        alertText = "Secret 变更结果待确认。请先在原实例核对并关闭变更窗口。"
+        alertText = "Secret 变更结果待确认。请先在原实例核对并关闭提示。"
         return false
     }
     func toggleLab() {

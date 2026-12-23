@@ -153,14 +153,21 @@ func TestRejectUnsafeReadQueries(t *testing.T) {
 
 func TestDocumentIdentityAndKubeYAML(t *testing.T) {
 	src := `{"apiVersion":"apps/v1","kind":"Deployment",
- "metadata":{"name":"test","namespace":"development","uid":"1","labels":{"app":"visible","api_key":"hide-me"},"managedFields":[{"manager":"hide-managed-fields"}],"annotations":{"kubectl.kubernetes.io/last-applied-configuration":"hide-me","custom":"hide-me"}},
+ "metadata":{"name":"test","namespace":"development","uid":"1","resourceVersion":"73","labels":{"app":"visible","api_key":"hide-me"},"managedFields":[{"manager":"hide-managed-fields"}],"annotations":{"kubectl.kubernetes.io/last-applied-configuration":"hide-me","custom":"hide-me"}},
  "spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/last-applied-configuration":"hide-me"}},"spec":{
  "containers":[{"name":"demo","command":["hide-me"],"args":["--test","hide-me"],"env":[{"name":"PLAIN","value":"hide-me"}],
  "livenessProbe":{"httpGet":{"httpHeaders":[{"name":"example","value":"hide-me"}]}}}]}}},
  "status":{"message":"https://admin:hide-me@local.invalid","fixtureNumber":9223372036854775807}}`
+	var objectGets atomic.Int32
+	var deleting atomic.Bool
 	s, p, _ := resourceFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/prefix/apis/apps/v1/namespaces/development/deployments/test" {
 			http.NotFound(w, r)
+			return
+		}
+		objectGets.Add(1)
+		if deleting.Load() {
+			fmt.Fprint(w, strings.Replace(src, `"resourceVersion":"73"`, `"resourceVersion":"74","deletionTimestamp":"2026-01-02T03:04:05Z"`, 1))
 			return
 		}
 		fmt.Fprint(w, src)
@@ -171,12 +178,21 @@ func TestDocumentIdentityAndKubeYAML(t *testing.T) {
 	if out.Error != "" || out.Truncated || !strings.Contains(out.Text, "visible") || !strings.Contains(out.Text, "kind: Deployment") {
 		t.Fatal(out)
 	}
+	if out.EditVersion != "73" || out.EditHint == "" || objectGets.Load() != 1 {
+		t.Fatal("document and edit baseline must come from the same authorized GET")
+	}
 	converted, err := yaml.YAMLToJSON([]byte(out.Text))
 	want := decodeWorkload([]byte(src))
 	delete(want.meta(), "managedFields")
 	if err != nil || !reflect.DeepEqual(decodeWorkload(converted), want) ||
 		strings.Contains(out.Text, "hide-managed-fields") || strings.Contains(out.Text, redacted) {
 		t.Fatal("document differs from the original Kubernetes object after managedFields omission")
+	}
+	deleting.Store(true)
+	out = textResult{}
+	readRPC(t, s, "document", q, &out)
+	if out.Error != "" || out.Text == "" || out.EditVersion != "" || out.EditHint != "" {
+		t.Fatal("deleting resource should be visible without an edit baseline")
 	}
 	q.UID = "replaced"
 	readRPC(t, s, "document", q, &out)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"maps"
 	"net/http/httptest"
 	"os"
@@ -15,18 +16,24 @@ import (
 )
 
 func TestYAMLMergeFixture(t *testing.T) {
-	l, err := setup(t.TempDir(), 20, io.Discard)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.close()
+	// Simulate an elapsed clock without sleeping or launching listeners.
+	l := &lab{n: 20, start: time.Now().Add(-15 * time.Second), log: log.New(io.Discard, "", 0)}
+	l.replaced.Store("")
 	before := l.pod("direct", 0, 100)
-	later := l.pod("direct", 0, 103)
+	later := l.pod("direct", 0, l.rev())
 	if !reflect.DeepEqual(before["metadata"], later["metadata"]) || reflect.DeepEqual(before["status"], later["status"]) {
 		t.Fatal("a simulated 15-second editing pause must not invalidate the Pod revision")
 	}
 	meta := before["metadata"].(obj)
 	path := "/api/v1/namespaces/default/pods/" + podName("direct", 0)
+	get := httptest.NewRequest("GET", path, nil)
+	get.Header.Set("Authorization", "Bearer synthetic-lab-token")
+	w := httptest.NewRecorder()
+	l.api("direct", w, get)
+	baseline, err := json.Marshal(before)
+	if err != nil || w.Code != 200 || !bytes.Equal(bytes.TrimSpace(w.Body.Bytes()), baseline) {
+		t.Fatal("Pod GET diverged from the stored manifest as its watch status ticked")
+	}
 	patch := func(url string, body obj, want int) {
 		t.Helper()
 		data, err := json.Marshal(body)
@@ -40,6 +47,17 @@ func TestYAMLMergeFixture(t *testing.T) {
 		l.api("direct", w, req)
 		if w.Code != want {
 			t.Fatalf("expected PATCH status %d, got %d", want, w.Code)
+		}
+		if want == 200 {
+			var reply obj
+			if json.Unmarshal(w.Body.Bytes(), &reply) != nil {
+				t.Fatal("invalid PATCH response")
+			}
+			actual, _ := json.Marshal(reply["status"])
+			expected, _ := json.Marshal(before["status"])
+			if !bytes.Equal(actual, expected) {
+				t.Fatal("PATCH used a different Pod status than GET for the same object version")
+			}
 		}
 	}
 	pre := obj{"uid": meta["uid"], "resourceVersion": meta["resourceVersion"], "labels": obj{"team": "console"}}

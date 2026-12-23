@@ -56,6 +56,9 @@ struct MainWindow: View {
                         }
                     }.font(.callout).padding(.horizontal, 12).padding(.vertical, 8)
                 }
+                if let writer = store.secretWriter, writer.profile.id == store.selection {
+                    DetachedSecretNotice(model: writer)
+                }
                 if let current = store.current {
                     WorkArea(store: store, s: binding(current)).frame(minWidth: 700)
                 } else {

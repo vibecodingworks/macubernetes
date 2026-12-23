@@ -163,23 +163,20 @@ struct OpaqueSheet: View {
     }
 
     private var entries: some View {
-        let fields = model.entries.filter { model.focus == nil || model.focus?.key == $0.key }
-        return VStack(alignment: .leading, spacing: 10) {
-            if model.focus == nil {
-                HStack {
-                    Text("未修改的键保留原值。").foregroundStyle(.secondary)
-                    Spacer()
-                    Button {
-                        model.entries.insert(OpaqueEntry(), at: 0)
-                    } label: {
-                        Label("添加键", systemImage: "plus")
-                    }
-                    .disabled(model.entries.filter { $0.operation != .keep }.count >= 64)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("未修改的键保留原值。").foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    model.entries.insert(OpaqueEntry(), at: 0)
+                } label: {
+                    Label("添加键", systemImage: "plus")
                 }
+                .disabled(model.entries.filter { $0.operation != .keep }.count >= 64)
             }
             ScrollView(.vertical, showsIndicators: true) {
                 LazyVStack(alignment: .leading, spacing: 9) {
-                    ForEach(fields) { field in
+                    ForEach(model.entries) { field in
                         entryRow(field)
                         Divider()
                     }
@@ -198,10 +195,7 @@ struct OpaqueSheet: View {
                 else { return }
                 model.entries[i] = next
             })
-        let loadCurrent: (() -> Void)? = model.focus == nil ? nil : { model.loadCurrentValue() }
-        return OpaqueRow(
-            row: binding, discard: { model.entries.removeAll { $0.id == field.id } },
-            loadCurrent: loadCurrent, loadingCurrent: model.loadingCurrentValue)
+        return OpaqueRow(row: binding, discard: { model.entries.removeAll { $0.id == field.id } })
     }
 
     @ViewBuilder private var actions: some View {
@@ -239,8 +233,6 @@ struct OpaqueSheet: View {
 private struct OpaqueRow: View {
     @Binding var row: OpaqueEntry
     let discard: () -> Void
-    let loadCurrent: (() -> Void)?
-    let loadingCurrent: Bool
     @LocalState private var showsValue = false
 
     var body: some View {
@@ -265,19 +257,11 @@ private struct OpaqueRow: View {
             }
             if row.operation == .add || row.operation == .update {
                 HStack(spacing: 8) {
-                    if let loadCurrent, !row.empty {
-                        Button("载入当前值", systemImage: "arrow.down.circle") {
-                            showsValue = true
-                            loadCurrent()
-                        }.disabled(!row.value.isEmpty || loadingCurrent)
-                    }
-                    if loadingCurrent { ProgressView().controlSize(.mini) }
                     Spacer()
                     if !row.empty {
                         Button(showsValue ? "隐藏值" : "展开编辑", systemImage: showsValue ? "eye.slash" : "eye") {
                             showsValue.toggle()
                         }
-                        .disabled(loadingCurrent)
                         Picker(
                             "编码",
                             selection: Binding(
@@ -289,7 +273,7 @@ private struct OpaqueRow: View {
                         ) {
                             Text("UTF-8").tag(false)
                             Text("Base64").tag(true)
-                        }.labelsHidden().frame(width: 100).disabled(loadingCurrent)
+                        }.labelsHidden().frame(width: 100)
                     }
                     Toggle(
                         "写入空值",
@@ -299,7 +283,7 @@ private struct OpaqueRow: View {
                                 row.value = ""
                                 row.empty = $0
                             })
-                    ).disabled(loadingCurrent)
+                    )
                 }
                 if row.empty {
                     Text("将写入 0 字节").foregroundStyle(.secondary)
@@ -308,17 +292,16 @@ private struct OpaqueRow: View {
                         .font(.system(size: 12, design: .monospaced))
                         .frame(minHeight: 96, maxHeight: 160)
                         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.quaternary))
-                        .privacySensitive().autocorrectionDisabled().disabled(loadingCurrent)
+                        .privacySensitive().autocorrectionDisabled()
                         .accessibilityLabel("新值")
                 } else if row.value.contains(where: \.isNewline) {
                     Text("多行值已隐藏").foregroundStyle(.secondary)
                 } else {
                     SecureField("新值", text: $row.value)
-                        .privacySensitive().autocorrectionDisabled().disabled(loadingCurrent)
+                        .privacySensitive().autocorrectionDisabled()
                 }
             }
         }.textFieldStyle(.roundedBorder).controlSize(.small)
-            .disabled(loadingCurrent)
             .onChange(of: row.operation) { _, _ in showsValue = false }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
                 showsValue = false
