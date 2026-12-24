@@ -1,4 +1,5 @@
 import AppKit
+import Sparkle
 import SwiftUI
 
 // Previews and self-checks never read or change a user's display preferences.
@@ -42,7 +43,10 @@ private enum PreferencesTab: String, CaseIterable {
     private let toolbar = NSToolbar(identifier: "MacubernetesSettings")
     private var tab = PreferencesTab.general
 
-    init(workspace: Workspace) {
+    private let updater: SPUUpdater?
+
+    init(workspace: Workspace, updater: SPUUpdater?) {
+        self.updater = updater
         self.workspace = workspace
         window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init()
@@ -94,12 +98,13 @@ private enum PreferencesTab: String, CaseIterable {
         if let tab = PreferencesTab(rawValue: item.itemIdentifier.rawValue) { show(tab) }
     }
     private func show(_ next: PreferencesTab) {
-        let content = NSHostingView(rootView: PreferencesPage(workspace: workspace, tab: next))
+        let content = NSHostingView(rootView: PreferencesPage(workspace: workspace, tab: next, updater: updater))
         content.sizingOptions = []
         tab = next
         toolbar.selectedItemIdentifier = next.id
         window.title = next.title
-        let proposed = window.frameRect(forContentRect: .init(x: 0, y: 0, width: 536, height: next.height))
+        let height = next.height + (next == .general && updater != nil ? 134 : 0)
+        let proposed = window.frameRect(forContentRect: .init(x: 0, y: 0, width: 536, height: height))
         var frame = window.frame
         frame.origin.y = frame.maxY - proposed.height
         frame.size = proposed.size
@@ -126,6 +131,7 @@ private enum PreferencesTab: String, CaseIterable {
 private struct PreferencesPage: View {
     @ObservedObject var workspace: Workspace
     let tab: PreferencesTab
+    let updater: SPUUpdater?
     @AppStorage("app.appearance", store: appPreferences) private var appearance = "system"
     @AppStorage("editor.wrap", store: appPreferences) private var editorWrap = false
     @AppStorage("editor.size", store: appPreferences) private var editorSize = 13
@@ -158,6 +164,7 @@ private struct PreferencesPage: View {
                 } footer: {
                     Text("Lab Alpha 和 Lab Beta 使用临时数据。关闭后会断开这两个实例并清空实验数据。")
                 }
+                if let updater { UpdateSettings(updater: updater) }
             case .editor:
                 Section {
                     fontPicker($editorSize)
@@ -198,5 +205,25 @@ private struct PreferencesPage: View {
         Picker("字号", selection: value) {
             ForEach([11, 12, 13, 14, 15, 16, 18, 20], id: \.self) { Text("\($0) pt").tag($0) }
         }
+    }
+}
+
+private struct UpdateSettings: View {
+    let updater: SPUUpdater
+    @LocalState private var checks = false
+    @LocalState private var downloads = false
+
+    var body: some View {
+        Section {
+            Toggle("自动检查更新", isOn: Binding(
+                get: { checks }, set: { updater.automaticallyChecksForUpdates = $0 }))
+            Toggle("自动下载并安装更新", isOn: Binding(
+                get: { checks && downloads }, set: { updater.automaticallyDownloadsUpdates = $0 }))
+                .disabled(!checks)
+        } footer: {
+            Text("每天从 GitHub 检查一次新版本。自动更新会在后台下载，通常在退出应用时安装。")
+        }
+        .onReceive(updater.publisher(for: \.automaticallyChecksForUpdates)) { checks = $0 }
+        .onReceive(updater.publisher(for: \.automaticallyDownloadsUpdates)) { downloads = $0 }
     }
 }

@@ -8,9 +8,9 @@ Macubernetes 用 SwiftUI 和 AppKit 打造。这是 K8s 驾驶员在 Mac 上最�
 
 发版前，按 ⌘1、⌘2 在测试和生产之间切换，把两边的 Deployment 放在一起对比。镜像要换，生产的副本数要留。直接在原标签页改 YAML，按 ⌘S 保存。上线后，在同一个窗口里查事件、看节点状态、开终端验证服务。
 
-**0.4.3 · Build 17** · [官网与截图](https://vibecodingworks.github.io/macubernetes/) · [发行说明](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.3) · [使用指南](docs/M3.md) · [验收记录与 SHA-256](docs/ACCEPTANCE-M3.md)
+**0.4.4 · Build 18** · [官网与截图](https://vibecodingworks.github.io/macubernetes/) · [发行说明](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.4) · [使用指南](docs/M3.md) · [验收记录与 SHA-256](docs/ACCEPTANCE-M3.md)
 
-[下载 Apple Silicon 版（arm64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/Macubernetes-0.4.3-macOS-arm64.dmg)　·　[下载 Intel 版（x86_64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/Macubernetes-0.4.3-macOS-x86_64.dmg)
+[下载 Apple Silicon 版（arm64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.4/Macubernetes-0.4.4-macOS-arm64.dmg)　·　[下载 Intel 版（x86_64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.4/Macubernetes-0.4.4-macOS-x86_64.dmg)
 
 [![原生 Mac 工作台，同时选择两个命名空间，核对 Deployment 的镜像、状态和就绪副本](docs/screenshots/m3-build-16/deployment-namespace-selection.png)](https://vibecodingworks.github.io/macubernetes/#preview)
 
@@ -34,7 +34,9 @@ Macubernetes 用 SwiftUI 和 AppKit 打造。这是 K8s 驾驶员在 Mac 上最�
 
 ## 安装与试用
 
-在  菜单的「关于本机」中查看芯片。下载对应架构的 DMG，打开后把 Macubernetes 拖进「应用程序」，再推出磁盘映像。两个安装包均采用临时签名，未做 Developer ID 签名和 Apple 公证。macOS 可能会拦截下载的应用，也可以[从源码构建](#从源码构建)。本次 Apple Silicon 版已通过应用自检。Intel 安装包已完成挂载和结构检查，尚未验证运行。
+在  菜单的「关于本机」中查看芯片。下载对应架构的 DMG，打开后把 Macubernetes 拖进「应用程序」，再推出磁盘映像。两个安装包均采用临时签名，未做 Developer ID 签名和 Apple 公证。macOS 可能会拦截下载的应用，也可以[从源码构建](#从源码构建)。
+
+**从 0.4.3 或更早版本升级时，请先手动安装一次 0.4.4。** 此后应用默认每天从 GitHub 检查更新，后台下载与当前安装包架构匹配的新版本，通常在退出时安装。可在「设置 → 通用」分别关闭自动检查和自动安装，或从「Macubernetes → 检查更新…」手动检查。
 
 本版支持修改集群资源。初次体验时，建议先在内置实验环境中练习编辑和保存。
 
@@ -110,7 +112,7 @@ Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Node
 
 ### 指标、配置与权限
 
-Pods 表格可以按 CPU 和内存用量排序。[Pod Metrics](docs/screenshots/metrics.png) 同样展示容器用量总和，需要 `metrics.k8s.io`。在 CRD 定义页或实例列表点图钉，可将该资源固定到当前连接的「扩展」，从左栏直接打开实例列表。还可查看 Events、PVC、PV、StorageClasses、角色和角色绑定及服务版本。[Helm](docs/screenshots/helm.png) 支持查看基于 Secret 存储的发布状态与修订历史。
+Pods 表格可以按 CPU 和内存用量排序。[Pod Metrics](docs/screenshots/metrics.png) 同样展示容器用量总和，需要 `metrics.k8s.io`。右键单击 CRD 定义行，或在实例列表顶部选择「固定到扩展」。以后单击左栏「扩展」下的 Kind 名即可打开实例列表。还可查看 Events、PVC、PV、StorageClasses、角色和角色绑定及服务版本。[Helm](docs/screenshots/helm.png) 支持查看基于 Secret 存储的发布状态与修订历史。
 
 [Secrets 列表](docs/screenshots/metadata.png)初始只请求元数据。选中普通 Secret 后会列出键名，点击行内眼睛只显示当前键的值，15 秒后隐藏。切换选择、失焦或断线也会隐藏。可编辑的 Opaque Secret 也用行内铅笔修改对应键，编辑框默认留空，可手动载入当前值。键值改动点一次「保存」即可完成校验和提交。新建或删除整个 Secret 仍需确认。具体限制见[试用指南](docs/M3.md)。
 
@@ -153,3 +155,5 @@ KH_QA_PODS=10000 "$PWD/../Macubernetes-local.app/Contents/MacOS/Macubernetes" --
 运行 `./packaging/release.py` 可在 `dist/` 生成 Apple Silicon 和 Intel 各一份 DMG，以及一份本机架构的应用。需要 Python 3.9 或更高版本。两份映像都会只读挂载，检查应用签名、三个可执行文件的架构和「应用程序」快捷方式。默认运行本机架构自检，在已安装 Rosetta 的 Apple Silicon Mac 上加 `--test-both` 即可同时验证 Intel 包。
 
 用 `--output` 指定专用交付目录。两份映像均通过验证后，脚本替换该目录中的旧版 Macubernetes 应用和安装包。若应用仍在运行，请正常退出后再打包。脚本只生成本地文件，不创建 GitHub Release。
+
+正式发布时，先运行 `swift package resolve`，再运行 `./packaging/release.py --sign-updates .build/artifacts/macubernetes/Sparkle/bin`。签名机的钥匙串需有与 `SUPublicEDKey` 匹配的 Sparkle 密钥，账户为 `com.vibecodingworks.macubernetes`。将两个 DMG、对应的 `appcast-arm64.xml` 和 `appcast-x86_64.xml` 原样上传到同一个 GitHub Release，确认附件齐全后再设为 Latest。勿修改已签名的 XML。

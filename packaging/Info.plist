@@ -7,13 +7,22 @@
 <key>CFBundleExecutable</key><string>Macubernetes</string>
 <key>CFBundleIconFile</key><string>Macubernetes</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-<key>CFBundleVersion</key><string>17</string>
-<key>CFBundleShortVersionString</key><string>0.4.3</string>
-<key>CFBundleGetInfoString</key><string>Macubernetes 0.4.3</string>
+<key>CFBundleVersion</key><string>18</string>
+<key>CFBundleShortVersionString</key><string>0.4.4</string>
+<key>CFBundleGetInfoString</key><string>Macubernetes 0.4.4</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSLocalNetworkUsageDescription</key><string>连接你选择的 Kubernetes API 和 SSH 跳板机。</string>
+<key>SUFeedURL</key><string>https://github.com/vibecodingworks/macubernetes/releases/latest/download/appcast-ARCH.xml</string>
+<key>SUPublicEDKey</key><string>Sux1+UScFDSfMf80IZWILT/Wf0eUiqd7MOJwn/wn8FI=</string>
+<key>SURequireSignedFeed</key><true/>
+<key>SURequireFeedBundleIdentifier</key><true/>
+<key>SUAllowsPackageUpdates</key><false/>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+<key>SUEnableAutomaticChecks</key><true/>
+<key>SUAutomaticallyUpdate</key><true/>
+<key>SUScheduledCheckInterval</key><integer>86400</integer>
 </dict></plist>

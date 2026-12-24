@@ -114,6 +114,15 @@ struct CustomResourceListing {
 }
 
 extension Session {
+    func customResourceKind(_ name: String) -> String? {
+        if let listing = customResources, listing.definition.name == name, !listing.kind.isEmpty {
+            return listing.kind
+        }
+        // The definitions table renders Kind · Group · Served versions.
+        return catalog[.customresourcedefinitions]?.items.first { $0.name == name }?
+            .detail.components(separatedBy: " · ").first
+    }
+
     func currentCustomDefinition(name: String, uid: String) -> CustomResourceDefinition? {
         guard isOnline, route == .customresourcedefinitions, !uid.isEmpty,
             let listing = catalog[.customresourcedefinitions], listing.error.isEmpty,
@@ -263,7 +272,7 @@ struct CustomResourceBrowser: View {
                 Text("\(listing.filtered.count)").monospacedDigit().foregroundStyle(.secondary)
             }
             let pinned = store.isCustomResourcePinned(definition.name, in: s.id)
-            IconAction(pinned ? "pin.fill" : "pin", pinned ? "取消固定" : "固定到扩展") {
+            ResourcePinButton(pinned: pinned) {
                 guard isCurrent(key) else { return }
                 store.toggleCustomResourcePin(definition)
             }
@@ -395,5 +404,19 @@ struct CustomResourceBrowser: View {
         var next = page
         next.accept(responses)
         s.customResources = next
+    }
+}
+
+struct ResourcePinButton: View {
+    let pinned: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(pinned ? "取消固定" : "固定到扩展", systemImage: pinned ? "pin.fill" : "pin")
+                .labelStyle(.titleAndIcon).fixedSize()
+        }
+        .controlSize(.small)
+        .help(pinned ? "从左侧「扩展」移除快捷入口" : "在左侧「扩展」固定此资源，单击即可打开实例列表")
     }
 }

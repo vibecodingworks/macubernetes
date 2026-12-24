@@ -129,6 +129,13 @@ struct CatalogBrowser: View {
                     route: key.route, rows: listing.filtered, selected: binding(\.selected),
                     online: key.online, canShowYAML: canShowYAML,
                     canBrowse: { item in s.currentCustomDefinition(name: item.name, uid: item.uid) != nil },
+                    pins: store.customResourcePins[s.id] ?? [],
+                    togglePin: { item in
+                        guard request == key, store.selection == s.id,
+                            let definition = s.currentCustomDefinition(name: item.name, uid: item.uid)
+                        else { return }
+                        store.toggleCustomResourcePin(definition)
+                    },
                     browse: { id in
                         guard request == key else { return }
                         showInstances(id)
@@ -218,7 +225,7 @@ struct CatalogBrowser: View {
                     .accessibilityIdentifier("custom.definition.instances")
                     .help("选择已就绪的定义后浏览实例，也可双击定义行")
                     let pinned = definition.map { store.isCustomResourcePinned($0.name, in: s.id) } ?? false
-                    IconAction(pinned ? "pin.fill" : "pin", pinned ? "取消固定" : "固定到扩展") {
+                    ResourcePinButton(pinned: pinned) {
                         guard let definition else { return }
                         store.toggleCustomResourcePin(definition)
                     }.disabled(definition == nil).accessibilityIdentifier("custom.definition.pin")
@@ -385,6 +392,8 @@ private struct CatalogTable: View {
     let online: Bool
     let canShowYAML: Bool
     let canBrowse: (CatalogItem) -> Bool
+    let pins: [String]
+    let togglePin: (CatalogItem) -> Void
     let browse: (String) -> Void
     let copy: (String) -> Void
     let open: (String) -> Void
@@ -444,6 +453,10 @@ private struct CatalogTable: View {
             if let id = ids.first, let item = rows.first(where: { $0.id == id }) {
                 if route == .customresourcedefinitions {
                     Button("浏览实例") { browse(id) }.disabled(!canBrowse(item))
+                    let pinned = pins.contains(item.name)
+                    Button(pinned ? "取消固定" : "固定到扩展", systemImage: pinned ? "pin.slash" : "pin") {
+                        togglePin(item)
+                    }.disabled(!canBrowse(item))
                 }
                 if route != .podmetrics && canShowYAML {
                     Button(route == .configmaps ? "查看数据" : "查看 YAML") { open(id) }.disabled(!online)

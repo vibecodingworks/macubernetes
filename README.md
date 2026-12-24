@@ -6,9 +6,9 @@
 
 Press ⌘1 and ⌘2 to switch between staging and production. Compare the two Deployments, update the image and keep production’s replica count. Press ⌘S to save the edited Deployment. After the rollout, check events, inspect nodes and open a terminal to verify the service, all in one window.
 
-**0.4.3 · Build 17** · [Website and screenshots](https://vibecodingworks.github.io/macubernetes/en/) · [Release notes](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.3) · [User guide (Chinese)](docs/M3.md) · [Test results and SHA-256 (Chinese)](docs/ACCEPTANCE-M3.md)
+**0.4.4 · Build 18** · [Website and screenshots](https://vibecodingworks.github.io/macubernetes/en/) · [Release notes](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.4) · [User guide (Chinese)](docs/M3.md) · [Test results and SHA-256 (Chinese)](docs/ACCEPTANCE-M3.md)
 
-[Download for Apple Silicon (arm64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/Macubernetes-0.4.3-macOS-arm64.dmg) · [Download for Intel (x86_64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/Macubernetes-0.4.3-macOS-x86_64.dmg)
+[Download for Apple Silicon (arm64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.4/Macubernetes-0.4.4-macOS-arm64.dmg) · [Download for Intel (x86_64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.4/Macubernetes-0.4.4-macOS-x86_64.dmg)
 
 [![Native Mac workspace showing Deployment images, status and ready replicas across two namespaces](docs/screenshots/m3-build-16/deployment-namespace-selection.png)](https://vibecodingworks.github.io/macubernetes/en/#preview)
 
@@ -32,7 +32,9 @@ Press ⌘1 and ⌘2 to switch between staging and production. Compare the two De
 
 ## Install and try the app
 
-Check **Apple menu → About This Mac** to identify your processor. Open the matching DMG, drag Macubernetes to Applications and eject the disk image. Both builds are ad hoc signed. They lack Developer ID signing and Apple notarization, so macOS may block them. You can also [build from source](#build-from-source). This release passed the app self-check on Apple Silicon. The Intel disk image was mounted and inspected. Intel runtime testing is pending.
+Check **Apple menu → About This Mac** to identify your processor. Open the matching DMG, drag Macubernetes to Applications and eject the disk image. Both builds are ad hoc signed. They lack Developer ID signing and Apple notarization, so macOS may block them. You can also [build from source](#build-from-source).
+
+**If you use 0.4.3 or earlier, install 0.4.4 manually once.** Macubernetes then checks GitHub daily, downloads updates for the installed architecture in the background and normally installs them on quit. Both options are enabled by default. Change them in Settings → General (设置 → 通用), or choose Macubernetes → 检查更新… to check manually.
 
 **This release can modify cluster resources.** Try editing and saving in the built-in lab before connecting to a live cluster.
 
@@ -108,7 +110,7 @@ Container and node shells open in tabs in the main window. Container shells and 
 
 ### Metrics, configuration and access
 
-The Pods table can be sorted by total CPU or memory usage. [Pod Metrics](docs/screenshots/metrics.png) also shows usage totals and requires `metrics.k8s.io`. Pin a CRD from its definition or instance list to open its instance list directly under **Extensions** for that connection. You can also inspect Events, PVCs, PVs, StorageClasses, roles and bindings, and server versions. The [Helm view](docs/screenshots/helm.png) shows release status and revision history for releases stored in Secrets.
+The Pods table can be sorted by total CPU or memory usage. [Pod Metrics](docs/screenshots/metrics.png) also shows usage totals and requires `metrics.k8s.io`. Right-click a CRD or use **固定到扩展** (Pin to Extensions) above its instances. Click its Kind under **Extensions** to reopen the list in one step. Pins are saved per connection. You can also inspect Events, PVCs, PVs, StorageClasses, roles and bindings, and server versions. The [Helm view](docs/screenshots/helm.png) shows release status and revision history for releases stored in Secrets.
 
 The [Secrets list](docs/screenshots/metadata.png) initially requests metadata only. Select a Secret to see its keys, then use a row’s eye button to reveal that value for 15 seconds. Changing selection, losing focus or disconnecting hides the value. On an editable Opaque Secret, the row’s pencil opens the value editor in place. It starts blank and loads the current value only if you ask for it. Click **Save** to validate and submit a key change in one action. Creating or deleting a whole Secret still requires confirmation. See the [user guide (Chinese)](docs/M3.md) for restrictions.
 
@@ -151,3 +153,5 @@ Self-checks use a temporary HOME, temporary configurations and in-memory keys. S
 Run `./packaging/release.py` with Python 3.9 or later to create an Apple Silicon DMG, an Intel DMG and a native app for your Mac in `dist/`. The script mounts each image read-only and checks the app signature, the architectures of all three executables and the Applications shortcut. By default it runs the self-check for your Mac’s architecture. On Apple Silicon with Rosetta, pass `--test-both` to test the Intel build as well.
 
 Use `--output` to choose a dedicated output directory. Once both images pass verification, the script replaces older Macubernetes apps and installers in that directory. Quit any running copy before packaging. The script creates local files only. It does not create a GitHub Release.
+
+For a public release, run `swift package resolve` followed by `./packaging/release.py --sign-updates .build/artifacts/macubernetes/Sparkle/bin`. The signing Mac needs the Sparkle key matching `SUPublicEDKey` in Keychain under the account `com.vibecodingworks.macubernetes`. Upload both DMGs and the unmodified signed feeds `appcast-arm64.xml` and `appcast-x86_64.xml` to the same GitHub release before marking it Latest.

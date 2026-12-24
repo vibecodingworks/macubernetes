@@ -44,6 +44,7 @@ case "$arch" in
     x86_64) goarch=amd64 ;;
     *) echo "Unsupported macOS architecture: $arch" >&2; exit 1 ;;
 esac
+sed -i '' "s/appcast-ARCH.xml/appcast-$arch.xml/" "$dest/Contents/Info.plist"
 # Swift Build compiles SwiftTerm's build-time generator for the destination.
 # On an ARM Mac without Rosetta it cannot run an Intel host tool. SwiftPM's
 # native builder keeps the generator on the host and cross-compiles the app.
@@ -56,6 +57,7 @@ if [[ "$arch" = x86_64 && "$(uname -m)" = arm64 ]] &&
     if [[ "$explicit_builder" = 0 ]]; then set -- "$@" --build-system native; fi
 fi
 build_args=("$@" --arch "$arch" --sdk "$sdk" -c release
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks
     -Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "$sdk_version")
 if [[ "$arch" == x86_64 ]]; then
     # SwiftPM dependencies targeting pre-15 macOS may request Swift 5.6
@@ -70,6 +72,8 @@ for map in "$scratch=SwiftPM" "$(pwd -P)=Macubernetes"; do
 done
 swift build "${build_args[@]}" -j 6 --product Macubernetes
 bin=$(swift build "${build_args[@]}" --show-bin-path)
+mkdir -p "$dest/Contents/Frameworks"
+ditto "$bin/Sparkle.framework" "$dest/Contents/Frameworks/Sparkle.framework"
 cp "$bin/Macubernetes" "$dest/Contents/MacOS/"
 strip -x "$dest/Contents/MacOS/Macubernetes"
 for res in "$bin/"*.bundle; do
@@ -80,6 +84,7 @@ for module in engine lab; do
     (cd "$module" && GOOS=darwin GOARCH="$goarch" CGO_ENABLED=1 CC="xcrun clang -arch $arch" \
         go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$dest/Contents/Helpers/kube-$module" .)
 done
+cp "$scratch"/artifacts/*/Sparkle/LICENSE "$dest/Contents/Resources/Sparkle-LICENSE.txt"
 cp THIRD_PARTY_NOTICES.txt "$dest/Contents/Resources/"
 swift packaging/icon.swift "$dest/Contents/Resources/Macubernetes.icns"
 for file in "$dest/Contents/Helpers/"*; do codesign --force --timestamp=none -s - "$file"; done

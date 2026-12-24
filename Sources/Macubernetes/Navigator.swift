@@ -70,7 +70,7 @@ struct Navigator: View {
                 ForEach(options) { item in resource(item, s) }
                 if options.contains(.customresourcedefinitions) {
                     ForEach(store.customResourcePins[s.id] ?? [], id: \.self) { name in
-                        customResourcePin(name, s)
+                        customResourcePin(name, s).id("custom.pin." + name)
                     }
                 }
             }
@@ -113,7 +113,7 @@ struct Navigator: View {
             HStack(spacing: 8) {
                 Image(systemName: "pin").frame(width: 17)
                     .foregroundStyle(active ? Color.accentColor : .secondary)
-                Text(verbatim: name).lineLimit(1).truncationMode(.middle)
+                Text(verbatim: store.pinTitle(name, in: s)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
             }.padding(.horizontal, 10).frame(height: 27)
                 .background(.primary.opacity(active ? 0.105 : 0), in: RoundedRectangle(cornerRadius: 7))
@@ -210,22 +210,29 @@ struct Navigator: View {
                 Spacer()
                 IconAction("sidebar.left", "隐藏导航器  ⌘0", action: collapse)
             }.frame(height: 48).padding(.horizontal, 5)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    heading("实例")
-                    ForEach(folders.folders) { f in group(f) }
-                    ForEach(store.sessions) { s in
-                        if folders.folderID(for: s.id) == nil && matches(s.profile.name) { instance(s) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        heading("实例")
+                        ForEach(folders.folders) { f in group(f) }
+                        ForEach(store.sessions) { s in
+                            if folders.folderID(for: s.id) == nil && matches(s.profile.name) { instance(s) }
+                        }
+                        if let s = store.current {
+                            heading("资源").padding(.top, 13)
+                            ForEach([Route.summary, .nodes, .groups, .events, .podmetrics]) { r in resource(r, s) }
+                            section("工作负载", Route.workloads, $store.layout.workloads, s)
+                            section("配置与存储", Route.storage, $store.layout.storageExpanded, s)
+                            section("网络", Route.network, $store.layout.network, s)
+                            section("访问控制", Route.access, expanded("access"), s)
+                            section("扩展", [.helm, .customresourcedefinitions], expanded("extensions"), s)
+                        }
                     }
-                    if let s = store.current {
-                        heading("资源").padding(.top, 13)
-                        ForEach([Route.summary, .nodes, .groups, .events, .podmetrics]) { r in resource(r, s) }
-                        section("工作负载", Route.workloads, $store.layout.workloads, s)
-                        section("配置与存储", Route.storage, $store.layout.storageExpanded, s)
-                        section("网络", Route.network, $store.layout.network, s)
-                        section("访问控制", Route.access, expanded("access"), s)
-                        section("扩展", [.helm, .customresourcedefinitions], expanded("extensions"), s)
-                    }
+                }
+                .onChange(of: store.customResourcePins) { old, new in
+                    let id = store.selection
+                    guard let name = new[id]?.last, old[id]?.contains(name) != true else { return }
+                    proxy.scrollTo("custom.pin." + name, anchor: .bottom)
                 }
             }
             HStack(spacing: 2) {

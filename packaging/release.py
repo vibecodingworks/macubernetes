@@ -10,10 +10,13 @@ import plistlib
 import re
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "Macubernetes.app"
 BUNDLE = "com.vibecodingworks.macubernetes"
+RELEASES = "https://github.com/vibecodingworks/macubernetes/releases"
+SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 ARCHES = {"arm64": "Apple Silicon", "x86_64": "Intel"}
 PROGRAMS = ("MacOS/Macubernetes", "Helpers/kube-engine", "Helpers/kube-lab")
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
@@ -61,6 +64,11 @@ def verify(app, version, arch):
     actual = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     if actual["CFBundleVersion"] != expected["CFBundleVersion"] or release_name(actual) != release_name(expected):
         raise ValueError(f"Wrong release build: {app}")
+    if actual["SUFeedURL"] != f"{RELEASES}/latest/download/appcast-{arch}.xml":
+        raise ValueError(f"Wrong update feed: {app}")
+    for key, value in expected.items():
+        if key.startswith("SU") and key != "SUFeedURL" and actual.get(key) != value:
+            raise ValueError(f"Wrong update setting {key}: {app}")
     run("codesign", "--verify", "--strict", "--deep", app)
     for name in PROGRAMS:
         binary = app / "Contents" / name
@@ -92,6 +100,31 @@ def make_image(stage, version, arch, test):
     return image
 
 
+def signed_feed(stage, image, arch, tools, info):
+    # Sign only the verified DMG for this architecture, never other files in dist/.
+    name = release_name(info)
+    prefix = f"{RELEASES}/download/v{name}/"
+    folder = stage / f"feed-{arch}"
+    folder.mkdir()
+    os.link(image, folder / image.name)
+    feed = stage / f"appcast-{arch}.xml"
+    run(tools / "generate_appcast", "--account", BUNDLE, "--maximum-deltas", "0",
+        "--download-url-prefix", prefix, "-o", feed, folder)
+    run(tools / "sign_update", "--account", BUNDLE, "--verify", feed)
+    channel = ET.parse(feed).find("channel")
+    item, = channel.findall("item")
+    enclosure, = item.findall("enclosure")
+    if (channel.findtext(SPARKLE + "bundleIdentifier") != BUNDLE
+            or item.findtext(SPARKLE + "version") != info["CFBundleVersion"]
+            or item.findtext(SPARKLE + "shortVersionString") != info["CFBundleShortVersionString"]
+            or enclosure.get("url") != prefix + image.name
+            or int(enclosure.get("length")) != image.stat().st_size):
+        raise ValueError(f"Unexpected update metadata: {feed}")
+    run(tools / "sign_update", "--account", BUNDLE, "--verify", image,
+        enclosure.attrib[SPARKLE + "edSignature"])
+    return feed
+
+
 def publish_local(output, stage, products, version):
     # Only manage this project's named build outputs. Never traverse user directories.
     previous = []
@@ -119,7 +152,15 @@ def publish_local(output, stage, products, version):
             raise ValueError(f"Refusing to replace newer build {path}")
         previous.append(path)
 
-    # Keep the previous set until all three replacements are installed.
+    for product in products:
+        if product.suffix == ".xml":
+            path = output / product.name
+            if path.is_symlink() or (path.exists() and not path.is_file()):
+                raise ValueError(f"Unexpected feed path: {path}")
+            if path.exists():
+                previous.append(path)
+
+    # Keep the previous set until all replacements are installed.
     backup = stage / "previous"
     backup.mkdir()
     installed = []
@@ -142,10 +183,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
     parser.add_argument("--built-apps", type=Path, help="Reuse arm64/ and x86_64/ Macubernetes.app builds")
+    parser.add_argument("--sign-updates", type=Path, metavar="SPARKLE_BIN",
+                        help="Generate signed release feeds using this Sparkle bin directory")
     parser.add_argument("--test-both", action="store_true", help="Run Intel tests under Rosetta as well")
     parser.add_argument("swift_flags", nargs=argparse.REMAINDER)
     args = parser.parse_args()
-    version = plistlib.loads((ROOT / "packaging/Info.plist").read_bytes())["CFBundleShortVersionString"]
+    info = plistlib.loads((ROOT / "packaging/Info.plist").read_bytes())
+    version = info["CFBundleShortVersionString"]
+    if args.sign_updates:
+        public = subprocess.check_output([args.sign_updates / "generate_keys", "--account", BUNDLE, "-p"],
+                                         text=True).strip()
+        if public != info["SUPublicEDKey"]:
+            raise ValueError("The Keychain update key does not match SUPublicEDKey")
     version_key(version)
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -166,6 +215,10 @@ def main():
             else:
                 run(ROOT / "packaging/build.sh", app, *flags, env=dict(os.environ, MACUBERNETES_ARCH=arch))
             images.append(make_image(stage, version, arch, args.test_both or arch == host))
+        if args.sign_updates:
+            feeds = [signed_feed(stage, image, arch, args.sign_updates, info)
+                     for arch, image in zip(ARCHES, images)]
+            images.extend(feeds)
         lock = os.open(output, os.O_RDONLY)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

@@ -1,5 +1,6 @@
 import AppKit
 import Darwin
+import Sparkle
 import SwiftUI
 
 @MainActor
@@ -7,7 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let workspace = Workspace()
     private let resumeObserver = ResumeObserver()
     var window: NSWindow!
-    private(set) lazy var preferences = PreferencesWindow(workspace: workspace)
+    private var updates: SPUStandardUpdaterController?
+    private(set) lazy var preferences = PreferencesWindow(workspace: workspace, updater: updates?.updater)
     @objc func openPreferences() { preferences.open() }
     func applicationDidFinishLaunching(_ notification: Notification) {
         if connectionCommand {
@@ -15,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         PreferencesWindow.applyAppearance(appPreferences.string(forKey: "app.appearance") ?? "system")
+        if !benchMode, Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil {
+            updates = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        }
         menus()
         let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
         let width = qaMode ? 1310 : min(1310, screen.width - 36)
@@ -212,6 +217,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             withTitle: "关于 Macubernetes",
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: "")
+        if let updates {
+            app.addItem(
+                withTitle: "检查更新…", action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
+                keyEquivalent: "").target = updates
+        }
         app.addItem(.separator())
         app.addItem(withTitle: "设置…", action: #selector(openPreferences), keyEquivalent: ",").target = self
         app.addItem(.separator())

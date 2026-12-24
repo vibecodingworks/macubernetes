@@ -92,7 +92,10 @@ extension AppDelegate {
         }
         try await until("save pin for selected instance") {
             let saved = appPreferences.dictionary(forKey: Workspace.customResourcePinsKey) as? [String: [String]]
+            guard let session = w.current else { return false }
             return saved?["tunnel"] == [widgetName] && !w.isCustomResourcePinned(widgetName, in: "direct")
+                && w.pinTitle(widgetName, in: Session(profile: session.profile)) == "Widget"
+                && w.layout.expandedGroups?.contains("extensions") == true
         }
         try await press("custom.definition.instances") {
             guard let target = w.current?.currentCustomDefinition(name: widget.name, uid: widget.uid)

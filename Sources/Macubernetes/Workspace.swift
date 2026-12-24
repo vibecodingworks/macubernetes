@@ -49,6 +49,12 @@ final class Workspace: ObservableObject {
     {
         didSet { appPreferences.set(customResourcePins, forKey: Self.customResourcePinsKey) }
     }
+    private static let pinKindsKey = "Macubernetes.customResourcePinKinds.v1"
+    private var pinKinds =
+        appPreferences.dictionary(forKey: Workspace.pinKindsKey) as? [String: [String: String]] ?? [:]
+    {
+        didSet { appPreferences.set(pinKinds, forKey: Self.pinKindsKey) }
+    }
     @Published var changes = [UUID: ChangeWindow]()
     // Keep an outstanding Secret result when its row leaves the workbench.
     // The editor clears the input before submitting and releases this reference when resolved.
@@ -508,6 +514,7 @@ final class Workspace: ObservableObject {
         subscriptions.removeValue(forKey: profile.id)?.cancel()
         sessions = next
         folders.move(profile.id, to: nil)
+        pinKinds[profile.id] = nil
         customResourcePins[profile.id] = nil
         nodeSSH.remove(instance: profile.id)
         if let id = profile.managedID { purgeIfUnused(id) }
@@ -520,6 +527,16 @@ extension Workspace {
         customResourcePins[instance]?.contains(name) == true
     }
 
+    func pinTitle(_ name: String, in session: Session) -> String {
+        // Display the Kind, but always resolve the shortcut by its fully qualified name.
+        let kind = session.customResourceKind(name) ?? pinKinds[session.id]?[name]
+        guard let kind, !kind.isEmpty else { return name }
+        let duplicate = customResourcePins[session.id]?.contains {
+            $0 != name && (session.customResourceKind($0) ?? pinKinds[session.id]?[$0]) == kind
+        }
+        return duplicate == true ? kind + " · " + name.drop(while: { $0 != "." }).dropFirst() : kind
+    }
+
     func toggleCustomResourcePin(_ definition: CustomResourceDefinition) {
         guard let session = current,
             definition == session.currentCustomDefinition(name: definition.name, uid: definition.uid)
@@ -527,6 +544,7 @@ extension Workspace {
         if isCustomResourcePinned(definition.name, in: session.id) {
             removeCustomResourcePin(definition.name, from: session.id)
         } else {
+            pinKinds[session.id, default: [:]][definition.name] = session.customResourceKind(definition.name)
             customResourcePins[session.id, default: []].append(definition.name)
             layout.expandedGroups = (layout.expandedGroups ?? []).union(["extensions"])
         }
@@ -535,6 +553,7 @@ extension Workspace {
     func removeCustomResourcePin(_ name: String, from instance: String) {
         guard var names = customResourcePins[instance], names.contains(name) else { return }
         names.removeAll { $0 == name }
+        pinKinds[instance]?[name] = nil
         customResourcePins[instance] = names.isEmpty ? nil : names
     }
 

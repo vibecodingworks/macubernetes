@@ -12,7 +12,12 @@ let package = Package(
         .package(url: "https://github.com/grpc/grpc-swift-nio-transport.git", from: "2.9.0")
     ],
     targets: [
-        .executableTarget(name: "Macubernetes", dependencies: ["Transport", "SwiftTerm"]),
+        .binaryTarget(
+            name: "Sparkle",
+            url: "https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/Sparkle-for-Swift-Package-Manager.zip",
+            checksum: "a2117a9371eae8058cee212525e16c0613b553ab068e66e70642e3b0a3ef9628"
+        ),
+        .executableTarget(name: "Macubernetes", dependencies: ["Transport", "SwiftTerm", "Sparkle"]),
         .target(name: "Transport", dependencies: [
             .product(name: "SwiftProtobuf", package: "swift-protobuf"),
             .product(name: "GRPCCore", package: "grpc-swift-2"),
