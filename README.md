@@ -4,31 +4,31 @@
 
 **Macubernetes is a fast, fluid Kubernetes GUI for macOS 15 and later, built with SwiftUI and AppKit.** It’s the best way to manage Kubernetes on a Mac. Bar none.
 
-Press ⌘1 and ⌘2 to switch between clusters. Each Pod list remembers where you scrolled. Open Pod YAML and press ⌘J to follow logs underneath it. Select an error and it stays in view while you check the image and probes above.
+Press ⌘1 and ⌘2 to switch between staging and production. Compare the two Deployments, update the image and keep production’s replica count. Press ⌘S to preview the diff. After the rollout, check events, inspect nodes and open a terminal to verify the service, all in one window.
 
 **0.4.2 · Build 16** · [Website and screenshots](https://vibecodingworks.github.io/macubernetes/en/) · [Release notes](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2) · [User guide (Chinese)](docs/M3.md) · [Test results and SHA-256 (Chinese)](docs/ACCEPTANCE-M3.md)
 
 [Download for Apple Silicon (arm64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-arm64.dmg) · [Download for Intel (x86_64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-x86_64.dmg)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png">
-  <img alt="Macubernetes showing the lab clusters and resource navigator, a sortable Pod list and the selected Pod’s containers and images" src="docs/screenshots/online.png">
-</picture>
+[![Native Mac workspace showing Deployment images, status and ready replicas across two namespaces](docs/screenshots/m3-build-16/deployment-namespace-selection.png)](https://vibecodingworks.github.io/macubernetes/en/#preview)
 
 ## [Designed for Mac](https://vibecodingworks.github.io/macubernetes/en/#native)
 
-- **Light, dark or both.** The sidebar, table and editor follow your Mac’s appearance. Keep the log console dark even in a light window. On macOS 26, the toolbar supports Liquid Glass.
-- **48 ms at P95 for cached cluster switching and layout.** The [RC5 lab test](https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md#断线与恢复) used two simulated clusters with 10,000 Pods each. It timed 30 switches to the cached direct cluster, including layout. API latency and time from keypress to first frame were outside the measurement.
-- **Independent connections.** Connect directly or via an SSH jump host per cluster. If one API stops responding, keep filtering its last Pod list, reading open YAML and buffered logs, and working on other connected clusters.
+- **Switch clusters from the keyboard.** Each cluster remembers your namespace selection. A terminal opened with ⌘T stays on its original cluster while you check configuration elsewhere.
+- **Edit where you read.** Find fields with ⌘F, jump to a line with ⌘L and fold long YAML sections. Keep your cursor and undo history as you edit. The sidebar, tables and editor follow your Mac’s appearance. The log console has its own theme.
+- **[Measured on the 0.4.2 release](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#memory).** On an M1 Pro connected to two simulated clusters with 10,000 Pods each, the combined client memory footprint had a median of **311 MiB** over 150 seconds, excluding the simulator. In a [separate test of 30 switches](docs/ACCEPTANCE-M3.md#发行安装包), the time from queuing ⌘2 in the app to capturing the first complete window frame of the online target cluster was **98.4 ms at P95**.
 
-## What can I do with Macubernetes?
+## Managing Kubernetes on a Mac
 
 | Task | Where to start |
 | --- | --- |
-| [Reach a private cluster through a jump host](https://vibecodingworks.github.io/macubernetes/en/#jump-host) | Import a trusted kubeconfig, choose SSH Tunnel and test the connection. Keep TLS verification enabled. |
-| [Investigate a restarting Pod](https://vibecodingworks.github.io/macubernetes/en/#pod-logs) | Open Pod YAML and press ⌘J. Select the affected container and check its previous logs if available. |
-| [Work across clusters](https://vibecodingworks.github.io/macubernetes/en/#kubectl) | Compare open YAML snapshots of the same kind. A local ⌘T terminal stays on its original cluster as you switch in the sidebar. |
-| [Preview a YAML change](https://vibecodingworks.github.io/macubernetes/en/#dry-run) | Press ⌘S in the editor for a server-side dry run. Check the target and diff before confirming. |
+| [Roll out an application](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/) | Compare loaded YAML snapshots of the same kind across clusters. Edit the Deployment, then check the target and server-side dry run before confirming. |
+| [Change configuration](https://vibecodingworks.github.io/macubernetes/en/#configmap) | Edit multiline ConfigMap values by key. Previews for supported Opaque Secret edits show only the names of changed keys. |
+| [Troubleshoot a rollout](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#verify) | Check ready replicas, events and node status. If the cluster provides the Metrics API, review CPU and memory usage alongside live logs. |
+| [Trace a route](#edit-and-confirm-changes) | Follow an Ingress rule to its Service. Check ports and selectors, then preview and confirm any edits separately. |
+| [Review Helm releases](https://vibecodingworks.github.io/macubernetes/en/#helm) | Check status and revisions by namespace for releases stored in Secrets. |
+| [Pin custom resources](https://vibecodingworks.github.io/macubernetes/en/#custom-resources) | Keep the resource types you use most in each cluster’s sidebar, one click away from their instances. |
+| [Reach a private cluster](https://vibecodingworks.github.io/macubernetes/en/#jump-host) | Connect through an SSH jump host with TLS verification. The original kubeconfig and your kubectl context stay untouched. |
 
 ## Install and try the app
 
@@ -36,14 +36,13 @@ Check **Apple menu → About This Mac** to identify your processor. Open the mat
 
 **This release can modify cluster resources.** Try the preview and save workflow in the built-in lab before connecting to a live cluster.
 
-You can [try the outage lab](https://vibecodingworks.github.io/macubernetes/en/#lab) without a cluster. On first launch, you’ll see two isolated local environments. Lab Alpha uses the system OpenSSH client to connect through a local jump host. Lab Beta connects directly. Both use temporary certificates and simulated resources.
+**[Rehearse a change in two built-in clusters](https://vibecodingworks.github.io/macubernetes/en/#lab).** First launch needs no kubeconfig. Lab Alpha connects through a local SSH jump host and Lab Beta connects directly. Both use simulated resources.
 
-1. Select **Lab Alpha**. Click the flask in the upper-right corner and simulate an unresponsive API or an SSH disconnection.
-2. When the [offline banner](docs/screenshots/offline.png) appears, filter Pods by name. Switch to **Lab Beta** and watch the restart count for `api-gateway` continue to change.
-3. Return to **Lab Alpha** and restore the network to see it reconnect. Press ⌘J to open the [diagnostics and resource changes panel](docs/screenshots/console.png). Reopen terminals and port forwards manually. Macubernetes never retries writes automatically.
-4. When you’re done, turn off the [lab environment](lab/README.md) in the More menu at the bottom left. The app remembers your choice.
+1. Open the YAML for the `default/api-gateway` Deployment in both clusters. Click Compare and choose the other cluster’s snapshot. Both start with one replica.
+2. In one cluster, change `spec.replicas` from `1` to `2` and press ⌘S. Check that the diff only changes the replica count. Return to the editor, close the tab and discard the draft.
+3. Open [api-gateway-settings](docs/screenshots/m3-build-16/configmap-keys.png) under ConfigMaps and expand a key. Then check Nodes and Events.
 
-**What was tested?** In the [Build 14 outage test](docs/ACCEPTANCE-M3.md#构建-14--用户反馈验收), two simulated clusters each had 10,000 Pods. When the API behind SSH stopped responding for 60 seconds, the other cluster continued to stream updates, run terminals and forward ports. The separate real-cluster checks were read-only.
+The [lab](lab/README.md) uses fixed examples and does not run a real rollout. Turn it off in the More menu at the bottom left. The app remembers your choice.
 
 ## Connect a cluster
 

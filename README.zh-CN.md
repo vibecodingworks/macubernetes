@@ -2,35 +2,35 @@
 
 [English](README.md) · **简体中文**
 
-**为 K8s 驾驶员打造的原生 Mac 客户端。界面精美，响应迅速，操作丝滑。**
+**精美的 macOS 原生界面，响应迅速，操作丝滑。**
 
-Macubernetes 用 SwiftUI 和 AppKit 打造原生 macOS 界面。这是 K8s 驾驶员在 Mac 上最好用的可视化工具，**没有之一。**
+Macubernetes 用 SwiftUI 和 AppKit 打造。这是 K8s 驾驶员在 Mac 上最好用的可视化工具，**没有之一。**
 
-按 ⌘1、⌘2 来回切换集群，Pod 列表会记住你刚才滚到哪里。打开 Pod YAML，按 ⌘J，实时日志就在下方。选中一段报错，画面会稳住，让你对照上方的镜像和探针配置慢慢看。
+发版前，按 ⌘1、⌘2 在测试和生产之间切换，把两边的 Deployment 放在一起对比。镜像要换，生产的副本数要留。直接在原标签页改 YAML，按 ⌘S 先看差异。上线后，在同一个窗口里查事件、看节点状态、开终端验证服务。
 
 **0.4.2 · Build 16** · [官网与截图](https://vibecodingworks.github.io/macubernetes/) · [发行说明](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2) · [使用指南](docs/M3.md) · [验收记录与 SHA-256](docs/ACCEPTANCE-M3.md)
 
 [下载 Apple Silicon 版（arm64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-arm64.dmg)　·　[下载 Intel 版（x86_64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-x86_64.dmg)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png">
-  <img alt="Macubernetes 本机实验环境，左侧切换实例和资源，中间筛选 Pod，右侧查看容器和镜像" src="docs/screenshots/online.png">
-</picture>
+[![原生 Mac 工作台，同时选择两个命名空间，核对 Deployment 的镜像、状态和就绪副本](docs/screenshots/m3-build-16/deployment-namespace-selection.png)](https://vibecodingworks.github.io/macubernetes/#preview)
 
 ## [原生 Mac 体验](https://vibecodingworks.github.io/macubernetes/#native)
 
-- **深浅外观各有讲究。** 侧栏、表格和编辑器跟随系统外观，也可以单独把日志控制台调成深色。macOS 26 上的工具栏支持 Liquid Glass。
-- **切换已缓存的集群并完成布局，耗时 P95 为 48 毫秒。** [RC5 模拟测试](https://github.com/vibecodingworks/macubernetes/blob/v0.4.0-rc.5/docs/ACCEPTANCE-M3.md#断线与恢复)中，两个集群各有 10,000 个 Pod，测量了 30 次切换到直连集群并完成布局的耗时。测试未测量 API 请求或按键到屏幕首帧的延迟。
-- **连接各自独立。** 每个集群都可以直连或走 SSH 跳板机。某个集群断线后，仍能筛选上次同步的 Pod，查看已打开的 YAML 和已缓存的日志，其他在线集群继续更新。
+- **切换集群，手不用离开键盘。** 每个集群都记得自己的命名空间。按 ⌘T 打开的终端始终指向原集群，切到别处核对配置也不会改动它的目标。
+- **找到哪一行，就在哪一行改。** 按 ⌘F 找字段，⌘L 跳行，折叠大段 YAML。编辑时保留光标和撤销记录。侧栏、表格和编辑器跟随系统外观，日志控制台可以单独调成深色。
+- **[0.4.2 正式版实测](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#memory)**中，M1 Pro 同时连接两个各有一万个 Pod 的模拟集群，150 秒内客户端进程合计的物理内存占用中位数为 **311 MiB**，模拟服务单独统计。[另一轮 30 次切换测试](docs/ACCEPTANCE-M3.md#发行安装包)中，从 ⌘2 进入应用事件队列到捕获目标在线集群的首个完整窗口画面，P95 为 **98.4 毫秒**。
 
-## Macubernetes 能做什么？
+## 用 Macubernetes 管理 Kubernetes
 
-| 场景 | 操作 |
+| 日常工作 | 在 Mac 上怎么做 |
 | --- | --- |
-| [通过 SSH 跳板机接入内网集群](https://vibecodingworks.github.io/macubernetes/#jump-host) | 导入可信的 kubeconfig，选择 SSH Tunnel，保留 TLS 校验并测试连接。 |
-| [排查 Pod 反复重启](https://vibecodingworks.github.io/macubernetes/#pod-logs) | 打开 Pod YAML，按 ⌘J，选中对应容器，查看 Kubernetes 仍保留的「上一实例」日志。 |
-| [在多个集群间工作](https://vibecodingworks.github.io/macubernetes/#kubectl) | 跨集群对比已打开的同类资源 YAML 快照。按 ⌘T 打开的本机终端始终指向原集群，不随侧栏切换。 |
-| [预览 YAML 变更](https://vibecodingworks.github.io/macubernetes/#dry-run) | 在编辑器中按 ⌘S 请求服务端预演，核对目标和差异后再确认提交。 |
+| [跨集群发布应用](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/) | 对比两个集群已读取的同类 YAML 快照。编辑 Deployment 后，检查服务端预演的差异和目标，再确认提交。 |
+| [修改服务配置](https://vibecodingworks.github.io/macubernetes/#configmap) | 从 ConfigMap 里挑出要改的键，原地编辑多行文本。预演 Opaque Secret 变更时，只显示改动的键名。 |
+| [排查发布进度](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#verify) | 查就绪副本、Events 和 Nodes。集群提供 Metrics API 时，再看 CPU 和内存用量，结合实时日志定位问题。 |
+| [核对服务入口](#编辑与确认变更) | 从 Ingress 的路由找到对应的 Service，对照端口和选择器。需要改动时，分别预演并确认。 |
+| [查 Helm 发布历史](https://vibecodingworks.github.io/macubernetes/#helm) | 对于以 Secret 存储的 Helm 发布，按命名空间核对状态和修订记录。 |
+| [固定常用的自定义资源](https://vibecodingworks.github.io/macubernetes/#custom-resources) | 把常用的自定义资源固定到当前集群的侧栏，下次直接打开实例列表。 |
+| [访问内网集群](https://vibecodingworks.github.io/macubernetes/#jump-host) | 通过 SSH 跳板机接入，保留 TLS 校验。原始 kubeconfig 和本机 kubectl 的当前 Context 保持不变。 |
 
 ## 安装与试用
 
@@ -38,14 +38,13 @@ Macubernetes 用 SwiftUI 和 AppKit 打造原生 macOS 界面。这是 K8s 驾�
 
 本版支持修改集群资源。初次体验时，建议先在内置实验环境中练习预览和保存。
 
-**没有集群也能做[断线演练](https://vibecodingworks.github.io/macubernetes/#lab)。** 首次启动时会出现两个独立的本机实验实例。Lab Alpha 通过系统 OpenSSH 连接本机测试跳板，Lab Beta 直连模拟服务。两者都使用临时证书和模拟资源。
+**[用两个本机实验集群试一次发布预演](https://vibecodingworks.github.io/macubernetes/#lab)。** 首次启动无需导入 kubeconfig。Lab Alpha 通过本机 SSH 跳板连接，Lab Beta 直连。两边都使用模拟资源。
 
-1. 选中 **Lab Alpha**，点击右上角的烧杯，选择 **API 无响应** 或 **SSH 断开**。
-2. 出现[离线提示](docs/screenshots/offline.png)后，试着按名称筛选 Pod，再切到 **Lab Beta**，观察 `api-gateway` 的重启次数是否继续更新。
-3. 切回 **Lab Alpha**，选择 **网络正常**，观察自动重连。按 ⌘J 打开[诊断和资源变化面板](docs/screenshots/console.png)。终端和端口转发需要手动重开，写操作不会自动重试。
-4. 试用结束后，在左下角的更多菜单关闭[实验环境](lab/README.md)。应用会记住这个选择。
+1. 依次在两个集群的 Deployments 打开 `default/api-gateway` 的 YAML。点「对比」，选取另一边的快照。两边默认都是一个副本。
+2. 回到其中一边，将 `spec.replicas` 从 `1` 改为 `2`，按 ⌘S。确认预演中只有副本数变化，点「返回编辑」，关闭标签页并放弃草稿。
+3. 打开 ConfigMaps 中的 [api-gateway-settings](docs/screenshots/m3-build-16/configmap-keys.png)，展开一个键。再到 Nodes 查看节点状态，到 Events 查看事件。
 
-**实际测过什么？** 在 [Build 14 断线测试](docs/ACCEPTANCE-M3.md#构建-14--用户反馈验收)中，两个模拟集群各有 10,000 个 Pod。经 SSH 连接的一侧 API 停止响应 60 秒期间，另一侧的订阅、终端和端口转发仍然可用。真实集群的验收仅覆盖只读操作。
+[实验环境](lab/README.md)使用固定样例，不会执行真实的滚动发布。在左下角的更多菜单可关闭实验环境，应用会记住这个选择。
 
 ## 接入集群
 
