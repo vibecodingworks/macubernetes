@@ -1,5 +1,26 @@
 # Macubernetes · M3 验收记录
 
+## 0.4.3 · 构建 17
+
+应用构建源码为 `54d845a7a13cc1b29f993be979eb222900275fc4`。Apple Silicon 版从只读挂载的 DMG 运行完整原生自检，两个本机实验集群各有 10,000 个 Pod。截图来自同一轮实验。未使用真实集群进行本次保存回归。
+
+| 项目 | 验收结果 |
+| --- | --- |
+| YAML 一次保存 | 在 Deployment 编辑器发出实际 AppKit ⌘S 事件或点击工具栏「保存」，校验及写入在原标签页内完成，[显示已保存](screenshots/m3-build-17/deployment-save.png)。确认未弹出新窗口或确认页，[编辑时可折叠字段](screenshots/m3-build-17/yaml-direct-folded.png)。验证了连续触发保存、读取并恢复测试数据、保留另一集群的原版本、冲突保留草稿和回到列表后的筛选保留。Pod 通过 SSH 验证。 |
+| ConfigMap | 在数据页多行编辑并[直接保存](screenshots/m3-build-17/configmap-save.png)，读回后恢复原值。完整 YAML 和逐键数据页都适用。 |
+| Opaque Secret | 通过铅笔修改一个键，点一次保存后[回到键列表](screenshots/m3-build-17/secret-inline-saved.png)。验证当前值按需读取、UTF-8 多行写入读回、15 秒隐藏、失焦清空、取消或服务端预演拒绝时无写入。 |
+| 保存保护 | 断线、回执丢失和权限撤销由隔离 Lab 覆盖。状态不明时只能先核对，应用不会自动重发写入。整对象新增、删除和快捷工作负载操作保留确认。 |
+| 其他回归 | 引擎和 Lab Go 测试及 `go vet` 通过。完整原生回归同时覆盖命名空间多选、节点和容器终端、Pod 流式日志、实例隔离和断线恢复。 |
+
+双架构 DMG 均通过磁盘映像校验、只读挂载、Applications 链接、签名和包内三个可执行文件架构检查。两个包均使用临时签名，未经过 Apple 公证。Intel 版未在 Intel 或 Rosetta 下运行。
+
+| 安装包 | SHA-256 |
+| --- | --- |
+| Macubernetes-0.4.3-macOS-arm64.dmg | `f2aa0b9792890c5b0c9f116cf3f5b2156b1e0981336f680603829485f2ff55cc` |
+| Macubernetes-0.4.3-macOS-x86_64.dmg | `44d6b4470b789ec341c89010761a1841944dcda6add21f27245c91f3cb00f6ea` |
+
+[发行说明与下载](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.3) · [SHA-256 校验值](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/SHA256SUMS)
+
 ## 0.4.2 · 构建 16
 
 发行包源码为 `169210fc9b910072bafceceae433a5bbaba8ec15`。截图来自 Apple Silicon 应用运行本机 Lab 的实际界面。

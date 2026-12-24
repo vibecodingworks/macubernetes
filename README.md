@@ -83,7 +83,7 @@ Each cluster supports up to 12 document tabs. Tabs track resource UIDs, so reope
 
 ### Edit and save
 
-Open a supported resource and type directly in its [YAML editor](docs/screenshots/m3-build-16/yaml-direct-open.png). Folding, search and line navigation stay available while you edit. Changes stay in a local draft and the editor checks syntax as you type. Kubernetes-managed and protected fields must keep their original values. **Press ⌘S or click Save** to validate and submit in one action. The app runs a server-side dry run and, if it passes, saves to the cluster and resource already open in the tab. On a version conflict, review your draft and reload the latest resource before saving again. If the outcome is unclear, check the live resource before submitting another change.
+Open a supported resource and type directly in its [YAML editor](docs/screenshots/m3-build-17/deployment-save.png). Folding, search and line navigation stay available while you edit. Changes stay in a local draft and the editor checks syntax as you type. Kubernetes-managed and protected fields must keep their original values. **Press ⌘S or click Save** to validate and submit in one action. The app runs a server-side dry run and, if it passes, saves to the cluster and resource already open in the tab. On a version conflict, review your draft and reload the latest resource before saving again. If the outcome is unclear, check the live resource before submitting another change.
 
 | Existing resource | Editable fields |
 | --- | --- |
