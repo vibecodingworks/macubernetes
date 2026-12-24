@@ -13,40 +13,28 @@
 
   const downloadLinks = all('[data-download-arch]');
   async function updateDownloadLinks() {
+    const releaseNotes = one('#release-notes');
+    const tag = releaseNotes.dataset.releaseTag;
     const releases = 'https://api.github.com/repos/vibecodingworks/macubernetes/releases';
-    const signal = AbortSignal.timeout(5000);
-    let response = await fetch(`${releases}/latest`, { signal });
-    if (response.status === 404) {
-      // GitHub Latest excludes pre-releases. Use the newest public release until there is a stable one.
-      response = await fetch(`${releases}?per_page=1`, { signal });
-    }
+    const response = await fetch(`${releases}/tags/${encodeURIComponent(tag)}`, { signal: AbortSignal.timeout(5000) });
     if (!response.ok) return;
-    const data = await response.json();
-    const release = Array.isArray(data) ? data[0] : data;
-    if (!release) return;
+    const release = await response.json();
+    if (release?.tag_name !== tag || release.draft || !Array.isArray(release.assets)) return;
 
-    one('#release-notes').href = release.html_url;
+    // Keep the screenshots, documentation and both downloads on the same version.
     one('#download-prerelease').hidden = !release.prerelease;
     for (const link of downloadLinks) {
-      const suffix = `-macOS-${link.dataset.downloadArch}.dmg`;
-      const asset = release.assets.find(asset => asset.state === 'uploaded'
-        && asset.name.startsWith('Macubernetes-') && asset.name.endsWith(suffix));
-      link.href = asset?.browser_download_url ?? release.html_url;
+      const name = `Macubernetes-${tag.slice(1)}-macOS-${link.dataset.downloadArch}.dmg`;
+      const asset = release.assets.find(asset => asset.state === 'uploaded' && asset.name === name);
+      if (typeof asset?.browser_download_url === 'string' && asset.browser_download_url) {
+        link.href = asset.browser_download_url;
+      }
     }
   }
 
-  let pendingDownloads = updateDownloadLinks().catch(() => {
-    // Keep the GitHub release links if the API is unreachable.
-  }).finally(() => { pendingDownloads = null; });
-  for (const link of downloadLinks) {
-    link.addEventListener('click', async event => {
-      if (!pendingDownloads || event.defaultPrevented || event.button !== 0
-          || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      await pendingDownloads;
-      location.assign(link.href);
-    });
-  }
+  updateDownloadLinks().catch(() => {
+    // The versioned public DMG links remain clickable when the API is unreachable.
+  });
 
   function onScroll() {
     header.classList.toggle('solid', scrollY > 14);

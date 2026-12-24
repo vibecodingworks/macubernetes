@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Macubernetes · A fast, native Kubernetes GUI for macOS</title>
-  <meta name="description" content="A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Compare YAML across clusters, preview rollouts, edit ConfigMaps and check node health, metrics and logs.">
+  <meta name="description" content="A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Compare YAML across clusters, save Deployment and ConfigMap edits in one step, and check node health, metrics and logs.">
   <meta name="theme-color" content="#f5faff">
   <link rel="canonical" href="https://vibecodingworks.github.io/macubernetes/en/">
   <link rel="alternate" hreflang="zh-CN" href="https://vibecodingworks.github.io/macubernetes/">
@@ -16,20 +16,20 @@
   <meta property="og:site_name" content="Macubernetes">
   <meta property="og:url" content="https://vibecodingworks.github.io/macubernetes/en/">
   <meta property="og:title" content="Macubernetes · A fast, native Kubernetes GUI for macOS">
-  <meta property="og:description" content="A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Compare YAML across clusters, preview rollouts, edit ConfigMaps and check node health, metrics and logs.">
+  <meta property="og:description" content="A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Compare YAML across clusters, save Deployment and ConfigMap edits in one step, and check node health, metrics and logs.">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="zh_CN">
   <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-16/share-en.png">
-  <meta property="og:image:alt" content="Macubernetes 0.4.2 on macOS with two clusters, a list of Deployments and a folded YAML section">
+  <meta property="og:image:alt" content="Macubernetes on macOS with two clusters, a list of Deployments and a folded YAML section">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-16/share-en.png">
-  <meta name="twitter:image:alt" content="Macubernetes 0.4.2 on macOS with two clusters, a list of Deployments and a folded YAML section">
+  <meta name="twitter:image:alt" content="Macubernetes on macOS with two clusters, a list of Deployments and a folded YAML section">
   <link rel="icon" type="image/png" href="../assets/Macubernetes-Apple-Helm.png">
   <link rel="apple-touch-icon" href="../assets/Macubernetes-Apple-Helm.png">
   <link rel="stylesheet" href="../style.css?v=workspace16">
-  <script src="../site.js?v=workspace16" defer></script>
+  <script src="../site.js?v=save17" defer></script>
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -40,12 +40,12 @@
       "name": "Macubernetes",
       "url": "https://vibecodingworks.github.io/macubernetes/",
       "sameAs": "https://github.com/vibecodingworks/macubernetes",
-      "description": "A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Compare YAML across clusters, preview rollouts, edit ConfigMaps and check node health, metrics and logs.",
+      "description": "A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Compare YAML across clusters, save Deployment and ConfigMap edits in one step, and check node health, metrics and logs.",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS 15+",
-      "softwareVersion": "0.4.2",
-      "downloadUrl": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2",
-      "releaseNotes": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2",
+      "softwareVersion": "0.4.3",
+      "downloadUrl": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.3",
+      "releaseNotes": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.3",
       "image": "https://vibecodingworks.github.io/macubernetes/assets/Macubernetes-Apple-Helm.png",
       "screenshot": "https://vibecodingworks.github.io/macubernetes/assets/build-16/deployments.png"
     },
@@ -71,7 +71,7 @@
           "name": "What can I do with Macubernetes?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Manage multiple Kubernetes clusters on macOS 15 or later. Compare workload YAML, preview changes, edit configuration, review Helm history, pin custom resources and check nodes, events and metrics. You can also inspect networking, storage and RBAC, follow logs and open terminals. Permissions come from your Kubernetes identity."
+            "text": "Manage multiple Kubernetes clusters on macOS 15 or later. Compare and edit workload YAML, edit configuration, review Helm history, pin custom resources and check nodes, events and metrics. You can also inspect networking, storage and RBAC, follow logs and open terminals. Permissions come from your Kubernetes identity."
           }
         },
         {
@@ -122,10 +122,10 @@
         {
           "@type": "Question",
           "url": "https://vibecodingworks.github.io/macubernetes/en/#dry-run",
-          "name": "Does pressing ⌘S in the YAML editor change the cluster immediately?",
+          "name": "What happens when I save YAML?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "⌘S requests a server-side dry run. For example, when changing a Deployment image, check that the diff only shows the intended image change. Verify the cluster, type namespace/name and confirm to submit. ConfigMaps have a separate preview for text changes. Terminal commands bypass this preview."
+            "text": "Press ⌘S or click Save. Macubernetes checks the resource and its version, runs a server-side dry run, then writes the change if validation passes. A version conflict keeps your draft available for review. If the result is uncertain, confirm the live resource before trying again."
           }
         },
         {
@@ -152,7 +152,7 @@
           "name": "Which Macs are supported, and why might macOS block the app?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Macubernetes 0.4.2 (build 16) requires macOS 15 or later. Check your chip in About This Mac, then choose the Apple Silicon or Intel download. Both builds use ad hoc signing without a Developer ID signature or Apple notarization. macOS may block them. See the release notes for validation results by architecture."
+            "text": "Macubernetes 0.4.3 (build 17) requires macOS 15 or later. Check your chip in About This Mac, then choose the Apple Silicon or Intel download. Both builds use ad hoc signing without a Developer ID signature or Apple notarization. macOS may block them. See the release notes for validation results by architecture."
           }
         }
       ]
@@ -215,7 +215,7 @@
         <a href="#features">Features</a>
         <a href="#lab">Quick start</a>
         <a href="#faq">FAQ</a>
-        <a href="https://github.com/vibecodingworks/macubernetes/blob/96efc4b1e7a2d982f3f82e78f0fd458f4cb10c62/README.md#install-and-try-the-app" hreflang="en" target="_blank" rel="noopener noreferrer">Guide</a>
+        <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.md#install-and-try-the-app" hreflang="en" target="_blank" rel="noopener noreferrer">Guide</a>
       </nav>
       <div class="nav-tools">
         <a id="language" href="../" lang="zh-CN" hreflang="zh-CN" aria-label="切换到中文" title="切换到中文"><svg class="icon" aria-hidden="true"><use href="#globe"></use></svg><span>中文</span></a>
@@ -244,11 +244,11 @@
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="yaml" hidden="hidden">
-            <img src="../assets/build-16/deployment-save.png" width="1310" height="764" alt="Server-side dry run showing a replica change from four to two" loading="lazy">
+            <img src="../assets/build-17/deployment-edit.png" width="1310" height="764" alt="Editing the replica count in the native Deployment YAML editor" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="config" hidden="hidden">
-            <img src="../assets/build-16/configmap-keys.png" width="1310" height="764" alt="ConfigMap keys with text previews and protected entries" loading="lazy">
+            <img src="../assets/build-17/configmap-keys.png" width="1310" height="764" alt="ConfigMap keys with text previews and protected entries" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="nodes" hidden="hidden">
@@ -267,7 +267,7 @@
         <figcaption>
           <div class="segmented" role="group" aria-label="Choose a screenshot" hidden="hidden">
             <button type="button" data-shot="workloads" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#cube"></use></svg><span>Workloads</span></button>
-            <button type="button" data-shot="yaml" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#split"></use></svg><span>Preview</span></button>
+            <button type="button" data-shot="yaml" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#split"></use></svg><span>YAML</span></button>
             <button type="button" data-shot="config" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#folder"></use></svg><span>Config</span></button>
             <button type="button" data-shot="nodes" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#servers"></use></svg><span>Nodes</span></button>
             <button type="button" data-shot="metrics" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#pulse"></use></svg><span>Usage</span></button>
@@ -275,7 +275,7 @@
           </div>
           <div class="captions" aria-live="polite" aria-atomic="true">
             <p data-caption="workloads">Switch clusters, select namespaces and check images and ready replicas in one table.</p>
-            <p data-caption="yaml" hidden="hidden">Edit YAML in place and press ⌘S for a dry run. The two highlighted lines show the change in replicas.</p>
+            <p data-caption="yaml" hidden="hidden">Edit YAML in place and press ⌘S once to validate and save.</p>
             <p data-caption="config" hidden="hidden">Click the pencil to edit a multiline ConfigMap value without losing sight of the other keys.</p>
             <p data-caption="nodes" hidden="hidden">Check readiness, scheduling, node roles, versions and the distribution of Pods.</p>
             <p data-caption="metrics" hidden="hidden">Review CPU and memory use by namespace on clusters with the Metrics API.</p>
@@ -317,21 +317,21 @@
         <article class="feature rollout" id="yaml">
           <div class="feature-copy">
             <svg class="icon" aria-hidden="true"><use href="#split"></use></svg>
-            <h2>See exactly what will change</h2>
-            <p>Edit a Deployment in its native YAML tab. Press ⌘S for a server-side dry run. Check the target cluster and the diff before you confirm.</p>
-            <div class="switcher" role="group" aria-label="Review a change" hidden="hidden">
-              <button type="button" data-rollout="editor" aria-pressed="false">Edit</button>
-              <button type="button" data-rollout="diff" aria-pressed="true">Dry run</button>
+            <h2>Edit YAML, then save</h2>
+            <p>Change an image or replica count in the Deployment’s YAML tab. Press ⌘S to validate and save to the cluster and resource already open in that tab.</p>
+            <div class="switcher" role="group" aria-label="See YAML editing and saving" hidden="hidden">
+              <button type="button" data-rollout="editor" aria-pressed="true">Edit</button>
+              <button type="button" data-rollout="saved" aria-pressed="false">Saved</button>
             </div>
-            <a class="read-note" href="https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/" hreflang="zh-CN">Walk through a release on Mac (Chinese) →</a>
+            <a class="read-note" href="https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/" hreflang="zh-CN">Read the 0.4.2 field note (Chinese) →</a>
           </div>
           <div class="rollout-window">
-            <button type="button" class="app-window enlarge" data-rollout-view="diff">
-              <img src="../assets/build-16/deployment-save.png" width="1310" height="764" alt="Dry run showing the Deployment changing from four replicas to two" loading="lazy">
+            <button type="button" class="app-window enlarge" data-rollout-view="saved" hidden="hidden">
+              <img src="../assets/build-17/deployment-save.png" width="1310" height="764" alt="The original Deployment YAML tab after saving" loading="lazy">
               <i class="lights" aria-hidden="true"></i>
             </button>
-            <button type="button" class="app-window enlarge" data-rollout-view="editor" hidden="hidden">
-              <img src="../assets/build-16/deployment-edit.png" width="1310" height="764" alt="Replica count and image in the api-gateway Deployment tab" loading="lazy">
+            <button type="button" class="app-window enlarge" data-rollout-view="editor">
+              <img src="../assets/build-17/deployment-edit.png" width="1310" height="764" alt="Replica count and image in the api-gateway Deployment tab" loading="lazy">
               <i class="lights" aria-hidden="true"></i>
             </button>
           </div>
@@ -340,17 +340,17 @@
           <div class="feature-copy">
             <svg class="icon" aria-hidden="true"><use href="#folder"></use></svg>
             <h2>Change a single ConfigMap key</h2>
-            <p>Expand a key, edit multiline text and review the diff. Opaque Secret values stay hidden until requested. Their previews only show the changed key names.</p>
-            <div class="switcher edit-controls" role="group" aria-label="Edit and review configuration" hidden="hidden">
+            <p>Edit multiline text in a ConfigMap or change a key in an eligible Opaque Secret, then click Save. Secret values stay hidden until you ask to reveal or load a selected key.</p>
+            <div class="switcher edit-controls" role="group" aria-label="See the configuration list and editor" hidden="hidden">
               <button type="button" data-edit="editor" aria-pressed="true">Keys</button>
-              <button type="button" data-edit="diff" aria-pressed="false">Review diff</button>
+              <button type="button" data-edit="value" aria-pressed="false">Edit a value</button>
             </div>
           </div>
           <button type="button" class="enlarge detail-shot" data-edit-view="editor">
-            <img loading="lazy" src="../assets/build-16/configmap-keys.png" width="1310" height="764" alt="The region key in api-gateway-settings">
+            <img loading="lazy" src="../assets/build-17/configmap-keys.png" width="1310" height="764" alt="The region key in api-gateway-settings">
           </button>
-          <button type="button" class="enlarge detail-shot" data-edit-view="diff" hidden="hidden">
-            <img loading="lazy" src="../assets/build-16/configmap-save.png" width="1310" height="764" alt="Previewing the change of region from local to staging">
+          <button type="button" class="enlarge detail-shot" data-edit-view="value" hidden="hidden">
+            <img loading="lazy" src="../assets/build-17/configmap-data-edit.png" width="1310" height="764" alt="Editing a multiline value in the ConfigMap key list">
           </button>
         </article>
         <article class="feature shell" id="cluster-terminal">
@@ -362,7 +362,7 @@
           <button type="button" class="enlarge detail-shot">
             <img loading="lazy" src="../assets/build-16/node-shell.png" width="1310" height="764" alt="A simulated Lab node shell in a workspace tab">
           </button>
-          <p class="shell-note">Linux node shells use privileged debug Pods and require cluster permission. Terminal commands bypass the GUI preview.</p>
+          <p class="shell-note">Linux node shells use privileged debug Pods and require cluster permission. Terminal commands use your current identity’s permissions.</p>
         </article>
         <article class="feature history" id="helm">
           <div class="feature-copy">
@@ -430,7 +430,7 @@
       </div>
     </section>
     <section id="lab" class="lab" aria-labelledby="lab-title">
-      <h2 id="lab-title">Try a release rehearsal on your Mac</h2>
+      <h2 id="lab-title">Try editing and saving on your Mac</h2>
       <p class="lab-intro">Try these steps in the built-in Lab. It uses simulated resources and requires no kubeconfig.</p>
       <ol>
         <li>
@@ -438,8 +438,8 @@
           <p>Open the api-gateway Deployment YAML in both clusters. Click Compare and choose the other snapshot. Both start with the same image and one replica.</p>
         </li>
         <li>
-          <h3>Preview a configuration change</h3>
-          <p>Open api-gateway-settings under ConfigMaps. Edit the region key and press ⌘S. Review the diff, then go back and discard the draft.</p>
+          <h3>Save a configuration change</h3>
+          <p>Open api-gateway-settings under ConfigMaps. Edit the region key and click Save. Check the new value in the list, then restore it with another save.</p>
         </li>
         <li>
           <h3>Check the workload</h3>
@@ -456,7 +456,7 @@
         </details>
         <details id="client">
           <summary>What can I do with Macubernetes?</summary>
-          <p>Manage multiple Kubernetes clusters on macOS 15 or later. Compare workload YAML, preview changes, edit configuration, review Helm history, pin custom resources and check nodes, events and metrics. You can also inspect networking, storage and RBAC, follow logs and open terminals. Permissions come from your Kubernetes identity.</p>
+          <p>Manage multiple Kubernetes clusters on macOS 15 or later. Compare and edit workload YAML, edit configuration, review Helm history, pin custom resources and check nodes, events and metrics. You can also inspect networking, storage and RBAC, follow logs and open terminals. Permissions come from your Kubernetes identity.</p>
         </details>
         <details id="footprint">
           <summary>How much memory does Macubernetes use on a Mac?</summary>
@@ -479,8 +479,8 @@
           <p>Open the full YAML for the same kind of resource in both clusters, such as a Deployment or Service. Click Compare, choose the other cluster’s snapshot by name, namespace and time, then filter to changes. The comparison uses loaded snapshots and excludes unsaved edits.</p>
         </details>
         <details id="dry-run">
-          <summary>Does pressing ⌘S in the YAML editor change the cluster immediately?</summary>
-          <p>⌘S requests a server-side dry run. For example, when changing a Deployment image, check that the diff only shows the intended image change. Verify the cluster, type namespace/name and confirm to submit. ConfigMaps have a separate preview for text changes. Terminal commands bypass this preview.</p>
+          <summary>What happens when I save YAML?</summary>
+          <p>Press ⌘S or click Save. Macubernetes checks the resource and its version, runs a server-side dry run, then writes the change if validation passes. A version conflict keeps your draft available for review. If the result is uncertain, confirm the live resource before trying again.</p>
         </details>
         <details id="storage">
           <summary>Which settings are encrypted?</summary>
@@ -492,7 +492,7 @@
         </details>
         <details id="requirements">
           <summary>Which Macs are supported, and why might macOS block the app?</summary>
-          <p>Macubernetes 0.4.2 (build 16) requires macOS 15 or later. Check your chip in About This Mac, then choose the Apple Silicon or Intel download. Both builds use ad hoc signing without a Developer ID signature or Apple notarization. macOS may block them. See the release notes for validation results by architecture.</p>
+          <p>Macubernetes 0.4.3 (build 17) requires macOS 15 or later. Check your chip in About This Mac, then choose the Apple Silicon or Intel download. Both builds use ad hoc signing without a Developer ID signature or Apple notarization. macOS may block them. See the release notes for validation results by architecture.</p>
         </details>
       </div>
     </section>
@@ -501,17 +501,17 @@
       <h2 id="download-title">Try it on your Mac</h2>
       <p>Explore two built-in lab clusters without connecting to your own.</p>
       <div class="actions">
-        <a class="button primary" data-download-arch="arm64" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-arm64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Apple Silicon · DMG</a>
-        <a class="button secondary" data-download-arch="x86_64" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-x86_64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Intel · DMG</a>
+        <a class="button primary" data-download-arch="arm64" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/Macubernetes-0.4.3-macOS-arm64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Apple Silicon · DMG</a>
+        <a class="button secondary" data-download-arch="x86_64" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/Macubernetes-0.4.3-macOS-x86_64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Intel · DMG</a>
       </div>
-      <p class="note"><span id="download-prerelease" hidden="hidden">Pre-release · </span><span>0.4.2 (build 16) · Requires macOS 15 or later.</span></p>
-      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2">Release notes</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/SHA256SUMS">0.4.2 SHA-256 checksums</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/ce7de595a51142ba15b3f1d0f853107200e1bff4/docs/ACCEPTANCE-M3.md" hreflang="zh-CN">0.4.2 test results (Chinese)</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/96efc4b1e7a2d982f3f82e78f0fd458f4cb10c62/README.md#build-from-source" hreflang="en">Build from source</a></p>
+      <p class="note"><span id="download-prerelease" hidden="hidden">Pre-release · </span><span>0.4.3 (build 17) · Requires macOS 15 or later.</span></p>
+      <p class="release-links"><a id="release-notes" data-release-tag="v0.4.3" href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.3">Release notes</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/SHA256SUMS">0.4.3 SHA-256 checksums</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/docs/ACCEPTANCE-M3.md#043--构建-17" hreflang="zh-CN">0.4.3 test results (Chinese)</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.md#build-from-source" hreflang="en">Build from source</a></p>
       <div class="release-summary" id="whats-new">
-        <h3>What’s new in 0.4.2</h3>
+        <h3>What’s new in 0.4.3</h3>
         <ul>
-          <li>Edit and fold YAML in the same native tab. ⌘S shows a server-side dry run before you confirm the write.</li>
-          <li>View and edit supported ConfigMap and Secret keys in place. Secret values stay hidden until you ask to reveal or load the selected key.</li>
-          <li>Follow live container logs in a separate tab or below the YAML editor.</li>
+          <li>Save supported YAML edits in one step with ⌘S or Save. The tab stays on the original resource.</li>
+          <li>Save key edits in a ConfigMap or eligible Opaque Secret with one click. Creating or deleting a whole Secret still requires confirmation.</li>
+          <li>Save checks still protect the target, version and restricted fields. An uncertain result can be checked without sending the write again.</li>
         </ul>
       </div>
     </section>

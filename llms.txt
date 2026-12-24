@@ -1,6 +1,6 @@
 # Macubernetes
 
-> Macubernetes is a native Kubernetes (K8s) client for macOS 15 and later, built with SwiftUI and AppKit. Switch clusters by keyboard, compare workload YAML, preview changes, edit configuration, review nodes and metrics, and use terminals and live logs to verify a rollout.
+> Macubernetes is a native Kubernetes (K8s) client for macOS 15 and later, built with SwiftUI and AppKit. Switch clusters by keyboard, compare workload YAML, save YAML and configuration edits in one action, review nodes and metrics, and use terminals and live logs to verify a rollout.
 
 ## Native Mac workspace
 
@@ -13,21 +13,23 @@
 ## Common tasks
 
 - [Compare and edit Deployment YAML](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#compare) across clusters using previously loaded snapshots of the same kind.
-- [Preview a rollout](https://vibecodingworks.github.io/macubernetes/en/#yaml) with a server-side dry run. Verify the target and diff before confirming the write.
-- [Change configuration](https://vibecodingworks.github.io/macubernetes/en/#configmap) in a ConfigMap or an eligible Opaque Secret. Secret previews only show the changed key names.
+- [Edit and save YAML](https://vibecodingworks.github.io/macubernetes/en/#yaml) by pressing ⌘S once. The app validates and saves to the resource bound to that tab.
+- [Change configuration](https://vibecodingworks.github.io/macubernetes/en/#configmap) in a ConfigMap or an eligible Opaque Secret. Save key edits in one action. Secret values stay hidden until requested.
 - [Verify a release](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#verify) with ready replica counts, events, nodes, metrics, logs and terminal commands.
 - [Review Helm releases](https://vibecodingworks.github.io/macubernetes/en/#helm) stored in Secrets and inspect revision history.
 - [Pin custom resources](https://vibecodingworks.github.io/macubernetes/en/#custom-resources) in the sidebar for a specific cluster.
-- [Use local and remote terminals](https://vibecodingworks.github.io/macubernetes/en/#cluster-terminal) with the appropriate Kubernetes permissions. Terminal commands bypass GUI previews.
+- [Use local and remote terminals](https://vibecodingworks.github.io/macubernetes/en/#cluster-terminal) with the appropriate Kubernetes permissions. Terminal commands run with the selected identity’s permissions.
 - [Connect through a jump host](https://vibecodingworks.github.io/macubernetes/en/#jump-host) with OpenSSH, a remote API target and TLS name.
 - [Using kubectl](https://vibecodingworks.github.io/macubernetes/en/#kubectl) explains how the client preserves your original kubeconfig and current context.
 - [Check Ingress and Service routing](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#verify) by following the host and path to a backend, then checking ports and selectors against workload labels.
 
 ## Release evidence
 
+- [Macubernetes 0.4.3 · Build 17](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.3) includes Apple Silicon and Intel disk images and SHA-256 checksums.
+- [0.4.3 验收记录](https://github.com/vibecodingworks/macubernetes/blob/main/docs/ACCEPTANCE-M3.md#043--构建-17) 记录 YAML、ConfigMap 和 Opaque Secret 一次保存的验证。
 - [Macubernetes 0.4.2 · Build 16](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2) includes Apple Silicon and Intel disk images and SHA-256 checksums.
 - [0.4.2 正式版验收](https://github.com/vibecodingworks/macubernetes/blob/ce7de595a51142ba15b3f1d0f853107200e1bff4/docs/ACCEPTANCE-M3.md#发行安装包) 区分本机 Lab 模拟、真实环境只读检查与双架构安装包验证。
 - [Client memory measurement](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#memory) on an M1 Pro with two simulated clusters of 10,000 Pods each. The combined client physical footprint had a median of 311 MiB over 150 one-second samples. The Lab server was measured separately. Results describe this specific workload.
 - [Raw memory data](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/memory-build-16.csv) reports bytes by process group. For each sample add the app, engines, SSH and other client children, excluding lab_bytes.
-- [English guide](https://raw.githubusercontent.com/vibecodingworks/macubernetes/96efc4b1e7a2d982f3f82e78f0fd458f4cb10c62/README.md) covers installation, editing limits and source builds.
-- [中文指南](https://raw.githubusercontent.com/vibecodingworks/macubernetes/96efc4b1e7a2d982f3f82e78f0fd458f4cb10c62/README.zh-CN.md) 包含安装试用、配置保存、资源编辑范围与源码构建。
+- [English guide](https://raw.githubusercontent.com/vibecodingworks/macubernetes/main/README.md) covers installation, editing limits and source builds.
+- [中文指南](https://raw.githubusercontent.com/vibecodingworks/macubernetes/main/README.zh-CN.md) 包含安装试用、配置保存、资源编辑范围与源码构建。

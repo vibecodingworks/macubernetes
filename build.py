@@ -8,18 +8,18 @@ from xml.etree import ElementTree as ET
 ROOT = Path(__file__).resolve().parent
 SITE = 'https://vibecodingworks.github.io/macubernetes/'
 REPO = 'https://github.com/vibecodingworks/macubernetes'
-RELEASE_VERSION = '0.4.2'
+RELEASE_VERSION = '0.4.3'
 PAGES = {'zh-CN': '', 'en': 'en/'}
 COPY = {
     'zh-CN': (
         'Macubernetes · 为 K8s 驾驶员打造的原生 macOS Kubernetes 客户端',
-        'Macubernetes 是一款用 SwiftUI 和 AppKit 打造的原生 macOS Kubernetes 图形客户端。界面精美，响应迅速，操作丝滑。跨集群对比 YAML，预演 Deployment 变更，编辑 ConfigMap，查看节点与资源用量，在终端和实时日志里验证发布。',
-        'Macubernetes 0.4.2 的原生 Mac 界面，展示多集群侧栏、Deployment 列表和折叠后的 YAML',
+        'Macubernetes 是一款用 SwiftUI 和 AppKit 打造的原生 macOS Kubernetes 图形客户端。界面精美，响应迅速，操作丝滑。跨集群对比 YAML，一次保存 Deployment 和 ConfigMap 的改动，查看节点与资源用量，在终端和实时日志里验证发布。',
+        'Macubernetes 的原生 Mac 界面，展示多集群侧栏、Deployment 列表和折叠后的 YAML',
     ),
     'en': (
         'Macubernetes · A fast, native Kubernetes GUI for macOS',
-        'A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Compare YAML across clusters, preview rollouts, edit ConfigMaps and check node health, metrics and logs.',
-        'Macubernetes 0.4.2 on macOS with two clusters, a list of Deployments and a folded YAML section',
+        'A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Compare YAML across clusters, save Deployment and ConfigMap edits in one step, and check node health, metrics and logs.',
+        'Macubernetes on macOS with two clusters, a list of Deployments and a folded YAML section',
     ),
 }
 
@@ -64,7 +64,8 @@ def structured_data(body, url, description):
     actual_downloads = {a.get('data-download-arch'): a.get('href') for a in downloads}
     release_notes = body.find(".//*[@id='release-notes']")
     if (len(downloads) != len(expected_downloads) or actual_downloads != expected_downloads
-            or release_notes is None or release_notes.get('href') != notes_url):
+            or release_notes is None or release_notes.get('href') != notes_url
+            or release_notes.get('data-release-tag') != f'v{RELEASE_VERSION}'):
         raise ValueError(f'The homepage must link to the public release and both DMGs for {RELEASE_VERSION}')
     app = {
         '@type': 'SoftwareApplication', '@id': SITE + '#app', 'name': 'Macubernetes',
@@ -125,7 +126,7 @@ def page(lang):
   <link rel="icon" type="image/png" href="{prefix}assets/Macubernetes-Apple-Helm.png">
   <link rel="apple-touch-icon" href="{prefix}assets/Macubernetes-Apple-Helm.png">
   <link rel="stylesheet" href="{prefix}style.css?v=workspace16">
-  <script src="{prefix}site.js?v=workspace16" defer></script>
+  <script src="{prefix}site.js?v=save17" defer></script>
   <script type="application/ld+json">
 {schema}
   </script>

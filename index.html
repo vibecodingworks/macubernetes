@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Macubernetes · 为 K8s 驾驶员打造的原生 macOS Kubernetes 客户端</title>
-  <meta name="description" content="Macubernetes 是一款用 SwiftUI 和 AppKit 打造的原生 macOS Kubernetes 图形客户端。界面精美，响应迅速，操作丝滑。跨集群对比 YAML，预演 Deployment 变更，编辑 ConfigMap，查看节点与资源用量，在终端和实时日志里验证发布。">
+  <meta name="description" content="Macubernetes 是一款用 SwiftUI 和 AppKit 打造的原生 macOS Kubernetes 图形客户端。界面精美，响应迅速，操作丝滑。跨集群对比 YAML，一次保存 Deployment 和 ConfigMap 的改动，查看节点与资源用量，在终端和实时日志里验证发布。">
   <meta name="theme-color" content="#f5faff">
   <link rel="canonical" href="https://vibecodingworks.github.io/macubernetes/">
   <link rel="alternate" hreflang="zh-CN" href="https://vibecodingworks.github.io/macubernetes/">
@@ -16,20 +16,20 @@
   <meta property="og:site_name" content="Macubernetes">
   <meta property="og:url" content="https://vibecodingworks.github.io/macubernetes/">
   <meta property="og:title" content="Macubernetes · 为 K8s 驾驶员打造的原生 macOS Kubernetes 客户端">
-  <meta property="og:description" content="Macubernetes 是一款用 SwiftUI 和 AppKit 打造的原生 macOS Kubernetes 图形客户端。界面精美，响应迅速，操作丝滑。跨集群对比 YAML，预演 Deployment 变更，编辑 ConfigMap，查看节点与资源用量，在终端和实时日志里验证发布。">
+  <meta property="og:description" content="Macubernetes 是一款用 SwiftUI 和 AppKit 打造的原生 macOS Kubernetes 图形客户端。界面精美，响应迅速，操作丝滑。跨集群对比 YAML，一次保存 Deployment 和 ConfigMap 的改动，查看节点与资源用量，在终端和实时日志里验证发布。">
   <meta property="og:locale" content="zh_CN">
   <meta property="og:locale:alternate" content="en_US">
   <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-16/share-zh.png">
-  <meta property="og:image:alt" content="Macubernetes 0.4.2 的原生 Mac 界面，展示多集群侧栏、Deployment 列表和折叠后的 YAML">
+  <meta property="og:image:alt" content="Macubernetes 的原生 Mac 界面，展示多集群侧栏、Deployment 列表和折叠后的 YAML">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-16/share-zh.png">
-  <meta name="twitter:image:alt" content="Macubernetes 0.4.2 的原生 Mac 界面，展示多集群侧栏、Deployment 列表和折叠后的 YAML">
+  <meta name="twitter:image:alt" content="Macubernetes 的原生 Mac 界面，展示多集群侧栏、Deployment 列表和折叠后的 YAML">
   <link rel="icon" type="image/png" href="assets/Macubernetes-Apple-Helm.png">
   <link rel="apple-touch-icon" href="assets/Macubernetes-Apple-Helm.png">
   <link rel="stylesheet" href="style.css?v=workspace16">
-  <script src="site.js?v=workspace16" defer></script>
+  <script src="site.js?v=save17" defer></script>
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -40,12 +40,12 @@
       "name": "Macubernetes",
       "url": "https://vibecodingworks.github.io/macubernetes/",
       "sameAs": "https://github.com/vibecodingworks/macubernetes",
-      "description": "Macubernetes 是一款用 SwiftUI 和 AppKit 打造的原生 macOS Kubernetes 图形客户端。界面精美，响应迅速，操作丝滑。跨集群对比 YAML，预演 Deployment 变更，编辑 ConfigMap，查看节点与资源用量，在终端和实时日志里验证发布。",
+      "description": "Macubernetes 是一款用 SwiftUI 和 AppKit 打造的原生 macOS Kubernetes 图形客户端。界面精美，响应迅速，操作丝滑。跨集群对比 YAML，一次保存 Deployment 和 ConfigMap 的改动，查看节点与资源用量，在终端和实时日志里验证发布。",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS 15+",
-      "softwareVersion": "0.4.2",
-      "downloadUrl": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2",
-      "releaseNotes": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2",
+      "softwareVersion": "0.4.3",
+      "downloadUrl": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.3",
+      "releaseNotes": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.3",
       "image": "https://vibecodingworks.github.io/macubernetes/assets/Macubernetes-Apple-Helm.png",
       "screenshot": "https://vibecodingworks.github.io/macubernetes/assets/build-16/deployments.png"
     },
@@ -71,7 +71,7 @@
           "name": "Macubernetes 适合用来做什么？",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Macubernetes 是适用于 macOS 15 及以上版本的 Kubernetes 多集群客户端。可以跨集群对比工作负载、预演变更、编辑配置、查看 Helm 发布历史、固定自定义资源、检查节点、事件和指标。也能查看网络、存储和 RBAC 资源，跟随日志，打开终端。操作范围由当前 Kubernetes 身份的权限决定。"
+            "text": "Macubernetes 是适用于 macOS 15 及以上版本的 Kubernetes 多集群客户端。可以跨集群对比工作负载、编辑 YAML 和配置、查看 Helm 发布历史、固定自定义资源、检查节点、事件和指标。也能查看网络、存储和 RBAC 资源，跟随日志，打开终端。操作范围由当前 Kubernetes 身份的权限决定。"
           }
         },
         {
@@ -122,10 +122,10 @@
         {
           "@type": "Question",
           "url": "https://vibecodingworks.github.io/macubernetes/#dry-run",
-          "name": "YAML 编辑器里按 ⌘S 会立即修改集群吗？",
+          "name": "YAML 编辑器里按 ⌘S 会发生什么？",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "按 ⌘S 会先请求服务端预演（dry-run）。例如，给 Deployment 换镜像时，可以先核对差异里是否只改了预期的镜像。确认目标集群，输入完整的命名空间/名称，再点「确认保存」才会提交。ConfigMap 的文本改动需要单独预演。终端命令不会经过这个步骤。"
+            "text": "按 ⌘S 或点「保存」后，应用核对资源与版本，在后台进行服务端预演。校验通过就提交。遇到版本冲突时可继续核对草稿。写入结果不明时，请先只读核对，再考虑重新提交。"
           }
         },
         {
@@ -152,7 +152,7 @@
           "name": "哪些 Mac 可以运行？为什么系统可能阻止打开？",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Macubernetes 0.4.2（构建 16）需要 macOS 15 或更高版本。在「关于本机」中查看芯片，再选择对应的安装包。两个版本均采用临时签名，未使用 Developer ID 签名，也未经过 Apple 公证，macOS 可能阻止打开。各架构的验证结果见发行说明。"
+            "text": "Macubernetes 0.4.3（构建 17）需要 macOS 15 或更高版本。在「关于本机」中查看芯片，再选择对应的安装包。两个版本均采用临时签名，未使用 Developer ID 签名，也未经过 Apple 公证，macOS 可能阻止打开。各架构的验证结果见发行说明。"
           }
         }
       ]
@@ -215,7 +215,7 @@
         <a href="#features">核心功能</a>
         <a href="#lab">快速上手</a>
         <a href="#faq">常见问题</a>
-        <a href="https://github.com/vibecodingworks/macubernetes/blob/96efc4b1e7a2d982f3f82e78f0fd458f4cb10c62/README.zh-CN.md#安装与试用" hreflang="zh-CN" target="_blank" rel="noopener noreferrer">使用文档</a>
+        <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.zh-CN.md#安装与试用" hreflang="zh-CN" target="_blank" rel="noopener noreferrer">使用文档</a>
       </nav>
       <div class="nav-tools">
         <a id="language" href="en/" lang="en" hreflang="en" aria-label="Switch to English" title="English"><svg class="icon" aria-hidden="true"><use href="#globe"></use></svg><span>EN</span></a>
@@ -244,11 +244,11 @@
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="yaml" hidden="hidden">
-            <img src="assets/build-16/deployment-save.png" width="1310" height="764" alt="Deployment 的副本数从 4 调到 2 的服务端预演" loading="lazy">
+            <img src="assets/build-17/deployment-edit.png" width="1310" height="764" alt="在 Deployment 的原生 YAML 编辑器中修改副本数" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="config" hidden="hidden">
-            <img src="assets/build-16/configmap-keys.png" width="1310" height="764" alt="ConfigMap 按键列出文本值和保护状态" loading="lazy">
+            <img src="assets/build-17/configmap-keys.png" width="1310" height="764" alt="ConfigMap 按键列出文本值和保护状态" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="nodes" hidden="hidden">
@@ -267,7 +267,7 @@
         <figcaption>
           <div class="segmented" role="group" aria-label="选择界面" hidden="hidden">
             <button type="button" data-shot="workloads" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#cube"></use></svg><span>工作负载</span></button>
-            <button type="button" data-shot="yaml" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#split"></use></svg><span>变更预演</span></button>
+            <button type="button" data-shot="yaml" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#split"></use></svg><span>YAML 编辑</span></button>
             <button type="button" data-shot="config" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#folder"></use></svg><span>配置</span></button>
             <button type="button" data-shot="nodes" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#servers"></use></svg><span>节点</span></button>
             <button type="button" data-shot="metrics" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#pulse"></use></svg><span>资源用量</span></button>
@@ -275,7 +275,7 @@
           </div>
           <div class="captions" aria-live="polite" aria-atomic="true">
             <p data-caption="workloads">切换集群，多选命名空间，在一张表里核对版本和就绪副本。</p>
-            <p data-caption="yaml" hidden="hidden">在原标签页编辑 YAML，按 ⌘S 预演。红绿两行标出副本数的变化。</p>
+            <p data-caption="yaml" hidden="hidden">在原标签页编辑 YAML，按一次 ⌘S 就会校验并保存。</p>
             <p data-caption="config" hidden="hidden">点键旁的铅笔就能改 ConfigMap 的多行文本，其他键仍留在眼前。</p>
             <p data-caption="nodes" hidden="hidden">查看节点是否就绪、能否接收调度，再核对角色、版本和 Pod 分布。</p>
             <p data-caption="metrics" hidden="hidden">在提供 Metrics API 的集群，按命名空间查看 CPU 和内存用量。</p>
@@ -317,21 +317,21 @@
         <article class="feature rollout" id="yaml">
           <div class="feature-copy">
             <svg class="icon" aria-hidden="true"><use href="#split"></use></svg>
-            <h2>发布前，先看哪几行会变</h2>
-            <p>在 Deployment 的原生 YAML 编辑器里改镜像或副本数。按 ⌘S 请求服务端预演，核对目标集群和红绿差异，再确认提交。</p>
-            <div class="switcher" role="group" aria-label="查看变更过程" hidden="hidden">
-              <button type="button" data-rollout="editor" aria-pressed="false">原位编辑</button>
-              <button type="button" data-rollout="diff" aria-pressed="true">预演差异</button>
+            <h2>改好 YAML，直接保存</h2>
+            <p>在 Deployment 的原生 YAML 标签页里改镜像或副本数。按 ⌘S 后，应用会校验并保存到该标签页绑定的集群和资源。</p>
+            <div class="switcher" role="group" aria-label="查看 YAML 编辑和保存" hidden="hidden">
+              <button type="button" data-rollout="editor" aria-pressed="true">原位编辑</button>
+              <button type="button" data-rollout="saved" aria-pressed="false">保存完成</button>
             </div>
-            <a class="read-note" href="https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/" hreflang="zh-CN">看一次发布怎样从测试走到生产 →</a>
+            <a class="read-note" href="https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/" hreflang="zh-CN">查看 0.4.2 发布手记 →</a>
           </div>
           <div class="rollout-window">
-            <button type="button" class="app-window enlarge" data-rollout-view="diff">
-              <img src="assets/build-16/deployment-save.png" width="1310" height="764" alt="预演对比，Deployment 的副本数从 4 改成 2" loading="lazy">
+            <button type="button" class="app-window enlarge" data-rollout-view="saved" hidden="hidden">
+              <img src="assets/build-17/deployment-save.png" width="1310" height="764" alt="保存完成后仍停留在 Deployment 的原 YAML 标签页" loading="lazy">
               <i class="lights" aria-hidden="true"></i>
             </button>
-            <button type="button" class="app-window enlarge" data-rollout-view="editor" hidden="hidden">
-              <img src="assets/build-16/deployment-edit.png" width="1310" height="764" alt="在原标签页查看 api-gateway 的副本数和镜像" loading="lazy">
+            <button type="button" class="app-window enlarge" data-rollout-view="editor">
+              <img src="assets/build-17/deployment-edit.png" width="1310" height="764" alt="在原标签页查看 api-gateway 的副本数和镜像" loading="lazy">
               <i class="lights" aria-hidden="true"></i>
             </button>
           </div>
@@ -340,17 +340,17 @@
           <div class="feature-copy">
             <svg class="icon" aria-hidden="true"><use href="#folder"></use></svg>
             <h2>改配置，直接点到那个键</h2>
-            <p>展开 ConfigMap 的键，原地编辑多行文本。改普通 Opaque Secret 时，旧值按需载入，预览只显示变动的键名。</p>
-            <div class="switcher edit-controls" role="group" aria-label="配置编辑与预览" hidden="hidden">
+            <p>原地编辑 ConfigMap 的多行文本，或修改普通 Opaque Secret 的键值，改好点「保存」即可。Secret 的旧值按需显示或载入。</p>
+            <div class="switcher edit-controls" role="group" aria-label="查看配置列表与编辑框" hidden="hidden">
               <button type="button" data-edit="editor" aria-pressed="true">键值列表</button>
-              <button type="button" data-edit="diff" aria-pressed="false">预览差异</button>
+              <button type="button" data-edit="value" aria-pressed="false">原位编辑</button>
             </div>
           </div>
           <button type="button" class="enlarge detail-shot" data-edit-view="editor">
-            <img loading="lazy" src="assets/build-16/configmap-keys.png" width="1310" height="764" alt="api-gateway-settings 的 region 键和其他配置">
+            <img loading="lazy" src="assets/build-17/configmap-keys.png" width="1310" height="764" alt="api-gateway-settings 的 region 键和其他配置">
           </button>
-          <button type="button" class="enlarge detail-shot" data-edit-view="diff" hidden="hidden">
-            <img loading="lazy" src="assets/build-16/configmap-save.png" width="1310" height="764" alt="预演把 region 从 local 改到 staging">
+          <button type="button" class="enlarge detail-shot" data-edit-view="value" hidden="hidden">
+            <img loading="lazy" src="assets/build-17/configmap-data-edit.png" width="1310" height="764" alt="在 ConfigMap 键值列表原地编辑多行内容">
           </button>
         </article>
         <article class="feature shell" id="cluster-terminal">
@@ -362,7 +362,7 @@
           <button type="button" class="enlarge detail-shot">
             <img loading="lazy" src="assets/build-16/node-shell.png" width="1310" height="764" alt="在主窗口打开 Lab 节点的模拟 Shell">
           </button>
-          <p class="shell-note">Linux 节点 Shell 需要创建临时特权调试 Pod 的权限。终端命令不会经过图形界面预演。</p>
+          <p class="shell-note">Linux 节点 Shell 需要创建临时特权调试 Pod 的权限。终端命令使用当前身份的权限。</p>
         </article>
         <article class="feature history" id="helm">
           <div class="feature-copy">
@@ -430,7 +430,7 @@
       </div>
     </section>
     <section id="lab" class="lab" aria-labelledby="lab-title">
-      <h2 id="lab-title">打开 Mac，就能预演一次变更</h2>
+      <h2 id="lab-title">打开 Mac，练习编辑和保存</h2>
       <p class="lab-intro">用内置的 Lab Alpha 和 Lab Beta 试试。两个集群都使用模拟资源，无需导入自己的 kubeconfig。</p>
       <ol>
         <li>
@@ -439,7 +439,7 @@
         </li>
         <li>
           <h3>试改一项配置</h3>
-          <p>在 ConfigMaps 打开 api-gateway-settings，改一下 region，按 ⌘S 看差异。练习时可以返回编辑，关闭标签并放弃草稿。</p>
+          <p>在 ConfigMaps 打开 api-gateway-settings，改一下 region，点「保存」。在列表核对新值后，可以改回原值再保存。</p>
         </li>
         <li>
           <h3>看看运行情况</h3>
@@ -456,7 +456,7 @@
         </details>
         <details id="client">
           <summary>Macubernetes 适合用来做什么？</summary>
-          <p>Macubernetes 是适用于 macOS 15 及以上版本的 Kubernetes 多集群客户端。可以跨集群对比工作负载、预演变更、编辑配置、查看 Helm 发布历史、固定自定义资源、检查节点、事件和指标。也能查看网络、存储和 RBAC 资源，跟随日志，打开终端。操作范围由当前 Kubernetes 身份的权限决定。</p>
+          <p>Macubernetes 是适用于 macOS 15 及以上版本的 Kubernetes 多集群客户端。可以跨集群对比工作负载、编辑 YAML 和配置、查看 Helm 发布历史、固定自定义资源、检查节点、事件和指标。也能查看网络、存储和 RBAC 资源，跟随日志，打开终端。操作范围由当前 Kubernetes 身份的权限决定。</p>
         </details>
         <details id="footprint">
           <summary>同时连两个集群，Macubernetes 占多少内存？</summary>
@@ -479,8 +479,8 @@
           <p>先在两个集群分别打开同类资源的完整 YAML，比如两边的 Deployment 或 Service。点「对比」，按集群、命名空间、名称和读取时间选另一份快照，勾选「只看变化」。对比采用已读取的内容，未保存的编辑不会混入结果。</p>
         </details>
         <details id="dry-run">
-          <summary>YAML 编辑器里按 ⌘S 会立即修改集群吗？</summary>
-          <p>按 ⌘S 会先请求服务端预演（dry-run）。例如，给 Deployment 换镜像时，可以先核对差异里是否只改了预期的镜像。确认目标集群，输入完整的命名空间/名称，再点「确认保存」才会提交。ConfigMap 的文本改动需要单独预演。终端命令不会经过这个步骤。</p>
+          <summary>YAML 编辑器里按 ⌘S 会发生什么？</summary>
+          <p>按 ⌘S 或点「保存」后，应用核对资源与版本，在后台进行服务端预演。校验通过就提交。遇到版本冲突时可继续核对草稿。写入结果不明时，请先只读核对，再考虑重新提交。</p>
         </details>
         <details id="storage">
           <summary>哪些配置会加密保存？</summary>
@@ -492,7 +492,7 @@
         </details>
         <details id="requirements">
           <summary>哪些 Mac 可以运行？为什么系统可能阻止打开？</summary>
-          <p>Macubernetes 0.4.2（构建 16）需要 macOS 15 或更高版本。在「关于本机」中查看芯片，再选择对应的安装包。两个版本均采用临时签名，未使用 Developer ID 签名，也未经过 Apple 公证，macOS 可能阻止打开。各架构的验证结果见发行说明。</p>
+          <p>Macubernetes 0.4.3（构建 17）需要 macOS 15 或更高版本。在「关于本机」中查看芯片，再选择对应的安装包。两个版本均采用临时签名，未使用 Developer ID 签名，也未经过 Apple 公证，macOS 可能阻止打开。各架构的验证结果见发行说明。</p>
         </details>
       </div>
     </section>
@@ -501,17 +501,17 @@
       <h2 id="download-title">在 Mac 上试试 Macubernetes</h2>
       <p>内置两个本机实验集群，无需准备自己的 Kubernetes 环境。</p>
       <div class="actions">
-        <a class="button primary" data-download-arch="arm64" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-arm64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Apple Silicon · DMG</a>
-        <a class="button secondary" data-download-arch="x86_64" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-x86_64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Intel · DMG</a>
+        <a class="button primary" data-download-arch="arm64" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/Macubernetes-0.4.3-macOS-arm64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Apple Silicon · DMG</a>
+        <a class="button secondary" data-download-arch="x86_64" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/Macubernetes-0.4.3-macOS-x86_64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Intel · DMG</a>
       </div>
-      <p class="note"><span id="download-prerelease" hidden="hidden">预发行版 · </span><span>0.4.2（构建 16） · 需要 macOS 15 或更高版本。</span></p>
-      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2">发行说明</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/SHA256SUMS">0.4.2 SHA-256 校验值</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/ce7de595a51142ba15b3f1d0f853107200e1bff4/docs/ACCEPTANCE-M3.md" hreflang="zh-CN">0.4.2 验收记录</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/96efc4b1e7a2d982f3f82e78f0fd458f4cb10c62/README.zh-CN.md#从源码构建" hreflang="zh-CN">从源码构建</a></p>
+      <p class="note"><span id="download-prerelease" hidden="hidden">预发行版 · </span><span>0.4.3（构建 17） · 需要 macOS 15 或更高版本。</span></p>
+      <p class="release-links"><a id="release-notes" data-release-tag="v0.4.3" href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.3">发行说明</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/SHA256SUMS">0.4.3 SHA-256 校验值</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/docs/ACCEPTANCE-M3.md#043--构建-17" hreflang="zh-CN">0.4.3 验收记录</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.zh-CN.md#从源码构建" hreflang="zh-CN">从源码构建</a></p>
       <div class="release-summary" id="whats-new">
-        <h3>0.4.2 更新内容</h3>
+        <h3>0.4.3 更新内容</h3>
         <ul>
-          <li>在同一个原生标签页查看、编辑和折叠 YAML。按 ⌘S 查看服务端预演，再确认写入。</li>
-          <li>在原处查看和编辑 ConfigMap 和 Secret 中支持的键值。Secret 的值保持隐藏，只有明确查看或载入选中的键才会显示。</li>
-          <li>用独立标签页查看实时日志，也可以在 YAML 编辑器下方同屏跟随。</li>
+          <li>支持编辑的 YAML 按 ⌘S 或点「保存」即可。保存后仍留在原资源标签页。</li>
+          <li>ConfigMap 和普通 Opaque Secret 的键值编辑都能一次保存。新建或删除整个 Secret 仍需确认。</li>
+          <li>保存仍会核对目标、版本和受保护字段。写入结果不明时，可以只读核对，应用不会自动重试。</li>
         </ul>
       </div>
     </section>
