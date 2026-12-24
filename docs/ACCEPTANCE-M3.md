@@ -1,5 +1,20 @@
 # Macubernetes · M3 验收记录
 
+## 0.4.4 · 构建 18
+
+构建源码为 `72a72f94f0c09cef54834ade10359d1a103368d5`。Apple Silicon 原生版和 Intel 版（Rosetta）均从只读挂载的 DMG 运行完整自检并通过。初次运行时出现过窗口焦点和 Secret 编辑器等待超时，分别复测通过。未在 Intel 实机或真实集群测试。
+
+- [固定 CRD 后的实例列表](screenshots/m3-build-18/crd-pin.png)显示「扩展」下的 Widget 入口。自检通过辅助功能操作定义页、侧栏和实例页，覆盖固定、跨连接隔离、按名称重新解析、命名空间限制与取消固定。
+- 两份 DMG 已校验磁盘映像、应用签名、Applications 链接与主程序及两个助手的架构。应用采用临时签名，未做 Apple 公证。
+- Sparkle 分架构生成并验签更新清单与 DMG。使用独立测试应用、临时密钥和本地更新源验证了后台下载及退出安装，构建号从 18 变为 19。0.4.3 没有内置更新器，需手动安装本版。
+
+```text
+f790f4a0fdbbcef7c27039cab7dabe70abf800e188a90e0a0d37121a65b7b10e  Macubernetes-0.4.4-macOS-arm64.dmg
+994d411bab0c5a06f0e879e66df715e3618d331b1ba243184f05964e69cc7c8d  Macubernetes-0.4.4-macOS-x86_64.dmg
+81c1771a5608f7a421b8eed09477bb80d81f5f45f76e89d319577a207faf2a0f  appcast-arm64.xml
+4281b38f8534175091b564bebf20ca52d12be660f6aacdb9065ebd197c2535a9  appcast-x86_64.xml
+```
+
 ## 0.4.3 · 构建 17
 
 应用构建源码为 `54d845a7a13cc1b29f993be979eb222900275fc4`。Apple Silicon 版从只读挂载的 DMG 运行完整原生自检，两个本机实验集群各有 10,000 个 Pod。截图来自同一轮实验。未使用真实集群进行本次保存回归。
