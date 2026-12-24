@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Macubernetes · A fast, native Kubernetes GUI for macOS</title>
-  <meta name="description" content="A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Switch clusters by keyboard, inspect Pod YAML alongside live logs and connect through SSH.">
+  <meta name="description" content="A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Compare YAML across clusters, preview rollouts, edit ConfigMaps and check node health, metrics and logs.">
   <meta name="theme-color" content="#f5faff">
   <link rel="canonical" href="https://vibecodingworks.github.io/macubernetes/en/">
   <link rel="alternate" hreflang="zh-CN" href="https://vibecodingworks.github.io/macubernetes/">
@@ -16,20 +16,20 @@
   <meta property="og:site_name" content="Macubernetes">
   <meta property="og:url" content="https://vibecodingworks.github.io/macubernetes/en/">
   <meta property="og:title" content="Macubernetes · A fast, native Kubernetes GUI for macOS">
-  <meta property="og:description" content="A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Switch clusters by keyboard, inspect Pod YAML alongside live logs and connect through SSH.">
+  <meta property="og:description" content="A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Compare YAML across clusters, preview rollouts, edit ConfigMaps and check node health, metrics and logs.">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="zh_CN">
-  <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-15/share-en.png">
-  <meta property="og:image:alt" content="Macubernetes 0.4.1 showing its native Pod list, YAML editor and log console on Mac">
+  <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-16/share-en.png">
+  <meta property="og:image:alt" content="Macubernetes 0.4.2 on macOS with two clusters, a list of Deployments and a folded YAML section">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-15/share-en.png">
-  <meta name="twitter:image:alt" content="Macubernetes 0.4.1 showing its native Pod list, YAML editor and log console on Mac">
+  <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-16/share-en.png">
+  <meta name="twitter:image:alt" content="Macubernetes 0.4.2 on macOS with two clusters, a list of Deployments and a folded YAML section">
   <link rel="icon" type="image/png" href="../assets/Macubernetes-Apple-Helm.png">
   <link rel="apple-touch-icon" href="../assets/Macubernetes-Apple-Helm.png">
-  <link rel="stylesheet" href="../style.css?v=042">
-  <script src="../site.js?v=native1" defer></script>
+  <link rel="stylesheet" href="../style.css?v=workspace16">
+  <script src="../site.js?v=workspace16" defer></script>
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -40,14 +40,14 @@
       "name": "Macubernetes",
       "url": "https://vibecodingworks.github.io/macubernetes/",
       "sameAs": "https://github.com/vibecodingworks/macubernetes",
-      "description": "A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Switch clusters by keyboard, inspect Pod YAML alongside live logs and connect through SSH.",
+      "description": "A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Compare YAML across clusters, preview rollouts, edit ConfigMaps and check node health, metrics and logs.",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS 15+",
       "softwareVersion": "0.4.2",
       "downloadUrl": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2",
       "releaseNotes": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2",
       "image": "https://vibecodingworks.github.io/macubernetes/assets/Macubernetes-Apple-Helm.png",
-      "screenshot": "https://vibecodingworks.github.io/macubernetes/assets/build-15/pod-workspace.png"
+      "screenshot": "https://vibecodingworks.github.io/macubernetes/assets/build-16/deployments.png"
     },
     {
       "@type": "FAQPage",
@@ -71,7 +71,7 @@
           "name": "What can I do with Macubernetes?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Macubernetes is a native Kubernetes (K8s) GUI for macOS 15 and later. Use it to inspect multiple clusters, compare YAML snapshots of the same resource kind across clusters, follow logs, open container shells and forward Pod ports. It can also modify resources within your Kubernetes permissions."
+            "text": "Manage multiple Kubernetes clusters on macOS 15 or later. Compare workload YAML, preview changes, edit configuration, review Helm history, pin custom resources and check nodes, events and metrics. You can also inspect networking, storage and RBAC, follow logs and open terminals. Permissions come from your Kubernetes identity."
           }
         },
         {
@@ -170,8 +170,14 @@
       <path d="M20.9 14.6A9.2 9.2 0 0 1 9.4 3.1a9.1 9.1 0 1 0 11.5 11.5Z"></path>
     </symbol>
     <symbol id="zoom-icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"></circle><path d="m15 15 6 6m-11-14v6m-3-3h6"></path></symbol>
-    <symbol id="offline" viewBox="0 0 24 24">
-      <path d="M2 5a17 17 0 0 1 20 0M5 9a12 12 0 0 1 14 0M8.1 13a6.8 6.8 0 0 1 7.8 0M12 17.5h.01" stroke-width="1.8"></path><path d="m2 2 19 19" stroke="var(--icon-gap, white)" stroke-width="4.4"></path><path d="m2 2 19 19" stroke-width="1.8"></path>
+    <symbol id="history" viewBox="0 0 24 24">
+      <path d="M3 11a9 9 0 1 1 2.4 7.3M3 5v6h6M12 7v5l3 2"></path>
+    </symbol>
+    <symbol id="pin" viewBox="0 0 24 24">
+      <path d="m14 3 7 7-2 2-1.5-.5-4 4L13 19l-8-8 3.5-.5 4-4L12 5ZM9 15l-6 6"></path>
+    </symbol>
+    <symbol id="split" viewBox="0 0 24 24">
+      <rect x="2" y="4" width="20" height="16" rx="3"></rect><path d="M12 4v16M5 10h4m-2-2v4m8 2h4"></path>
     </symbol>
     <symbol id="terminal" viewBox="0 0 24 24">
       <rect x="2" y="3.5" width="20" height="17" rx="3.5"></rect><path d="m6.5 8 3.5 3.5L6.5 15m5.5 0h5"></path>
@@ -189,7 +195,7 @@
       <nav id="links" aria-label="Main navigation">
         <a href="#preview">Preview</a>
         <a href="#features">Features</a>
-        <a href="#lab">Lab</a>
+        <a href="#lab">Quick start</a>
         <a href="#faq">FAQ</a>
         <a href="https://github.com/vibecodingworks/macubernetes/blob/60126af32965cf0011e0d8842cf0b203f664923e/README.md#install-and-try-the-app" hreflang="en" target="_blank" rel="noopener noreferrer">Guide</a>
       </nav>
@@ -204,8 +210,8 @@
       <div class="hero">
         <img class="app-icon" src="../assets/Macubernetes-Apple-Helm.png" width="128" height="128" alt="" fetchpriority="high">
         <h1 id="title">Macubernetes</h1>
-        <p class="tagline">A fast, fluid Kubernetes GUI, native to macOS</p>
-        <p class="lead"><span>Beautifully crafted with SwiftUI and AppKit. </span><span>It’s the best way to manage clusters on a Mac.</span><strong> Bar none.</strong></p>
+        <p class="tagline">Fast, fluid Kubernetes management, native to macOS</p>
+        <p class="lead"><span>Switch clusters, edit YAML and verify a rollout. </span><span>It’s the best way to manage clusters on a Mac.</span><strong> Bar none.</strong></p>
         <div class="actions">
           <a class="button primary" href="#download"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg><span>Download for Mac</span></a>
           <a class="button secondary" href="https://github.com/vibecodingworks/macubernetes" rel="noopener noreferrer" target="_blank"><svg class="icon" aria-hidden="true"><use href="#github"></use></svg>GitHub</a>
@@ -215,102 +221,150 @@
       <figure class="gallery" id="preview" aria-label="App screenshots">
         <div class="sky" aria-hidden="true"></div>
         <div class="screens">
-          <button type="button" class="app-window enlarge" data-view="workspace">
-            <img src="../assets/build-15/pod-workspace.png" width="1310" height="764" alt="Lab Alpha’s api-gateway Pod with YAML above its live container logs" fetchpriority="high">
+          <button type="button" class="app-window enlarge" data-view="workloads">
+            <img src="../assets/build-16/deployments.png" width="1310" height="764" alt="Cluster sidebar and Deployments with ready replicas, status and images" fetchpriority="high">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
-          <button type="button" class="app-window enlarge" data-view="online" hidden="hidden">
-            <img src="../assets/build-15/online.png" width="1310" height="764" alt="Lab Alpha Pod list with the status and image of api-gateway in the inspector" loading="lazy">
+          <button type="button" class="app-window enlarge" data-view="yaml" hidden="hidden">
+            <img src="../assets/build-16/deployment-save.png" width="1310" height="764" alt="Server-side dry run showing a replica change from four to two" loading="lazy">
+            <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
+          </button>
+          <button type="button" class="app-window enlarge" data-view="config" hidden="hidden">
+            <img src="../assets/build-16/configmap-keys.png" width="1310" height="764" alt="ConfigMap keys with text previews and protected entries" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="nodes" hidden="hidden">
-            <img src="../assets/build-15/nodes.png" width="1310" height="764" alt="Node list showing roles, versions, status and Pod counts" loading="lazy">
+            <img src="../assets/build-16/nodes.png" width="1310" height="764" alt="Nodes with roles, status, OS versions and Pod counts" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
-          <button type="button" class="app-window enlarge" data-view="folder" hidden="hidden">
-            <img src="../assets/build-15/folder.png" width="1310" height="764" alt="Lab Alpha and Lab Beta grouped under Development" loading="lazy">
-            <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
-          </button>
-          <button type="button" class="app-window enlarge" data-view="console" hidden="hidden">
-            <img src="../assets/build-15/console.png" width="1310" height="764" alt="Connection diagnostics below the Pod list showing SSH, TLS, API and WATCH" loading="lazy">
+          <button type="button" class="app-window enlarge" data-view="metrics" hidden="hidden">
+            <img src="../assets/build-16/metrics.png" width="1310" height="764" alt="Simulated CPU and memory usage with sampling times" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="dark" hidden="hidden">
-            <img src="../assets/build-15/pod-workspace-dark.png" width="1310" height="764" alt="Pod YAML and live logs in dark mode" loading="lazy">
+            <img src="../assets/build-16/pod-workspace-dark.png" width="1310" height="764" alt="Container image and live logs together in dark mode" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
         </div>
         <figcaption>
           <div class="segmented" role="group" aria-label="Choose a screenshot" hidden="hidden">
-            <button type="button" data-shot="workspace" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#terminal"></use></svg><span>Light</span></button>
-            <button type="button" data-shot="dark" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#moon"></use></svg><span>Dark</span></button>
-            <button type="button" data-shot="online" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#cube"></use></svg><span>Pods</span></button>
+            <button type="button" data-shot="workloads" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#cube"></use></svg><span>Workloads</span></button>
+            <button type="button" data-shot="yaml" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#split"></use></svg><span>Preview</span></button>
+            <button type="button" data-shot="config" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#folder"></use></svg><span>Config</span></button>
             <button type="button" data-shot="nodes" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#servers"></use></svg><span>Nodes</span></button>
-            <button type="button" data-shot="folder" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#folder"></use></svg><span>Folders</span></button>
-            <button type="button" data-shot="console" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#pulse"></use></svg><span>Diagnostics</span></button>
+            <button type="button" data-shot="metrics" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#pulse"></use></svg><span>Usage</span></button>
+            <button type="button" data-shot="dark" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#moon"></use></svg><span>Logs</span></button>
           </div>
           <div class="captions" aria-live="polite" aria-atomic="true">
-            <p data-caption="workspace">Open a Pod’s YAML and press ⌘J to follow its logs in the same window.</p>
-            <p data-caption="online" hidden="hidden">Filter Pods and select a row to inspect its node, containers and images.</p>
-            <p data-caption="nodes" hidden="hidden">Check each node’s readiness, role and Pod count. Filter the list by name.</p>
-            <p data-caption="folder" hidden="hidden">Group clusters by environment. Removing a folder returns its instances to the top level.</p>
-            <p data-caption="console" hidden="hidden">Press ⌘J to trace SSH, TLS and API connection stages in the diagnostics panel.</p>
-            <p data-caption="dark" hidden="hidden">View YAML and logs in dark mode. Set the log console’s appearance separately in Settings.</p>
+            <p data-caption="workloads">Switch clusters, select namespaces and check images and ready replicas in one table.</p>
+            <p data-caption="yaml" hidden="hidden">Edit YAML in place and press ⌘S for a dry run. The two highlighted lines show the change in replicas.</p>
+            <p data-caption="config" hidden="hidden">Click the pencil to edit a multiline ConfigMap value without losing sight of the other keys.</p>
+            <p data-caption="nodes" hidden="hidden">Check readiness, scheduling, node roles, versions and the distribution of Pods.</p>
+            <p data-caption="metrics" hidden="hidden">Review CPU and memory use by namespace on clusters with the Metrics API.</p>
+            <p data-caption="dark" hidden="hidden">Press ⌘J in a Pod YAML tab to follow logs alongside the manifest. Select an error to hold it in view.</p>
           </div>
         </figcaption>
       </figure>
     </section>
     <section class="features" id="features" aria-label="Features">
       <section id="native" class="native" aria-labelledby="native-title">
-        <h2 id="native-title">Kubernetes, at home on your Mac</h2>
-        <p class="native-intro">Macubernetes uses SwiftUI and AppKit for its windows, sidebar and Pod tables. It follows your Mac’s appearance, right down to Liquid Glass toolbar controls on macOS 26 when transparency is enabled.</p>
+        <h2 id="native-title">From one cluster to the next, at Mac speed</h2>
+        <p class="native-intro">Built with SwiftUI and AppKit, Macubernetes brings a native sidebar, crisp tables and a folding YAML editor to your Mac. Light and dark appearances follow the system.</p>
         <div class="native-grid">
           <div>
             <div class="keys"><kbd>⌘1</kbd> <kbd>⌘2</kbd></div>
-            <h3>Pick up where you left off</h3>
-            <p>Switch clusters from the keyboard. Each Pod list remembers its scroll position, so you can get back to the rows you were reading.</p>
+            <h3>Compare two clusters</h3>
+            <p>Switch clusters by keyboard. Each keeps its own namespace selection. Open the same workload in both and compare their YAML snapshots.</p>
           </div>
           <div>
-            <div class="keys"><kbd>⌘J</kbd></div>
-            <h3>Keep the error in view</h3>
-            <p>Open logs below the Pod’s YAML. Select an error and it stays in place while logs stream in. Check the image or probe above without switching windows.</p>
+            <div class="keys"><kbd>⌘F</kbd> <kbd>⌘L</kbd></div>
+            <h3>Edit right where you read</h3>
+            <p>Find a field or jump to a line. Start typing in the same editor. Keep your cursor, folded sections and undo history as you work.</p>
           </div>
           <div>
             <div class="keys"><kbd>⌘T</kbd></div>
-            <h3>Stay on the right cluster</h3>
-            <p>Open a local zsh session over the current connection. Even if you switch clusters in the sidebar, the terminal stays on its original target.</p>
+            <h3>Keep terminals on target</h3>
+            <p>Open a local zsh session for this cluster. Switch to another cluster in the sidebar and the terminal still points to the one you opened it for.</p>
           </div>
         </div>
         <aside id="performance">
-          <div class="timing"><strong>47 <span>ms</span></strong><span>P95 · Switch and layout</span></div>
+          <div class="timing"><strong>311 <span>MiB</span></strong><span>Median memory footprint</span></div>
           <div>
-            <p>Macubernetes 0.4.1 on Apple Silicon ran two simulated clusters with 10,000 Pods each. Across 30 switches back to the cached direct cluster, the 95th percentile for switching and layout was 47 ms. This excludes the initial API fetch and time from keypress to first frame.</p>
-            <a href="https://vibecodingworks.github.io/macubernetes/notes/native-pod-workspace/" hreflang="zh-CN">How fast is switching back to 10,000 Pods? (Chinese) →</a><span aria-hidden="true">　</span>
-            <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/docs/ACCEPTANCE-M3.md#发行安装包" hreflang="zh-CN">See the 0.4.1 measurements (Chinese) →</a>
+            <p>On an M1 Pro, Macubernetes 0.4.2 monitored two simulated clusters with 10,000 Pods each. Over 150 seconds of background updates and mixed activity, the app, engine and SSH processes used a median of 311 MiB combined. The simulator is measured separately.</p>
+            <a href="https://vibecodingworks.github.io/macubernetes/notes/native-pod-workspace/#memory" hreflang="zh-CN">See the test and raw samples (Chinese) →</a>
           </div>
         </aside>
       </section>
       <div class="feature-grid">
-        <article class="feature connection" id="offline-pods">
+        <article class="feature rollout" id="yaml">
           <div class="feature-copy">
-            <svg class="icon" aria-hidden="true"><use href="#offline"></use></svg>
-            <h2>Offline? Keep inspecting Pods.</h2>
-            <p>Browse the last timestamped snapshot while Macubernetes retries in the background. Other clusters keep updating.</p>
-            <div class="switcher" role="group" aria-label="Compare connection screenshots" hidden="hidden">
-              <button type="button" data-network="online" aria-pressed="false">Connected</button>
-              <button type="button" data-network="offline" aria-pressed="true">Offline snapshot</button>
+            <svg class="icon" aria-hidden="true"><use href="#split"></use></svg>
+            <h2>See exactly what will change</h2>
+            <p>Edit a Deployment in its native YAML tab. Press ⌘S for a server-side dry run. Check the target cluster and the diff before you confirm.</p>
+            <div class="switcher" role="group" aria-label="Review a change" hidden="hidden">
+              <button type="button" data-rollout="editor" aria-pressed="false">Edit</button>
+              <button type="button" data-rollout="diff" aria-pressed="true">Dry run</button>
+            </div>
+            <a class="read-note" href="https://vibecodingworks.github.io/macubernetes/notes/native-pod-workspace/" hreflang="zh-CN">Walk through a release on Mac (Chinese) →</a>
+          </div>
+          <div class="rollout-window">
+            <button type="button" class="app-window enlarge" data-rollout-view="diff">
+              <img src="../assets/build-16/deployment-save.png" width="1310" height="764" alt="Dry run showing the Deployment changing from four replicas to two" loading="lazy">
+              <i class="lights" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="app-window enlarge" data-rollout-view="editor" hidden="hidden">
+              <img src="../assets/build-16/deployment-edit.png" width="1310" height="764" alt="Replica count and image in the api-gateway Deployment tab" loading="lazy">
+              <i class="lights" aria-hidden="true"></i>
+            </button>
+          </div>
+        </article>
+        <article class="feature edit" id="configmap">
+          <div class="feature-copy">
+            <svg class="icon" aria-hidden="true"><use href="#folder"></use></svg>
+            <h2>Change a single ConfigMap key</h2>
+            <p>Expand a key, edit multiline text and review the diff. Opaque Secret values stay hidden until requested. Their previews only show the changed key names.</p>
+            <div class="switcher edit-controls" role="group" aria-label="Edit and review configuration" hidden="hidden">
+              <button type="button" data-edit="editor" aria-pressed="true">Keys</button>
+              <button type="button" data-edit="diff" aria-pressed="false">Review diff</button>
             </div>
           </div>
-          <div class="network-window">
-            <button type="button" class="app-window enlarge" data-network-view="offline">
-              <img src="../assets/build-15/offline.png" width="1310" height="764" alt="Lab Alpha’s snapshot and retry message while Lab Beta stays online" loading="lazy">
-              <i class="lights" aria-hidden="true"></i>
-            </button>
-            <button type="button" class="app-window enlarge" data-network-view="online" hidden="hidden">
-              <img src="../assets/build-15/online.png" width="1310" height="764" alt="Lab Alpha and Lab Beta both connected" loading="lazy">
-              <i class="lights" aria-hidden="true"></i>
-            </button>
+          <button type="button" class="enlarge detail-shot" data-edit-view="editor">
+            <img loading="lazy" src="../assets/build-16/configmap-keys.png" width="1310" height="764" alt="The region key in api-gateway-settings">
+          </button>
+          <button type="button" class="enlarge detail-shot" data-edit-view="diff" hidden="hidden">
+            <img loading="lazy" src="../assets/build-16/configmap-save.png" width="1310" height="764" alt="Previewing the change of region from local to staging">
+          </button>
+        </article>
+        <article class="feature shell" id="cluster-terminal">
+          <div class="feature-copy">
+            <svg class="icon" aria-hidden="true"><use href="#terminal"></use></svg>
+            <h2>From the cluster to the node</h2>
+            <p>Use ⌘T for local zsh and your own kubectl. Open a container shell, node SSH or a Linux node shell in a workspace tab.</p>
           </div>
+          <button type="button" class="enlarge detail-shot">
+            <img loading="lazy" src="../assets/build-16/node-shell.png" width="1310" height="764" alt="A simulated Lab node shell in a workspace tab">
+          </button>
+          <p class="shell-note">Linux node shells use privileged debug Pods and require cluster permission. Terminal commands bypass the GUI preview.</p>
+        </article>
+        <article class="feature history" id="helm">
+          <div class="feature-copy">
+            <svg class="icon" aria-hidden="true"><use href="#history"></use></svg>
+            <h2>Check a Helm release</h2>
+            <p>Find a release by name and check its namespace, status and revision history. Supports Helm releases stored in Secrets.</p>
+          </div>
+          <button type="button" class="enlarge detail-shot">
+            <img loading="lazy" src="../assets/build-16/helm.png" width="1310" height="764" alt="Helm releases demo and ingress with namespaces, revisions and status">
+          </button>
+        </article>
+        <article class="feature extensions" id="custom-resources">
+          <div class="feature-copy">
+            <svg class="icon" aria-hidden="true"><use href="#pin"></use></svg>
+            <h2>Pin custom resources</h2>
+            <p>Pin a custom resource from its definition or instance list. Each cluster gets its own shortcuts under Extensions.</p>
+          </div>
+          <button type="button" class="enlarge detail-shot">
+            <img loading="lazy" src="../assets/build-16/crd-widget-instances.png" width="1310" height="764" alt="Widget custom resource instances and the pin button">
+          </button>
         </article>
         <article class="feature tunnel" id="ssh">
           <div class="feature-copy">
@@ -319,7 +373,7 @@
             <p>Connect directly or use a jump host via OpenSSH. TLS still verifies the original API server’s identity.</p>
           </div>
           <button type="button" class="enlarge setting-shot">
-            <img loading="lazy" src="../assets/build-15/settings.png" width="608" height="756" alt="SSH tunnel settings for the jump host, user, port and remote destination">
+            <img loading="lazy" src="../assets/build-16/settings.png" width="608" height="756" alt="SSH tunnel settings for the jump host, user, port and remote destination">
           </button>
         </article>
         <article class="feature config" id="kubeconfig">
@@ -333,39 +387,11 @@
             </div>
           </div>
           <button type="button" class="enlarge setting-shot" data-import-view="paste" hidden="hidden">
-            <img loading="lazy" src="../assets/build-15/add.png" width="608" height="618" alt="Paste a kubeconfig or import a local file in Add Cluster">
+            <img loading="lazy" src="../assets/build-16/add.png" width="608" height="618" alt="Paste a kubeconfig or import a local file in Add Cluster">
           </button>
           <button type="button" class="enlarge setting-shot" data-import-view="loaded">
-            <img loading="lazy" src="../assets/build-15/add-imported.png" width="608" height="635" alt="Select tunnel-lab from two imported contexts and review the server, user and namespace">
+            <img loading="lazy" src="../assets/build-16/add-imported.png" width="608" height="635" alt="Select tunnel-lab from two imported contexts and review the server, user and namespace">
           </button>
-        </article>
-        <article class="feature edit" id="yaml">
-          <div class="feature-copy">
-            <svg class="icon" aria-hidden="true"><use href="#cube"></use></svg>
-            <h2>Read and edit YAML in the same tab</h2>
-            <p>Open a supported resource and type directly in its native YAML editor. Fold sections while you work. Press ⌘S for a server-side dry run, review the diff, then enter namespace/name and confirm to save.</p>
-            <div class="switcher edit-controls" role="group" aria-label="Edit and save" hidden="hidden">
-              <button type="button" data-edit="editor" aria-pressed="false">Edit YAML</button>
-              <button type="button" data-edit="diff" aria-pressed="true">Review diff</button>
-            </div>
-          </div>
-          <button type="button" class="enlarge detail-shot" data-edit-view="editor" hidden="hidden">
-            <img loading="lazy" src="../assets/yaml-edit-042.png" width="2620" height="1528" alt="Adding a label directly in the Lab Alpha Deployment YAML tab with the spec section folded">
-          </button>
-          <button type="button" class="enlarge detail-shot" data-edit-view="diff">
-            <img loading="lazy" src="../assets/yaml-preview-042.png" width="2620" height="1528" alt="Server-side dry-run diff in the same Lab Alpha tab, with the target confirmation field below">
-          </button>
-        </article>
-        <article class="feature shell" id="cluster-terminal">
-          <div class="feature-copy">
-            <svg class="icon" aria-hidden="true"><use href="#terminal"></use></svg>
-            <h2>A terminal for each cluster</h2>
-            <p>Press ⌘T to open a local zsh session with a temporary kubeconfig. It reuses this cluster’s direct connection or SSH tunnel. Install kubectl separately.</p>
-          </div>
-          <button type="button" class="enlarge detail-shot">
-            <img loading="lazy" src="../assets/build-15/context-terminal.png" width="865" height="522" alt="Lab Alpha’s local terminal checks tunnel-lab and lists Pods in default over SSH">
-          </button>
-          <p class="shell-note">Commands use your local account and the current cluster identity. Writes bypass the app’s confirmation step.</p>
         </article>
         <article class="feature preferences">
           <div class="feature-copy">
@@ -378,34 +404,30 @@
             </div>
           </div>
           <div class="preferences-window">
-            <button type="button" class="enlarge" data-pref-view="general" hidden="hidden"><img src="../assets/build-15/settings-general.png" width="536" height="269" loading="lazy" alt="General settings for appearance and the local lab"></button>
-            <button type="button" class="enlarge" data-pref-view="editor"><img src="../assets/build-15/settings-editor.png" width="536" height="364" loading="lazy" alt="YAML font size, indentation and line wrapping"></button>
-            <button type="button" class="enlarge" data-pref-view="console" hidden="hidden"><img src="../assets/build-15/settings-console.png" width="536" height="376" loading="lazy" alt="Log appearance, font size, colors, timestamps and wrapping"></button>
+            <button type="button" class="enlarge" data-pref-view="general" hidden="hidden"><img src="../assets/build-16/settings-general.png" width="536" height="269" loading="lazy" alt="General settings for appearance and the local lab"></button>
+            <button type="button" class="enlarge" data-pref-view="editor"><img src="../assets/build-16/settings-editor.png" width="536" height="364" loading="lazy" alt="YAML font size, indentation and line wrapping"></button>
+            <button type="button" class="enlarge" data-pref-view="console" hidden="hidden"><img src="../assets/build-16/settings-console.png" width="536" height="376" loading="lazy" alt="Log appearance, font size, colors, timestamps and wrapping"></button>
           </div>
         </article>
       </div>
     </section>
     <section id="lab" class="lab" aria-labelledby="lab-title">
-      <h2 id="lab-title">One cluster goes offline. What happens to the other?</h2>
-      <p class="lab-intro">Try it on your Mac with two built-in simulations. Lab Alpha uses a local SSH jump host. Lab Beta connects directly. No kubeconfig required.</p>
+      <h2 id="lab-title">Try a release rehearsal on your Mac</h2>
+      <p class="lab-intro">Try these steps in the built-in Lab. It uses simulated resources and requires no kubeconfig.</p>
       <ol>
         <li>
-          <h3>Open a Pod in Lab Alpha</h3>
-          <p>Select an api-gateway Pod, open its YAML and press ⌘J. Wait for the first log lines to appear below the document.</p>
+          <h3>Compare environments</h3>
+          <p>Open the api-gateway Deployment YAML in both clusters. Click Compare and choose the other cluster’s snapshot.</p>
         </li>
         <li>
-          <h3>Simulate an API outage</h3>
-          <p>Use the flask menu to stall the API. Once the offline banner appears, filter the Pod list and check the snapshot time. You can still read the buffered logs.</p>
+          <h3>Preview a configuration change</h3>
+          <p>Open api-gateway-settings under ConfigMaps. Edit the region key and press ⌘S. Review the diff, then go back and discard the draft.</p>
         </li>
         <li>
-          <h3>Check Lab Beta</h3>
-          <p>Watch the restart count for api-gateway change in Lab Beta. Return to Lab Alpha and restore the network to see the Pod list refresh.</p>
+          <h3>Check the workload</h3>
+          <p>Check ready replicas and Events. Open Nodes to see how workloads are distributed, then use Pod Metrics to check CPU and memory.</p>
         </li>
       </ol>
-      <aside>
-        <p>During the 0.4.1 Apple Silicon release test, each simulated cluster held 10,000 Pods. When Alpha’s API stopped responding, Macubernetes marked the snapshot stale after 7.204 seconds. Beta’s subscriptions, terminal and port forwarding stayed available.</p>
-        <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.1/docs/ACCEPTANCE-M3.md#发行安装包" hreflang="zh-CN">0.4.1 test conditions and results (Chinese) →</a>
-      </aside>
     </section>
     <section id="faq" class="questions">
       <h2>Frequently asked questions</h2>
@@ -416,7 +438,7 @@
         </details>
         <details id="client">
           <summary>What can I do with Macubernetes?</summary>
-          <p>Macubernetes is a native Kubernetes (K8s) GUI for macOS 15 and later. Use it to inspect multiple clusters, compare YAML snapshots of the same resource kind across clusters, follow logs, open container shells and forward Pod ports. It can also modify resources within your Kubernetes permissions.</p>
+          <p>Manage multiple Kubernetes clusters on macOS 15 or later. Compare workload YAML, preview changes, edit configuration, review Helm history, pin custom resources and check nodes, events and metrics. You can also inspect networking, storage and RBAC, follow logs and open terminals. Permissions come from your Kubernetes identity.</p>
         </details>
         <details id="jump-host">
           <summary>How do I access a private Kubernetes API through an SSH jump host?</summary>
@@ -463,7 +485,7 @@
         <ul>
           <li>Edit and fold YAML in the same native tab. ⌘S shows a server-side dry run before you confirm the write.</li>
           <li>View and edit supported ConfigMap and Secret keys in place. Secret values stay hidden until you ask to reveal or load the selected key.</li>
-          <li>Current container logs stream by default. After a temporary interruption, the app tries to reconnect to the same container and Pod UID.</li>
+          <li>Follow live container logs in a separate tab or below the YAML editor.</li>
         </ul>
       </div>
     </section>

@@ -77,8 +77,10 @@
   // Keep the same section when following the link to the other language.
   function syncSection() {
     language.hash = location.hash;
-    const target = document.getElementById(location.hash.slice(1));
+    const id = location.hash.slice(1);
+    const target = document.getElementById(id === 'offline-pods' ? 'snapshot' : id);
     if (target?.matches('.questions details')) target.open = true;
+    if (id === 'offline-pods') target?.scrollIntoView();
   }
   syncSection();
   window.addEventListener('hashchange', syncSection);
@@ -117,10 +119,7 @@
     });
   }
   setupSwitch('.segmented', 'shot', ['view', 'caption']);
-  if (matchMedia('(prefers-color-scheme: dark)').matches) {
-    one('[data-shot="dark"]').click();
-  }
-  setupSwitch('.connection .switcher', 'network', ['network-view']);
+  setupSwitch('.rollout .switcher', 'rollout', ['rollout-view']);
   setupSwitch('.import-controls', 'import', ['import-view']);
   setupSwitch('.edit-controls', 'edit', ['edit-view']);
   setupSwitch('.pref-controls', 'pref', ['pref-view']);
