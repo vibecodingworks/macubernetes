@@ -14,4 +14,4 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 Preview `/` and `/en/` with and without JavaScript. Commit the generated `index.html`, `en/index.html` and `sitemap.xml` with the source changes.
 
-Publish standalone articles in `notes/<slug>/index.html`. Link them from the homepage and `llms.txt`. Run the same build to include them in the sitemap.
+Publish standalone articles in `notes/<slug>/index.html`. Link them from the homepage and `llms.txt`. Run the same build to include them in the sitemap. Pages with an HTTP refresh redirect are excluded from the sitemap. When moving a note, keep its old URL working for bookmarked links and previously published downloads.

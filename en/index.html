@@ -62,7 +62,7 @@
           "name": "Is Macubernetes a native macOS app?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. Macubernetes uses SwiftUI and AppKit, including an NSTableView for the Pod list. The interface follows the system’s light or dark appearance. You can set the log console’s theme separately. Press ⌘1 through ⌘9 to switch clusters or ⌘J in a Pod YAML tab to open live logs."
+            "text": "Yes. Macubernetes uses SwiftUI and AppKit. Press ⌘1 through ⌘9 to switch clusters. The YAML editor keeps the cursor in place as you start typing. The sidebar, lists and editor follow your Mac’s appearance, and the log console has a separate theme."
           }
         },
         {
@@ -72,6 +72,15 @@
           "acceptedAnswer": {
             "@type": "Answer",
             "text": "Manage multiple Kubernetes clusters on macOS 15 or later. Compare workload YAML, preview changes, edit configuration, review Helm history, pin custom resources and check nodes, events and metrics. You can also inspect networking, storage and RBAC, follow logs and open terminals. Permissions come from your Kubernetes identity."
+          }
+        },
+        {
+          "@type": "Question",
+          "url": "https://vibecodingworks.github.io/macubernetes/en/#footprint",
+          "name": "How much memory does Macubernetes use on a Mac?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "On an M1 Pro, the 0.4.2 app, engines and other client processes used a combined median of 311 MiB over 150 one-second samples. The test used two simulated clusters of 10,000 Pods each. Including the simulator, the median was 355 MiB. Usage varies with resources, logs and open tabs."
           }
         },
         {
@@ -103,11 +112,11 @@
         },
         {
           "@type": "Question",
-          "url": "https://vibecodingworks.github.io/macubernetes/en/#snapshot",
-          "name": "What can I see when a cluster goes offline?",
+          "url": "https://vibecodingworks.github.io/macubernetes/en/#compare-yaml",
+          "name": "How do I compare Kubernetes YAML across clusters?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "You can filter the last Pod list, read open YAML tabs and review buffered logs. Gaps are possible. Snapshots live in memory and disappear on quit or when the main subscription fails authentication or authorization. Read subscriptions reconnect automatically. Reopen terminals and port forwards manually. Macubernetes never retries writes automatically."
+            "text": "Open the full YAML for the same kind of resource in both clusters, such as a Deployment or Service. Click Compare, choose the other cluster’s snapshot by name, namespace and time, then filter to changes. The comparison uses loaded snapshots and excludes unsaved edits."
           }
         },
         {
@@ -116,7 +125,7 @@
           "name": "Does pressing ⌘S in the YAML editor change the cluster immediately?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "⌘S requests a server-side dry run. Review the diff and target, type namespace/name and confirm to submit. You can edit Pod labels and container images. Mutable ConfigMaps allow edits to labels and ordinary text entries in data. Suspected credential entries and binaryData are preserved. For immutable ConfigMaps, you can edit labels. Terminal commands bypass this preview."
+            "text": "⌘S requests a server-side dry run. For example, when changing a Deployment image, check that the diff only shows the intended image change. Verify the cluster, type namespace/name and confirm to submit. ConfigMaps have a separate preview for text changes. Terminal commands bypass this preview."
           }
         },
         {
@@ -126,6 +135,15 @@
           "acceptedAnswer": {
             "@type": "Answer",
             "text": "Independent kubeconfig copies use AES-GCM encryption with keys managed by macOS Keychain. Connection names, paths, contexts, SSH hosts and other connection parameters are stored in plain text. Keep secrets out of these fields and use only trusted configurations."
+          }
+        },
+        {
+          "@type": "Question",
+          "url": "https://vibecodingworks.github.io/macubernetes/en/#snapshot",
+          "name": "Do I need to reopen terminals after a connection drops?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Reopen terminals and port forwards manually. Read subscriptions reconnect automatically. Writes are never retried automatically. Check the current resource before resubmitting a change."
           }
         },
         {
@@ -197,7 +215,7 @@
         <a href="#features">Features</a>
         <a href="#lab">Quick start</a>
         <a href="#faq">FAQ</a>
-        <a href="https://github.com/vibecodingworks/macubernetes/blob/60126af32965cf0011e0d8842cf0b203f664923e/README.md#install-and-try-the-app" hreflang="en" target="_blank" rel="noopener noreferrer">Guide</a>
+        <a href="https://github.com/vibecodingworks/macubernetes/blob/96efc4b1e7a2d982f3f82e78f0fd458f4cb10c62/README.md#install-and-try-the-app" hreflang="en" target="_blank" rel="noopener noreferrer">Guide</a>
       </nav>
       <div class="nav-tools">
         <a id="language" href="../" lang="zh-CN" hreflang="zh-CN" aria-label="切换到中文" title="切换到中文"><svg class="icon" aria-hidden="true"><use href="#globe"></use></svg><span>中文</span></a>
@@ -291,7 +309,7 @@
           <div class="timing"><strong>311 <span>MiB</span></strong><span>Median memory footprint</span></div>
           <div>
             <p>On an M1 Pro, Macubernetes 0.4.2 monitored two simulated clusters with 10,000 Pods each. Over 150 seconds of background updates and mixed activity, the app, engine and SSH processes used a median of 311 MiB combined. The simulator is measured separately.</p>
-            <a href="https://vibecodingworks.github.io/macubernetes/notes/native-pod-workspace/#memory" hreflang="zh-CN">See the test and raw samples (Chinese) →</a>
+            <a href="https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#memory" hreflang="zh-CN">See the test and raw samples (Chinese) →</a>
           </div>
         </aside>
       </section>
@@ -305,7 +323,7 @@
               <button type="button" data-rollout="editor" aria-pressed="false">Edit</button>
               <button type="button" data-rollout="diff" aria-pressed="true">Dry run</button>
             </div>
-            <a class="read-note" href="https://vibecodingworks.github.io/macubernetes/notes/native-pod-workspace/" hreflang="zh-CN">Walk through a release on Mac (Chinese) →</a>
+            <a class="read-note" href="https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/" hreflang="zh-CN">Walk through a release on Mac (Chinese) →</a>
           </div>
           <div class="rollout-window">
             <button type="button" class="app-window enlarge" data-rollout-view="diff">
@@ -417,7 +435,7 @@
       <ol>
         <li>
           <h3>Compare environments</h3>
-          <p>Open the api-gateway Deployment YAML in both clusters. Click Compare and choose the other cluster’s snapshot.</p>
+          <p>Open the api-gateway Deployment YAML in both clusters. Click Compare and choose the other snapshot. Both start with the same image and one replica.</p>
         </li>
         <li>
           <h3>Preview a configuration change</h3>
@@ -434,11 +452,15 @@
       <div>
         <details id="native-ui">
           <summary>Is Macubernetes a native macOS app?</summary>
-          <p>Yes. Macubernetes uses SwiftUI and AppKit, including an NSTableView for the Pod list. The interface follows the system’s light or dark appearance. You can set the log console’s theme separately. Press ⌘1 through ⌘9 to switch clusters or ⌘J in a Pod YAML tab to open live logs.</p>
+          <p>Yes. Macubernetes uses SwiftUI and AppKit. Press ⌘1 through ⌘9 to switch clusters. The YAML editor keeps the cursor in place as you start typing. The sidebar, lists and editor follow your Mac’s appearance, and the log console has a separate theme.</p>
         </details>
         <details id="client">
           <summary>What can I do with Macubernetes?</summary>
           <p>Manage multiple Kubernetes clusters on macOS 15 or later. Compare workload YAML, preview changes, edit configuration, review Helm history, pin custom resources and check nodes, events and metrics. You can also inspect networking, storage and RBAC, follow logs and open terminals. Permissions come from your Kubernetes identity.</p>
+        </details>
+        <details id="footprint">
+          <summary>How much memory does Macubernetes use on a Mac?</summary>
+          <p>On an M1 Pro, the 0.4.2 app, engines and other client processes used a combined median of 311 MiB over 150 one-second samples. The test used two simulated clusters of 10,000 Pods each. Including the simulator, the median was 355 MiB. Usage varies with resources, logs and open tabs.</p>
         </details>
         <details id="jump-host">
           <summary>How do I access a private Kubernetes API through an SSH jump host?</summary>
@@ -452,17 +474,21 @@
           <summary>How can I investigate a Pod that keeps restarting?</summary>
           <p>Select the Pod, open YAML and press ⌘J to see logs below the manifest. Choose the restarting container and inspect its previous instance if Kubernetes still has the logs. Compare the output with the image and probe settings in YAML. Each view holds up to 2,000 lines or 1 MiB, whichever comes first.</p>
         </details>
-        <details id="snapshot">
-          <summary>What can I see when a cluster goes offline?</summary>
-          <p>You can filter the last Pod list, read open YAML tabs and review buffered logs. Gaps are possible. Snapshots live in memory and disappear on quit or when the main subscription fails authentication or authorization. Read subscriptions reconnect automatically. Reopen terminals and port forwards manually. Macubernetes never retries writes automatically.</p>
+        <details id="compare-yaml">
+          <summary>How do I compare Kubernetes YAML across clusters?</summary>
+          <p>Open the full YAML for the same kind of resource in both clusters, such as a Deployment or Service. Click Compare, choose the other cluster’s snapshot by name, namespace and time, then filter to changes. The comparison uses loaded snapshots and excludes unsaved edits.</p>
         </details>
         <details id="dry-run">
           <summary>Does pressing ⌘S in the YAML editor change the cluster immediately?</summary>
-          <p>⌘S requests a server-side dry run. Review the diff and target, type namespace/name and confirm to submit. You can edit Pod labels and container images. Mutable ConfigMaps allow edits to labels and ordinary text entries in data. Suspected credential entries and binaryData are preserved. For immutable ConfigMaps, you can edit labels. Terminal commands bypass this preview.</p>
+          <p>⌘S requests a server-side dry run. For example, when changing a Deployment image, check that the diff only shows the intended image change. Verify the cluster, type namespace/name and confirm to submit. ConfigMaps have a separate preview for text changes. Terminal commands bypass this preview.</p>
         </details>
         <details id="storage">
           <summary>Which settings are encrypted?</summary>
           <p>Independent kubeconfig copies use AES-GCM encryption with keys managed by macOS Keychain. Connection names, paths, contexts, SSH hosts and other connection parameters are stored in plain text. Keep secrets out of these fields and use only trusted configurations.</p>
+        </details>
+        <details id="snapshot">
+          <summary>Do I need to reopen terminals after a connection drops?</summary>
+          <p>Reopen terminals and port forwards manually. Read subscriptions reconnect automatically. Writes are never retried automatically. Check the current resource before resubmitting a change.</p>
         </details>
         <details id="requirements">
           <summary>Which Macs are supported, and why might macOS block the app?</summary>
@@ -479,7 +505,7 @@
         <a class="button secondary" data-download-arch="x86_64" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-x86_64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Intel · DMG</a>
       </div>
       <p class="note"><span id="download-prerelease" hidden="hidden">Pre-release · </span><span>0.4.2 (build 16) · Requires macOS 15 or later.</span></p>
-      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2">Release notes</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/SHA256SUMS">0.4.2 SHA-256 checksums</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/60126af32965cf0011e0d8842cf0b203f664923e/docs/ACCEPTANCE-M3.md" hreflang="zh-CN">0.4.2 test results (Chinese)</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/60126af32965cf0011e0d8842cf0b203f664923e/README.md#build-from-source" hreflang="en">Build from source</a></p>
+      <p class="release-links"><a id="release-notes" href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2">Release notes</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/SHA256SUMS">0.4.2 SHA-256 checksums</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/ce7de595a51142ba15b3f1d0f853107200e1bff4/docs/ACCEPTANCE-M3.md" hreflang="zh-CN">0.4.2 test results (Chinese)</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/96efc4b1e7a2d982f3f82e78f0fd458f4cb10c62/README.md#build-from-source" hreflang="en">Build from source</a></p>
       <div class="release-summary" id="whats-new">
         <h3>What’s new in 0.4.2</h3>
         <ul>

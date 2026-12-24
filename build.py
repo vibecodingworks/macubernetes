@@ -142,7 +142,8 @@ def main():
     outputs = {path + 'index.html': page(lang) for lang, path in PAGES.items()}
     sitemap = ET.Element('urlset', xmlns='http://www.sitemaps.org/schemas/sitemap/0.9')
     notes = sorted(path.parent.relative_to(ROOT).as_posix() + '/'
-                   for path in (ROOT / 'notes').glob('*/index.html'))
+                   for path in (ROOT / 'notes').glob('*/index.html')
+                   if 'http-equiv="refresh"' not in path.read_text(encoding='utf-8').lower())
     for path in [*PAGES.values(), *notes]:
         ET.SubElement(ET.SubElement(sitemap, 'url'), 'loc').text = SITE + path
     ET.indent(sitemap)
