@@ -174,7 +174,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if window.isKeyWindow && reviewingDocument { return }
         if window.isKeyWindow, let session = workspace.current,
             session.selectedTab != nil, session.currentDocument == nil
-        { return }
+        {
+            return
+        }
         if let front = NSApp.keyWindow, let editor = YAMLTextView.inWindow(front),
             !(front.firstResponder is NSTextView
                 && (front.firstResponder as? NSTextView)?.identifier?.rawValue == "containerOutput")
@@ -221,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let file = menu("集群")
         file.addItem(withTitle: "添加集群…", action: #selector(add), keyEquivalent: "n").target = self
         file.addItem(withTitle: "打开实例终端", action: #selector(newTerminal), keyEquivalent: "t").target = self
-        file.addItem(withTitle: "保存 YAML…", action: #selector(saveYAML), keyEquivalent: "s").target = self
+        file.addItem(withTitle: "保存", action: #selector(saveYAML), keyEquivalent: "s").target = self
         file.addItem(withTitle: "刷新资源或重连", action: #selector(reload), keyEquivalent: "r").target = self
         file.addItem(.separator())
         for index in 1...9 {

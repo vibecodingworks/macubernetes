@@ -4,11 +4,11 @@
 
 **Macubernetes is a fast, fluid Kubernetes GUI for macOS 15 and later, built with SwiftUI and AppKit.** It’s the best way to manage Kubernetes on a Mac. Bar none.
 
-Press ⌘1 and ⌘2 to switch between staging and production. Compare the two Deployments, update the image and keep production’s replica count. Press ⌘S to preview the diff. After the rollout, check events, inspect nodes and open a terminal to verify the service, all in one window.
+Press ⌘1 and ⌘2 to switch between staging and production. Compare the two Deployments, update the image and keep production’s replica count. Press ⌘S to save the edited Deployment. After the rollout, check events, inspect nodes and open a terminal to verify the service, all in one window.
 
-**0.4.2 · Build 16** · [Website and screenshots](https://vibecodingworks.github.io/macubernetes/en/) · [Release notes](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2) · [User guide (Chinese)](docs/M3.md) · [Test results and SHA-256 (Chinese)](docs/ACCEPTANCE-M3.md)
+**0.4.3 · Build 17** · [Website and screenshots](https://vibecodingworks.github.io/macubernetes/en/) · [Release notes](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.3) · [User guide (Chinese)](docs/M3.md) · [Test results and SHA-256 (Chinese)](docs/ACCEPTANCE-M3.md)
 
-[Download for Apple Silicon (arm64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-arm64.dmg) · [Download for Intel (x86_64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-x86_64.dmg)
+[Download for Apple Silicon (arm64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/Macubernetes-0.4.3-macOS-arm64.dmg) · [Download for Intel (x86_64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/Macubernetes-0.4.3-macOS-x86_64.dmg)
 
 [![Native Mac workspace showing Deployment images, status and ready replicas across two namespaces](docs/screenshots/m3-build-16/deployment-namespace-selection.png)](https://vibecodingworks.github.io/macubernetes/en/#preview)
 
@@ -22,10 +22,10 @@ Press ⌘1 and ⌘2 to switch between staging and production. Compare the two De
 
 | Task | Where to start |
 | --- | --- |
-| [Roll out an application](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/) | Compare loaded YAML snapshots of the same kind across clusters. Edit the Deployment, then check the target and server-side dry run before confirming. |
-| [Change configuration](https://vibecodingworks.github.io/macubernetes/en/#configmap) | Edit multiline ConfigMap values by key. Previews for supported Opaque Secret edits show only the names of changed keys. |
+| [Roll out an application](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/) | Compare loaded YAML snapshots of the same kind across clusters. Edit the Deployment and save it from the same tab. The app runs the server-side validation in the background. |
+| [Change configuration](https://vibecodingworks.github.io/macubernetes/en/#configmap) | Edit multiline ConfigMap values by key. Edit supported Opaque Secret keys in place, then click Save. |
 | [Troubleshoot a rollout](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#verify) | Check ready replicas, events and node status. If the cluster provides the Metrics API, review CPU and memory usage alongside live logs. |
-| [Trace a route](#edit-and-confirm-changes) | Follow an Ingress rule to its Service. Check ports and selectors, then preview and confirm any edits separately. |
+| [Trace a route](#edit-and-save) | Follow an Ingress rule to its Service. Check ports and selectors, then open each resource to edit and save it. |
 | [Review Helm releases](https://vibecodingworks.github.io/macubernetes/en/#helm) | Check status and revisions by namespace for releases stored in Secrets. |
 | [Pin custom resources](https://vibecodingworks.github.io/macubernetes/en/#custom-resources) | Keep the resource types you use most in each cluster’s sidebar, one click away from their instances. |
 | [Reach a private cluster](https://vibecodingworks.github.io/macubernetes/en/#jump-host) | Connect through an SSH jump host with TLS verification. The original kubeconfig and your kubectl context stay untouched. |
@@ -34,12 +34,12 @@ Press ⌘1 and ⌘2 to switch between staging and production. Compare the two De
 
 Check **Apple menu → About This Mac** to identify your processor. Open the matching DMG, drag Macubernetes to Applications and eject the disk image. Both builds are ad hoc signed. They lack Developer ID signing and Apple notarization, so macOS may block them. You can also [build from source](#build-from-source). This release passed the app self-check on Apple Silicon. The Intel disk image was mounted and inspected. Intel runtime testing is pending.
 
-**This release can modify cluster resources.** Try the preview and save workflow in the built-in lab before connecting to a live cluster.
+**This release can modify cluster resources.** Try editing and saving in the built-in lab before connecting to a live cluster.
 
 **[Rehearse a change in two built-in clusters](https://vibecodingworks.github.io/macubernetes/en/#lab).** First launch needs no kubeconfig. Lab Alpha connects through a local SSH jump host and Lab Beta connects directly. Both use simulated resources.
 
 1. Open the YAML for the `default/api-gateway` Deployment in both clusters. Click Compare and choose the other cluster’s snapshot. Both start with one replica.
-2. In one cluster, change `spec.replicas` from `1` to `2` and press ⌘S. Check that the diff only changes the replica count. Return to the editor, close the tab and discard the draft.
+2. In one cluster, change `spec.replicas` from `1` to `2` and press ⌘S. Check that the editor shows Saved and the replica count is 2. Change it back to 1 and save again.
 3. Open [api-gateway-settings](docs/screenshots/m3-build-16/configmap-keys.png) under ConfigMaps and expand a key. Then check Nodes and Events.
 
 The [lab](lab/README.md) uses fixed examples and does not run a real rollout. Turn it off in the More menu at the bottom left. The app remembers your choice.
@@ -81,11 +81,9 @@ Double-click a Pod to open a [dedicated log tab](docs/screenshots/logs.png). Bot
 
 Each cluster supports up to 12 document tabs. Tabs track resource UIDs, so reopen a resource if it’s recreated under the same name. On a normal quit, Macubernetes remembers the window and pane sizes, expanded navigation sections, selected cluster and resource page. Layout preferences exclude logs, resource contents, filters and document tabs.
 
-### Edit and confirm changes
+### Edit and save
 
-Open a supported resource and type directly in its [YAML editor](docs/screenshots/m3-build-16/yaml-direct-open.png). Folding, search and line navigation stay available while you edit. Changes stay in a local draft and the editor checks syntax as you type. Kubernetes-managed and protected fields must keep their original values. **⌘S requests a server-side dry run.** Review the diff and destination, type the full `namespace/name` and confirm the save. On a version conflict, reload, review and preview again. If the outcome is unclear, check the live resource before submitting another change.
-
-![Deployment change preview for a guarded edit in the main window](docs/screenshots/m3-build-16/yaml-direct-preview.png)
+Open a supported resource and type directly in its [YAML editor](docs/screenshots/m3-build-16/yaml-direct-open.png). Folding, search and line navigation stay available while you edit. Changes stay in a local draft and the editor checks syntax as you type. Kubernetes-managed and protected fields must keep their original values. **Press ⌘S or click Save** to validate and submit in one action. The app runs a server-side dry run and, if it passes, saves to the cluster and resource already open in the tab. On a version conflict, review your draft and reload the latest resource before saving again. If the outcome is unclear, check the live resource before submitting another change.
 
 | Existing resource | Editable fields |
 | --- | --- |
@@ -94,13 +92,13 @@ Open a supported resource and type directly in its [YAML editor](docs/screenshot
 | Service, Ingress, ReplicaSet, Job, CronJob, PVC | Labels and supported fields of `spec`. The API enforces immutability rules. |
 | ConfigMap | Labels and ordinary text entries in `data`. Suspected credentials and `binaryData` retain their values. Immutable ConfigMaps allow label edits. |
 
-Open a ConfigMap to see its keys and value previews. Expand a row to read the full value, or click its pencil to edit it in place. Add and remove keys from the same list. Switch to **YAML** for label edits.
+Open a ConfigMap to see its keys and value previews. Expand a row to read the full value, or click its pencil to edit it in place. Add and remove keys from the same list and click **Save** when ready. Switch to **YAML** for label edits.
 
 Resource YAML shows the authorized API response and omits `metadata.managedFields`, as kubectl does by default. It includes inline values and leaves Secret references intact. Check for sensitive values before sharing a snapshot. Preview and edit limits are 2 MiB and 512 KiB. The API server enforces permissions, version checks and admission policies.
 
 ### Cluster, container and node terminals
 
-- **Run commands on your Mac.** Select a connected cluster and press ⌘T to open a [local zsh session](docs/screenshots/context-terminal.png). Install `kubectl` separately. The shell uses a temporary HOME, a dedicated kubeconfig and the selected cluster’s direct connection or SSH tunnel. Switching clusters in the sidebar leaves the shell on its original target. Closing or disconnecting removes the temporary directory, so save files elsewhere. Commands have your local user and cluster identity permissions. Writes bypass the app’s confirmation dialog.
+- **Run commands on your Mac.** Select a connected cluster and press ⌘T to open a [local zsh session](docs/screenshots/context-terminal.png). Install `kubectl` separately. The shell uses a temporary HOME, a dedicated kubeconfig and the selected cluster’s direct connection or SSH tunnel. Switching clusters in the sidebar leaves the shell on its original target. Closing or disconnecting removes the temporary directory, so save files elsewhere. Commands have your local user and cluster identity permissions. Commands run independently of the app’s version and target checks on editor saves.
 - **Run commands in a container.** Click the [terminal icon](docs/screenshots/terminal.png) in the Pod inspector or use the Pod row’s context menu. The terminal immediately opens the default running container. The adjacent menu lets you choose a different container. The app tries another shell when the runtime confirms the executable is missing. Your identity needs permission to create `pods/exec` requests. Try `help` in the simulated container.
 - **Open a Linux node shell.** In Nodes, choose **Node Shell**. Macubernetes uses the connection's Kubernetes credentials to start a temporary privileged debug Pod on that node and connect to the host shell. This requires permission to read the Node, create, read and delete Pods, and use `pods/exec`. The namespace's admission policy must allow the debug Pod. No node SSH credentials are needed.
 - **Connect to a node over SSH.** Choose **Node SSH** from the node's menu. Provide a trusted OpenSSH host alias and verify its key in `known_hosts`. The app checks the Kubernetes Node UID and uses strict OpenSSH host key verification. Saving a replacement cluster configuration requires confirming the node target again.
@@ -112,7 +110,7 @@ Container and node shells open in tabs in the main window. Container shells and 
 
 The Pods table can be sorted by total CPU or memory usage. [Pod Metrics](docs/screenshots/metrics.png) also shows usage totals and requires `metrics.k8s.io`. Pin a CRD from its definition or instance list to open its instance list directly under **Extensions** for that connection. You can also inspect Events, PVCs, PVs, StorageClasses, roles and bindings, and server versions. The [Helm view](docs/screenshots/helm.png) shows release status and revision history for releases stored in Secrets.
 
-The [Secrets list](docs/screenshots/metadata.png) initially requests metadata only. Select a Secret to see its keys, then use a row’s eye button to reveal that value for 15 seconds. Changing selection, losing focus or disconnecting hides the value. On an editable Opaque Secret, the row’s pencil opens the value editor in place. It starts blank and loads the current value only if you ask for it. See the [user guide (Chinese)](docs/M3.md) for restrictions.
+The [Secrets list](docs/screenshots/metadata.png) initially requests metadata only. Select a Secret to see its keys, then use a row’s eye button to reveal that value for 15 seconds. Changing selection, losing focus or disconnecting hides the value. On an editable Opaque Secret, the row’s pencil opens the value editor in place. It starts blank and loads the current value only if you ask for it. Click **Save** to validate and submit a key change in one action. Creating or deleting a whole Secret still requires confirmation. See the [user guide (Chinese)](docs/M3.md) for restrictions.
 
 ### Shortcuts and settings
 
@@ -124,7 +122,7 @@ Press ⌘, to customize the [app appearance](docs/screenshots/settings-general.p
 | ⌘J | Toggle logs in Pod YAML, or diagnostics on other pages |
 | ⌘T | Open a local terminal for the selected cluster |
 | ⌘L | Go to a line in YAML |
-| ⌘S | Preview a save in the YAML editor |
+| ⌘S | Save the current YAML edits |
 | ⌘, | Open Macubernetes settings |
 | ⌘1 through ⌘9 | Switch clusters in sidebar order, including those in folders |
 | ⌘F | Filter the current resource list or search the document |

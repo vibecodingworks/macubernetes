@@ -12,13 +12,13 @@
 
 如需查看 Secret 元数据或 Helm 版本，请打开 `default`。合成的 `demo` 版本 1 已被替代，版本 2 已部署。列表仅支持 Kubernetes `PartialObjectMetadataList`，Helm 记录不存储发布包。普通 Secret `demo-settings` 含 UTF-8 文本与二进制示例。列表不取值，选中 Secret 后可逐键显示，仅当前键会短时显示。管理时引擎读取该对象以核对类型、键名和前置条件，预览与管理响应不包含值。切换到 `platform` 可看到独立的 `image-pull` 和 `ingress` 样例。
 
-在实验集群中可在 `default`、`platform` 或 `sandbox` 创建一个普通 Opaque Secret，尝试添加、修改或移除键，再删除整个对象。请只用无实际用途的测试数据。预览不改变列表，确认提交后再刷新核对。两个集群各自保存一份内存状态，最多各 64 个 Secret（含初始样例）。重启实验服务即可丢弃所有编辑。Helm、系统命名空间、不可变、控制器管理或带保护标记的 Secret 不允许改动。
+在实验集群中可在 `default`、`platform` 或 `sandbox` 创建一个普通 Opaque Secret，尝试添加、修改或移除键，再删除整个对象。请只用无实际用途的测试数据。修改已有 Secret 的键值点一次「保存」，后台校验通过后便会提交。新建和删除整个对象仍需确认。提交后可刷新核对。两个集群各自保存一份内存状态，最多各 64 个 Secret（含初始样例）。重启实验服务即可丢弃所有编辑。Helm、系统命名空间、不可变、控制器管理或带保护标记的 Secret 不允许改动。
 
-试改工作负载时，可选择 `default/api-gateway` Deployment，先尝试预览，再按提示输入完整的 `default/api-gateway` 确认。Deployment 与 StatefulSet 支持改副本数。两者和 DaemonSet 均支持变更 YAML、滚动重启及删除。可用 `system/ingress` Deployment 和 `platform/registry` StatefulSet 分别检查删除保护、OnDelete 策略下的重启限制。
+测试快捷工作负载操作时，可选择 `default/api-gateway` Deployment，从「变更」菜单进行预演，再按提示输入完整的 `default/api-gateway` 确认。Deployment 与 StatefulSet 支持改副本数。两者和 DaemonSet 均支持变更 YAML、滚动重启及删除。可用 `system/ingress` Deployment 和 `platform/registry` StatefulSet 分别检查删除保护、OnDelete 策略下的重启限制。
 
-也可在 Lab Alpha 或 Lab Beta 选择 `default` 下的 `api-gateway` Pod，在可编辑的 YAML 中把 `team: platform` 改为 `team: console`，或修改第一个容器的 `image`。预览、确认并保存后重新打开检查，随后可以再改回原值。Pod 只开放标签和镜像，容器顺序、端口与受保护的环境变量保持原样。模拟重启次数仍约每 5 秒变化，只有实际保存才会改变可编辑对象的版本。真实 Kubernetes 中的对象版本仍可能随控制器更新而改变。
+也可在 Lab Alpha 或 Lab Beta 选择 `default` 下的 `api-gateway` Pod，在可编辑的 YAML 中把 `team: platform` 改为 `team: console`，或修改第一个容器的 `image`。按 ⌘S 保存，等待提交完成后重新打开检查，随后可以再改回原值。Pod 只开放标签和镜像，容器顺序、端口与受保护的环境变量保持原样。模拟重启次数仍约每 5 秒变化，只有实际保存才会改变可编辑对象的版本。真实 Kubernetes 中的对象版本仍可能随控制器更新而改变。
 
-Service、Ingress、ReplicaSet、Job、CronJob 和 PersistentVolumeClaim 支持编辑标签与可见的 spec 字段。打开 `default/api-gateway-settings` ConfigMap 的编辑器，可将 `region: local` 改为 `region: staging`，也可增删普通文本键。疑似凭据和 `binaryData` 保持原样。可尝试将 Service 的 `targetPort` 改为 9090，改为 65536 则应在预览时被拒绝。YAML 编辑使用 JSON Merge Patch，在服务端校验 UID 与 resourceVersion。
+Service、Ingress、ReplicaSet、Job、CronJob 和 PersistentVolumeClaim 支持编辑标签与可见的 spec 字段。打开 `default/api-gateway-settings` ConfigMap 的编辑器，可将 `region: local` 改为 `region: staging`，也可增删普通文本键。疑似凭据和 `binaryData` 保持原样。可尝试将 Service 的 `targetPort` 改为 9090 并保存。改为 65536 时，后台服务端校验会拒绝保存。YAML 编辑使用 JSON Merge Patch，在服务端校验 UID 与 resourceVersion。
 
 **写入范围**　实验 API 的变更仅存在于当前实验进程中，支持预置资源和普通 Opaque Secret。预览执行 `dryRun=All`，提交按 UID 和 resourceVersion 进行条件更新，两个集群互不影响。实验服务只模拟部分字段校验，不包含调度、镜像拉取、容器执行、级联删除或控制器调谐。修改副本数不会改变已就绪副本数或示例 Pod 数量。在同一进程中切回 `normal` 不会还原修改，重新启动实验服务会重置所有内容。
 
@@ -94,7 +94,7 @@ KH_KUBECTL=/usr/local/bin/kubectl ./lab/check.sh
 
 ## 身份轮换与权限收回
 
-原生自检会在隔离目录创建 `tokenFile`，使用经过 SSH 的合成连接预演 Pod 标签变更，随后以另一个有效的实验令牌替换文件。自检要求订阅重新在线、旧文档和预览失效、旧确认在引擎侧被拒绝、Pod 标签保持原值、Beta 继续在线。另一个用例在 Pod 的 GET 被拒绝后向旧日志页交付迟到帧，检查同一命名空间的日志不会恢复，并保留其他命名空间和实例可访问的数据。
+原生自检会在隔离目录创建 `tokenFile`，使用经过 SSH 的合成连接预演 Pod 标签变更，随后以另一个有效的实验令牌替换文件。自检要求订阅重新在线、旧文档和预演凭据失效、旧提交在引擎侧被拒绝、Pod 标签保持原值、Beta 继续在线。另一个用例在 Pod 的 GET 被拒绝后向旧日志页交付迟到帧，检查同一命名空间的日志不会恢复，并保留其他命名空间和实例可访问的数据。
 
 在 `engine` 目录执行 `go test -race -count=1 -run 'Credential|ExecExpiration|FoundationEscapedJSON' .` 可单测临时凭据、证书握手、插件凭据到期、预演过期与 Foundation JSON 的转义路径。外部文件每秒检查元数据，约每分钟复核文件内容。替换保持同一 inode、大小和时间戳时，检测可能需要等到下一次内容复核。连接会继续使用本次已加载的凭据，任何请求都不会自行切换到另一个文件版本。
 

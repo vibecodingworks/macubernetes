@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 
 extension AppDelegate {
     /// Exercises the native editor with the simulated API on both sides.
@@ -24,6 +25,7 @@ extension AppDelegate {
         let priorIDs = Set(w.sessions[ai].documents.map(\.id))
         var tabID: UUID?
         defer {
+            w.simulate(.normal)
             if let tabID {
                 w.inlineChange(sessionID: alpha.id, documentID: tabID)?.closeNow()
                 if !priorIDs.contains(tabID) { w.sessions[ai].closeTab(tabID) }
@@ -48,9 +50,11 @@ extension AppDelegate {
                 $0.namespace == "default" && $0.name == "api-gateway"
             } == true
         }
-        guard let deployment = w.sessions[ai].catalog[.deployments]?.items.first(where: {
-            $0.namespace == "default" && $0.name == "api-gateway"
-        }) else { throw Failure("unified YAML fixture changed") }
+        guard
+            let deployment = w.sessions[ai].catalog[.deployments]?.items.first(where: {
+                $0.namespace == "default" && $0.name == "api-gateway"
+            })
+        else { throw Failure("unified YAML fixture changed") }
         w.sessions[ai].open(deployment)
         guard let tab = w.sessions[ai].currentDocument, tab.uid == deployment.uid else {
             throw Failure("unified YAML Deployment opened wrong tab")
@@ -106,7 +110,9 @@ extension AppDelegate {
             throw Failure("untouched YAML save mutated the resource")
         }
         try snapshot("yaml-direct-open")
-        try await wait("default editor has folding gutters") { first.page?.source.lines.contains { $0.foldEnd != nil } == true }
+        try await wait("default editor has folding gutters") {
+            first.page?.source.lines.contains { $0.foldEnd != nil } == true
+        }
         guard let block = first.page?.source.lines.firstIndex(where: { $0.key == "spec" && $0.foldEnd != nil })
         else { throw Failure("unified YAML has no collapsible spec") }
         first.fold(block)
@@ -120,9 +126,12 @@ extension AppDelegate {
         let insertion = NSRange(location: NSMaxRange(labels), length: 0)
         first.setSelectedRange(insertion)
         first.insertText(marker, replacementRange: first.selectedRange())
-        try await wait("first keystroke creates a draft") { model()?.hasDraft == true && model()?.canPreview == true }
+        try await wait("first keystroke creates a draft") {
+            model()?.hasDraft == true && model()?.canPreview == true
+        }
         guard let draft = model(), let documentRevision = w.current?.currentDocument?.revision,
-            rendered() === first, first.selectedRange().location == insertion.location + (marker as NSString).length,
+            rendered() === first,
+            first.selectedRange().location == insertion.location + (marker as NSString).length,
             first.string == draft.yaml, draft.yaml.contains(protectedValue), draft.yaml.contains(marker),
             draft.version == alphaBefore.resourceVersion, draft.window == nil, isCurrentTab(),
             visibleWindows() == initialWindows, w.sessions[ai].documents.map(\.id) == tabOrder,
@@ -144,40 +153,91 @@ extension AppDelegate {
             throw Failure("Beta shortcut touched the Alpha YAML draft")
         }
         w.selection = alpha.id
-        try await wait("return restores the unsaved draft") { rendered()?.isEditable == true && rendered()?.string == text }
+        try await wait("return restores the unsaved draft") {
+            rendered()?.isEditable == true && rendered()?.string == text
+        }
         guard let editor = rendered(), isCurrentTab(), model() === draft, draft.hasDraft else {
             throw Failure("navigation lost the original document or draft")
         }
 
-        func previewOnly() async throws {
-            prepareSave(in: panel)
-            try await wait("server preview") { draft.phase == "preview" && draft.previewVisible }
-            let unchanged = try await readBack(alpha, uid: tab.uid)
-            guard draft.preview?.after.contains("workbench-qa: unified") == true,
-                draft.preview?.before.contains(protectedValue) == false,
-                draft.preview?.after.contains(protectedValue) == false,
-                unchanged.resourceVersion == alphaBefore.resourceVersion, !unchanged.before.contains(marker),
-                unchanged.before.contains(protectedValue), draft.confirmation.isEmpty, !draft.canSubmit,
-                rendered() === editor, isCurrentTab(), visibleWindows() == initialWindows
-            else { throw Failure("YAML save skipped preview or replaced the native editor") }
+        let policy = NSApp.activationPolicy()
+        let origin = panel.frame.origin
+        defer {
+            panel.setFrameOrigin(origin)
+            panel.orderBack(nil)
+            NSApp.setActivationPolicy(policy)
         }
-        try await previewOnly()
-        try snapshot("yaml-direct-preview")
-        draft.submit()
-        guard draft.phase == "preview", !draft.canSubmit else {
-            throw Failure("YAML submitted without the target confirmation")
-        }
-        draft.revise()
-        try await wait("return from preview to same editor") { rendered() === editor && editor.isEditable }
-        guard draft.yaml == text, editor.string == text, draft.hasDraft, draft.canPreview else {
-            throw Failure("returning from preview lost the YAML draft")
+        guard NSApp.setActivationPolicy(.regular) else { throw Failure("YAML save Lab activation") }
+        panel.center()
+        panel.orderFrontRegardless()
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        try await wait("focus the original Lab window") { NSApp.isActive && panel.isKeyWindow }
+
+        func saveShortcut() throws {
+            // Use a local AppKit event and the real menu item. Do not send a
+            // global shortcut that could touch the user's installed app.
+            guard panel.isKeyWindow, NSApp.isActive, panel.attachedSheet == nil,
+                let event = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: .command,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                    context: nil, characters: "s", charactersIgnoringModifiers: "s",
+                    isARepeat: false, keyCode: 1)
+            else { throw Failure("cannot create Lab save shortcut") }
+            NSApp.postEvent(event, atStart: false)
         }
 
-        try await previewOnly()
-        draft.confirmation = draft.target
-        guard draft.canSubmit else { throw Failure("explicit YAML confirmation was not accepted") }
-        draft.submit()
-        try await wait("confirmed Lab write") { draft.phase == "committed" }
+        // Both the menu shortcut and the toolbar button must save without
+        // showing the old preview or waiting for any user acknowledgement.
+        func pressSaveButton() async throws {
+            guard AXIsProcessTrusted(), let content = panel.contentView else {
+                // Keep the isolated self-check runnable on Macs without AX
+                // permission; the shortcut above is still exercised there.
+                prepareSave(in: panel)
+                print("SKIP YAML toolbar AX action (accessibility permission unavailable)")
+                return
+            }
+            let app = AXUIElementCreateApplication(getpid())
+            func attr(_ name: String, of item: AXUIElement) -> CFTypeRef? {
+                var value: CFTypeRef?
+                return AXUIElementCopyAttributeValue(item, name as CFString, &value) == .success ? value : nil
+            }
+            func find(_ item: AXUIElement, depth: Int = 0) -> AXUIElement? {
+                let role = attr(kAXRoleAttribute, of: item) as? String
+                guard depth < 32, role != kAXTableRole else { return nil }
+                if role == kAXButtonRole,
+                    attr(kAXIdentifierAttribute, of: item) as? String == "document.yaml.save"
+                        || (attr(kAXTitleAttribute, of: item) as? String) == "保存"
+                {
+                    return item
+                }
+                return (attr(kAXChildrenAttribute, of: item) as? [AXUIElement] ?? []).lazy.compactMap {
+                    find($0, depth: depth + 1)
+                }.first
+            }
+            try await wait("enabled original toolbar save button") {
+                content.layoutSubtreeIfNeeded()
+                guard let button = find(app) else { return false }
+                return (attr(kAXEnabledAttribute, of: button) as? Bool) == true
+            }
+            guard let button = find(app) else { throw Failure("YAML save button disappeared") }
+            _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
+        }
+
+        let before = try await readBack(alpha, uid: tab.uid)
+        guard before.resourceVersion == alphaBefore.resourceVersion, !before.before.contains(marker),
+            !draft.canSubmit, draft.preview == nil
+        else { throw Failure("unsaved YAML changed the server") }
+        try saveShortcut()
+        try saveShortcut()
+        try await wait("single shortcut commits") { draft.phase == "committed" }
+        guard !draft.previewVisible, !draft.canSubmit,
+            draft.preview?.before.contains(protectedValue) != true,
+            draft.preview?.after.contains(protectedValue) != true,
+            !draft.info.contains(protectedValue), rendered() === editor, isCurrentTab(),
+            visibleWindows() == initialWindows, panel.attachedSheet == nil
+        else { throw Failure("YAML shortcut consulted confirmation UI or replaced the editor") }
+        try snapshot("yaml-direct-save")
         let alphaAfter = try await readBack(alpha, uid: tab.uid)
         let betaAfter = try await readBack(beta, uid: betaUID)
         guard alphaAfter.resourceVersion != alphaBefore.resourceVersion, alphaAfter.before.contains(marker),
@@ -194,19 +254,45 @@ extension AppDelegate {
         let removal = (active.string as NSString).range(of: marker)
         guard removal.location != NSNotFound else { throw Failure("unified YAML fixture label was not rendered") }
         active.insertText("", replacementRange: removal)
-        try await wait("second edit after successful commit") { model()?.hasDraft == true && model()?.canPreview == true }
-        guard let restoration = model() else { throw Failure("missing YAML restoration") }
-        prepareSave(in: panel)
-        try await wait("fixture restoration preview") { restoration.phase == "preview" && restoration.previewVisible }
-        guard !restoration.canSubmit, restoration.preview?.after.contains(marker) == false else {
-            throw Failure("restoring the fixture skipped confirmation")
+        try await wait("second edit after successful commit") {
+            model()?.hasDraft == true && model()?.canPreview == true
         }
-        restoration.confirmation = restoration.target
-        restoration.submit()
-        try await wait("fixture restoration commit") { restoration.phase == "committed" }
+        guard let restoration = model() else { throw Failure("missing YAML restoration") }
+        try await pressSaveButton()
+        try await wait("fixture restoration commit from button") { restoration.phase == "committed" }
+        guard !restoration.previewVisible, !restoration.canSubmit, rendered() === editor, isCurrentTab(),
+            panel.attachedSheet == nil
+        else { throw Failure("YAML button required confirmation or replaced the editor") }
         let restored = try await readBack(alpha, uid: tab.uid)
         guard !restored.before.contains(marker), restored.before.contains(protectedValue), !w.needsQuitConfirmation
         else { throw Failure("unified YAML fixture was not restored") }
-        print("PASS one native YAML editor, direct typing, guarded refresh and close, scoped dry run and explicit commit")
+        try await wait("restored native YAML") {
+            rendered() === editor && editor.isEditable && !editor.string.contains(marker)
+        }
+
+        // A failed commit must preserve the same source draft but retire the
+        // receipt and prevent a repeated save with a stale resource version.
+        let restoredLabels = (editor.string as NSString).range(of: field)
+        guard restoredLabels.location != NSNotFound else { throw Failure("restored YAML fixture labels") }
+        editor.insertText(marker, replacementRange: NSRange(location: NSMaxRange(restoredLabels), length: 0))
+        try await wait("conflict draft") { model()?.canPreview == true }
+        guard let conflict = model() else { throw Failure("missing conflict draft") }
+        try w.simulateForCheck("write-conflict")
+        try await Task.sleep(for: .milliseconds(180))
+        try saveShortcut()
+        try await wait("conflict retained") { conflict.phase == "draft" && conflict.outdated }
+        guard conflict.hasDraft, conflict.yaml.contains(marker), !conflict.canPreview, !conflict.canSubmit,
+            conflict.preview == nil, !conflict.previewVisible, rendered() === editor, isCurrentTab()
+        else { throw Failure("failed save discarded a local draft or allowed replay") }
+        try saveShortcut()
+        try await Task.sleep(for: .milliseconds(180))
+        let rejected = try await readBack(alpha, uid: tab.uid)
+        guard rejected.resourceVersion == restored.resourceVersion, !rejected.before.contains(marker) else {
+            throw Failure("conflicted save or retry mutated the server")
+        }
+        conflict.closeNow()
+        print(
+            "PASS one native YAML editor, direct typing, native command-S and save button, one-step commit, scope and conflict protection"
+        )
     }
 }

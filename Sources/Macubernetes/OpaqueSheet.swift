@@ -53,6 +53,9 @@ struct OpaqueSheet: View {
         .onChange(of: model.dismissRequested) { _, requested in
             if requested { dismiss() }
         }
+        .onChange(of: model.phase) { _, phase in
+            if model.savesDirectly && (phase == .committed || phase == .verified) { dismiss() }
+        }
         .onAppear { if model.phase == .loading { model.begin() } }
         .onDisappear { model.invalidate() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
@@ -119,8 +122,8 @@ struct OpaqueSheet: View {
                 }.padding(16)
             }
         case .loading: pending("正在检查类型、权限和键名…")
-        case .validating: pending("正在请求服务端预览…")
-        case .sending: pending("正在提交，请勿重复操作…")
+        case .validating: pending(model.savesDirectly ? "正在校验…" : "正在请求服务端预览…")
+        case .sending: pending("正在保存…")
         case .checking: pending("正在只读核对结果…")
         case .ambiguous: status("结果待确认，请勿重新提交", "questionmark.circle")
         case .manualCheck: status("结果待确认，请手动核对原实例", "exclamationmark.triangle")
@@ -204,7 +207,7 @@ struct OpaqueSheet: View {
             Button("填写键值") { model.begin() }.buttonStyle(.borderedProminent)
                 .disabled(!OpaqueEditor.validTarget(model.namespace, model.name))
         case .draft:
-            Button("服务端预览") { model.prepare() }.buttonStyle(.borderedProminent)
+            Button(model.savesDirectly ? "保存" : "服务端预览") { model.prepare() }.buttonStyle(.borderedProminent)
                 .disabled(
                     !model.online || model.loadingCurrentValue
                         || (model.action != .delete && !model.entries.contains { $0.operation != .keep }))

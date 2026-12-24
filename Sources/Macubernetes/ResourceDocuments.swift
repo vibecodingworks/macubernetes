@@ -266,7 +266,9 @@ struct DocumentPage: View {
 
     private func yamlText(_ model: ChangeWindow?) -> Binding<String> {
         Binding {
-            guard let model, !model.editsConfigMapData, !model.isSaved, model.phase != "invalid" else {
+            guard let model, !model.editsConfigMapData, model.phase != "invalid",
+                !model.isSaved || (doc.requestPending && model.phase == "committed")
+            else {
                 return doc.body
             }
             return model.yaml
@@ -303,7 +305,10 @@ struct DocumentPage: View {
         let _ = editUpdate
         let request = key
         let editor = store.inlineChange(sessionID: s.id, documentID: doc.id)
-        let reviewing = editor.map { $0.phase != "draft" && !$0.isSaved } ?? false
+        let reviewing =
+            editor.map {
+                $0.phase != "draft" && !$0.isSaved && !["validating", "sending"].contains($0.phase)
+            } ?? false
         Group {
             if doc.isLog {
                 LogConsole(
@@ -323,14 +328,18 @@ struct DocumentPage: View {
         .onChange(of: editor?.id, initial: true) { _, _ in
             if doc.isConfigMap, let editor { showsConfigMapData = editor.editsConfigMapData }
         }
-        .onReceive(editor?.objectWillChange.eraseToAnyPublisher() ?? Empty<Void, Never>().eraseToAnyPublisher()) { _ in
+        .onReceive(editor?.objectWillChange.eraseToAnyPublisher() ?? Empty<Void, Never>().eraseToAnyPublisher()) {
+            _ in
             editUpdate &+= 1
         }
         .task(id: request) { await read(request) }
     }
 
     private func document(_ model: ChangeWindow?) -> some View {
-        let dataModel = model.flatMap { $0.editsConfigMapData && !$0.isSaved && $0.phase != "invalid" ? $0 : nil }
+        let dataModel = model.flatMap {
+            $0.editsConfigMapData && $0.phase != "invalid"
+                && (!$0.isSaved || (doc.requestPending && $0.phase == "committed")) ? $0 : nil
+        }
         let active = model.flatMap { $0.editsConfigMapData == editingData ? $0 : nil }
         return VStack(spacing: 0) {
             HStack(spacing: 9) {
@@ -338,7 +347,8 @@ struct DocumentPage: View {
                     Picker("ConfigMap 视图", selection: $showsConfigMapData) {
                         Text("数据").tag(true)
                         Text("YAML").tag(false)
-                    }.pickerStyle(.segmented).labelsHidden().fixedSize().disabled(model?.hasDraft == true)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                        .disabled(model?.hasDraft == true || model?.busy == true)
                 } else {
                     Image(systemName: "doc.text").foregroundStyle(.secondary)
                     Text(doc.customResource == nil ? doc.label : "只读 YAML").fontWeight(.medium)
@@ -347,7 +357,11 @@ struct DocumentPage: View {
                     .secondary
                 )
                 .lineLimit(1).truncationMode(.middle).help(doc.description + "\n" + doc.uid)
-                if model?.hasDraft == true {
+                if model?.phase == "validating" || model?.phase == "sending" {
+                    ProgressView().controlSize(.mini)
+                    Text(model?.phase == "validating" ? "正在校验…" : "正在保存…")
+                        .foregroundStyle(.secondary)
+                } else if model?.hasDraft == true {
                     Text("未保存").foregroundStyle(.secondary)
                 } else if model?.isSaved == true {
                     Label("已保存", systemImage: "checkmark.circle").foregroundStyle(.secondary)
@@ -368,11 +382,11 @@ struct DocumentPage: View {
                         doc.fromEarlierConnection || s.currentCustomDefinition(name: doc.name, uid: doc.uid) == nil)
                 }
                 if doc.supportsYAMLEdit {
-                    Button("保存…") { active?.prepare() }
+                    Button("保存") { active?.prepare() }
                         .buttonStyle(.borderedProminent).controlSize(.small)
                         .disabled(active?.canPreview != true)
-                        .accessibilityIdentifier("document.yaml.preview")
-                        .help("预览本次更改  ⌘S")
+                        .accessibilityIdentifier("document.yaml.save")
+                        .help("保存本次更改  ⌘S")
                 }
                 if doc.resource == "pods" {
                     Button {
@@ -412,7 +426,7 @@ struct DocumentPage: View {
                 }
                 if loading != nil { ProgressView().controlSize(.mini) }
                 IconAction("arrow.clockwise", "重新读取  ⌘R", action: reload).disabled(
-                    !s.isOnline || loading != nil)
+                    !s.isOnline || loading != nil || model?.busy == true)
             }.padding(.horizontal, 13).frame(height: 36)
             if !message.isEmpty {
                 Text(message).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
@@ -435,7 +449,8 @@ struct DocumentPage: View {
                     }
                 }.foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                YAMLWorkbench(text: yamlText(model), editable: canEdit(model, data: false),
+                YAMLWorkbench(
+                    text: yamlText(model), editable: canEdit(model, data: false),
                     rpc: store.rpc, editHint: doc.editHint, hasDraft: active?.hasDraft == true)
             }
         }.font(.system(size: 12))

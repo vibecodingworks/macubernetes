@@ -63,7 +63,7 @@ struct YAMLWorkbench: View {
                 if editable {
                     if !hasDraft {
                         Label("可编辑", systemImage: "square.and.pencil")
-                            .help(editHint ?? "直接修改 YAML。保存前会预览变更。")
+                            .help(editHint ?? "直接修改 YAML，按 ⌘S 保存。")
                     } else if validating {
                         ProgressView().controlSize(.mini)
                     } else if navigation.issue == nil {

@@ -12,9 +12,8 @@ struct SecretInlineEditor: View {
             case .loading: busy("正在检查键名和版本…")
             case .draft:
                 if let row = model.entries.first(where: { $0.key == model.focus?.key }) { draft(row) }
-            case .validating: busy("正在请求服务端预览…")
-            case .preview: preview
-            case .sending: busy("正在提交，请勿重复操作…")
+            case .validating: busy("正在校验…")
+            case .sending: busy("正在保存…")
             case .checking: busy("正在只读核对结果…")
             case .ambiguous:
                 status("结果待确认，请勿重新提交", "questionmark.circle")
@@ -24,7 +23,7 @@ struct SecretInlineEditor: View {
             case .verified: status("已核对服务端状态", "checkmark.circle")
             case .invalid: status("此操作已失效", "lock")
             case .error: status("未能完成操作", "exclamationmark.triangle")
-            case .naming: EmptyView()
+            case .naming, .preview: EmptyView()
             }
             if !model.info.isEmpty {
                 Text(model.info).font(.caption).foregroundStyle(.secondary).fixedSize(
@@ -38,6 +37,9 @@ struct SecretInlineEditor: View {
         .font(.callout)
         .controlSize(.small)
         .privacySensitive()
+        .onChange(of: model.phase) { _, phase in
+            if phase == .committed || phase == .verified { close(true) }
+        }
     }
 
     @ViewBuilder private func draft(_ row: OpaqueEntry) -> some View {
@@ -121,25 +123,6 @@ struct SecretInlineEditor: View {
         edit(&model.entries[index])
     }
 
-    private var preview: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Label("服务端预览 · 仅显示键名", systemImage: "checkmark.shield").fontWeight(.medium)
-            if let key = model.review?.updated.first {
-                HStack(spacing: 8) {
-                    Text("替换").foregroundStyle(Color.accentColor)
-                    Text(verbatim: key).monospaced().lineLimit(1).truncationMode(.middle)
-                }
-            }
-            Text(verbatim: model.profile.name + " · " + model.profile.context + " · " + model.target)
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            TextField("输入 " + model.target + " 确认", text: $model.confirmation)
-                .textFieldStyle(.roundedBorder)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("secret.key.confirmation")
-        }
-        .accessibilityIdentifier("secret.key.preview")
-    }
-
     @ViewBuilder private var actions: some View {
         HStack(spacing: 8) {
             Spacer(minLength: 0)
@@ -148,7 +131,7 @@ struct SecretInlineEditor: View {
                 Button("取消") { finish() }
             case .draft:
                 Button("取消") { finish() }.accessibilityIdentifier("secret.key.cancel")
-                Button("保存…") { model.prepare() }
+                Button("保存") { model.prepare() }
                     .buttonStyle(.borderedProminent)
                     .disabled(
                         !model.online || model.loadingCurrentValue
@@ -156,21 +139,7 @@ struct SecretInlineEditor: View {
                                 $0.key == model.focus?.key && ($0.empty || !$0.value.isEmpty)
                             }
                     )
-                    .help("检查服务端预览，确认后再提交")
                     .accessibilityIdentifier("secret.key.save")
-            case .preview:
-                Button("返回编辑") { model.revise() }
-                Button("取消") { finish() }.accessibilityIdentifier("secret.key.cancel")
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let left = max(0, (model.review?.expires ?? 0) - Int64(context.date.timeIntervalSince1970))
-                    HStack(spacing: 8) {
-                        Text("剩余 \(left) 秒").monospacedDigit().foregroundStyle(.secondary)
-                        Button("确认保存") { model.submit() }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(!model.canSubmit || left == 0)
-                            .accessibilityIdentifier("secret.key.commit")
-                    }
-                }
             case .ambiguous:
                 Button("关闭") { finish() }
                 Button("只读核对结果") { model.check() }.disabled(!model.online)

@@ -7,7 +7,7 @@ struct ChangeView: View {
         switch model.phase {
         case "sending": return "正在提交…"
         case "loading": return model.editsConfigMapData ? "正在读取键值…" : "正在读取可编辑的 YAML…"
-        case "validating": return "正在请求服务端预览…"
+        case "validating": return model.action == .apply ? "正在校验…" : "正在请求服务端预览…"
         case "checking": return "正在核对服务端状态…"
         case "preview": return "确认变更"
         case "ambiguous", "unverified": return "结果待确认"
@@ -74,7 +74,7 @@ struct ChangeView: View {
                 } else {
                     YAMLWorkbench(text: .constant(model.initial), editable: false, rpc: nil)
                 }
-            } else if let reply = model.preview {
+            } else if let reply = model.preview, model.action != .apply {
                 ReviewDiff(old: reply.before, new: reply.after) { model.previewVisible = true }
             } else if model.busy {
                 Spacer()
@@ -91,7 +91,7 @@ struct ChangeView: View {
                 if !model.info.isEmpty && (model.phase == "draft" || model.preview != nil) {
                     Text(model.info).font(.callout).textSelection(.enabled).lineLimit(4).help(model.info)
                 }
-                if model.phase == "preview" {
+                if model.phase == "preview", model.action != .apply {
                     if model.action == .delete {
                         Toggle("我已核对目标及恢复方案，确认删除此工作负载", isOn: $model.deletionAcknowledged)
                     }
@@ -108,16 +108,15 @@ struct ChangeView: View {
                             if model.outdated {
                                 Button("重新读取…") { model.reloadDocument() }
                             } else {
-                                Text("保存前会校验改动并显示差异").foregroundStyle(.secondary).font(.callout)
-                                Button("保存…") { model.prepare() }.buttonStyle(.borderedProminent)
-                                    .disabled(!model.canPreview).help("预览本次更改  ⌘S")
-                                    .accessibilityIdentifier("document.yaml.preview")
+                                Button("保存") { model.prepare() }.buttonStyle(.borderedProminent)
+                                    .disabled(!model.canPreview).help("保存本次更改  ⌘S")
+                                    .accessibilityIdentifier("document.yaml.save")
                             }
                         } else {
                             Button("服务端预览") { model.prepare() }.buttonStyle(.borderedProminent).disabled(
                                 !model.canPreview)
                         }
-                    case "preview":
+                    case "preview" where model.action != .apply:
                         Button("返回编辑") { model.revise() }
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             let remaining =
@@ -126,7 +125,7 @@ struct ChangeView: View {
                                 Text(remaining > 0 ? "预览剩余 \(remaining) 秒" : "预览已过期").monospacedDigit()
                                     .foregroundStyle(.secondary)
                                 Button(
-                                    model.action == .delete ? "删除" : model.action == .apply ? "确认保存" : "提交变更",
+                                    model.action == .delete ? "删除" : "提交变更",
                                     role: model.action == .delete ? .destructive : nil
                                 ) {
                                     model.submit()

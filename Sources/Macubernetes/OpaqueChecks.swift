@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Combine
 import SwiftUI
 
 extension AppDelegate {
@@ -145,6 +146,38 @@ extension AppDelegate {
             throw Failure("Secret creation")
         }
         try await checkSecretInlineUI(item, profile: profile)
+        let rejected = try open(.edit, item)
+        try await wait(rejected, .draft)
+        let beforeRejected = rejected.version
+        rejected.entries[0].choose(.update)
+        rejected.entries[0].value = "not-committed"
+        try w.simulateForCheck("secret-mutated")
+        try await Task.sleep(for: .milliseconds(180))
+        var rejectedPhases: [OpaqueEditor.Phase] = []
+        let rejectedObserver = rejected.$phase.sink { rejectedPhases.append($0) }
+        rejected.prepare()
+        try await wait(rejected, .error)
+        w.simulate(.normal)
+        try await Task.sleep(for: .milliseconds(180))
+        let afterRejected = try await ExplicitReveal.request(item, client: client, profile: profile)
+        rejectedObserver.cancel()
+        guard rejectedPhases == [.draft, .validating, .error],
+            rejected.review == nil, rejected.entries.isEmpty, afterRejected.resourceVersion == beforeRejected
+        else { throw Failure("rejected Secret dry run reached submission") }
+
+        let canceled = try open(.edit, item)
+        try await wait(canceled, .draft)
+        canceled.entries[0].choose(.update)
+        canceled.entries[0].value = "not-committed"
+        canceled.prepare()
+        canceled.requestClose()
+        try await Task.sleep(for: .milliseconds(180))
+        let afterCanceled = try await ExplicitReveal.request(item, client: client, profile: profile)
+        guard canceled.phase == .invalid, canceled.dismissRequested, canceled.review == nil,
+            canceled.entries.isEmpty, afterCanceled.resourceVersion == beforeRejected
+        else { throw Failure("canceled Secret dry run reached submission") }
+        print("PASS canceled and rejected Secret dry runs leave the resource version unchanged")
+
         let edit = try open(.edit, item)
         try await wait(edit, .draft)
         guard edit.entries.map(\.key) == ["first", "second"],
@@ -154,20 +187,18 @@ extension AppDelegate {
         edit.entries[0].value = "next-synthetic"
         edit.entries[1].choose(.remove)
         edit.entries.append(OpaqueEntry(key: "third", empty: true))
-        edit.prepare()
-        try await wait(edit, .preview)
-        guard edit.review?.added == ["third"], edit.review?.updated == ["first"],
-            edit.review?.removed == ["second"]
-        else { throw Failure("Secret preview keys") }
         w.simulate(.unknown)
         try await Task.sleep(for: .milliseconds(180))
-        edit.confirmation = edit.target
+        var editPhases: [OpaqueEditor.Phase] = []
+        let editObserver = edit.$phase.sink { editPhases.append($0) }
+        edit.prepare()
+        edit.prepare()
         edit.submit()
-        edit.requestClose()
-        guard !edit.dismissRequested, applicationShouldTerminate(NSApp) == .terminateCancel else {
-            throw Failure("quit during Secret submission")
-        }
         try await wait(edit, .ambiguous)
+        editObserver.cancel()
+        guard editPhases == [.draft, .validating, .sending, .ambiguous], edit.confirmation.isEmpty,
+            edit.review?.added == ["third"], edit.review?.updated == ["first"], edit.review?.removed == ["second"]
+        else { throw Failure("Secret one-click save or dry-run receipt keys") }
         edit.requestClose()
         w.requestConnection(profile.id)
         guard !edit.dismissRequested, edit.review != nil, !edit.canSubmit, edit.entries.isEmpty,
@@ -194,12 +225,9 @@ extension AppDelegate {
         guard interrupted.entries.first?.key == "first" else { throw Failure("Secret re-read") }
         interrupted.entries[0].choose(.update)
         interrupted.entries[0].value = "final-synthetic"
-        interrupted.prepare()
-        try await wait(interrupted, .preview)
         w.simulate(.unknown)
         try await Task.sleep(for: .milliseconds(180))
-        interrupted.confirmation = interrupted.target
-        interrupted.submit()
+        interrupted.prepare()
         try await wait(interrupted, .ambiguous)
         w.simulate(.normal)
         interrupted.check()
@@ -230,12 +258,9 @@ extension AppDelegate {
         try await wait(denied, .draft)
         denied.entries[0].choose(.update)
         denied.entries[0].value = "changed-synthetic"
-        denied.prepare()
-        try await wait(denied, .preview)
         w.simulate(.unknown)
         try await Task.sleep(for: .milliseconds(180))
-        denied.confirmation = denied.target
-        denied.submit()
+        denied.prepare()
         try await wait(denied, .ambiguous)
         try w.simulateForCheck("reveal-forbidden")
         try await Task.sleep(for: .milliseconds(180))
@@ -276,13 +301,14 @@ extension AppDelegate {
         else { throw Failure("focused Secret editor loaded the wrong value") }
         let multiline = "first line\n第二行\n"
         focused.entries[0].value = multiline
+        var focusedPhases: [OpaqueEditor.Phase] = []
+        let focusedObserver = focused.$phase.sink { focusedPhases.append($0) }
         focused.prepare()
-        try await wait(focused, .preview)
-        guard focused.review?.updated == ["first"], focused.review?.removed.isEmpty == true, !focused.canSubmit
-        else { throw Failure("focused Secret preview") }
-        focused.confirmation = focused.target
-        focused.submit()
         try await wait(focused, .committed)
+        focusedObserver.cancel()
+        guard focusedPhases == [.draft, .validating, .sending, .committed], focused.entries.isEmpty,
+            focused.review == nil, focused.confirmation.isEmpty, !focused.canSubmit
+        else { throw Failure("focused Secret one-click save retained values or waited for confirmation") }
         let updated = try await ExplicitReveal.request(item, client: client, profile: profile)
         guard let updatedVersion = updated.resourceVersion, updatedVersion != version,
             updated.keys == ["first", "third"]
@@ -290,7 +316,7 @@ extension AppDelegate {
         let value = try await ExplicitReveal.request(
             item, target: SecretKeyTarget(key: "first", version: updatedVersion), client: client, profile: profile)
         guard value.values?.first?.value == multiline else { throw Failure("multiline Secret readback") }
-        print("PASS focused Secret editing, explicit prefill, key-only preview and multiline readback")
+        print("PASS focused Secret editing, explicit prefill, direct save and multiline readback")
         guard
             let detached = OpaqueEditor(
                 store: w, action: .edit, scope: "default", item: item,
@@ -299,12 +325,9 @@ extension AppDelegate {
         detached.begin()
         try await wait(detached, .draft)
         detached.entries[0].value = "detached-synthetic"
-        detached.prepare()
-        try await wait(detached, .preview)
         w.simulate(.unknown)
         try await Task.sleep(for: .milliseconds(180))
-        detached.confirmation = detached.target
-        detached.submit()
+        detached.prepare()
         try await wait(detached, .ambiguous)
         detached.detachInline()
         guard detached.phase == .manualCheck, detached.inlineDetached, detached.entries.isEmpty,
@@ -397,7 +420,9 @@ extension AppDelegate {
         func textArea(in view: NSView) -> NSTextView? {
             if let text = view as? NSTextView, text.isEditable, !text.isFieldEditor,
                 text.window === panel, !text.isHiddenOrHasHiddenAncestor
-            { return text }
+            {
+                return text
+            }
             return view.subviews.lazy.compactMap { textArea(in: $0) }.first
         }
         guard NSApp.setActivationPolicy(.regular) else { throw Failure("Secret Lab activation") }
@@ -441,26 +466,35 @@ extension AppDelegate {
         input.insertText(replacement, replacementRange: NSRange(location: 0, length: input.string.utf16.count))
         try await until("native multiline input") { textArea(in: content)?.string == replacement }
         try await press("secret.key.save")
-        try await until("inline Secret preview awaits explicit confirmation") {
-            guard let confirm = find("secret.key.commit", in: app) else { return false }
-            return panel.attachedSheet == nil && attr(kAXEnabledAttribute, confirm) as? Bool == false
-                && textArea(in: content) == nil
+        try await until("one-click Secret save returns to the key list") {
+            guard let pencil = find("secret.key.edit.first", in: app) else { return false }
+            return panel.attachedSheet == nil && w.secretWriter == nil && textArea(in: content) == nil
+                && attr(kAXEnabledAttribute, pencil) as? Bool != false
+                && find("secret.key.saved", in: app) != nil
         }
-        try snapshot("secret-inline-preview")
+        try snapshot("secret-inline-saved")
+        let saved = try await ExplicitReveal.request(item, client: client, profile: profile)
+        guard let version = saved.resourceVersion, version != before.resourceVersion, saved.keys == before.keys
+        else { throw Failure("Secret UI save identity or unchanged key set") }
+        let value = try await ExplicitReveal.request(
+            item, target: SecretKeyTarget(key: "first", version: version), client: client, profile: profile)
+        guard value.values?.first?.value == replacement else { throw Failure("Secret UI save readback") }
+        try await press("secret.key.edit.first")
+        try await until("blank editor after save") { textArea(in: content)?.string.isEmpty == true }
         try await press("secret.key.cancel")
         try await until("inline editor canceled") {
             guard let pencil = find("secret.key.edit.first", in: app) else { return false }
             return w.secretWriter == nil && attr(kAXEnabledAttribute, pencil) as? Bool != false
-                && find("secret.key.commit", in: app) == nil
+                && textArea(in: content) == nil
         }
         try await press("secret.key.edit.first")
         try await until("inline editor reopened") { textArea(in: content)?.string.isEmpty == true }
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: panel)
         try await until("inline input cleared on focus loss") { textArea(in: content) == nil }
         let after = try await ExplicitReveal.request(item, client: client, profile: profile)
-        guard before.resourceVersion == after.resourceVersion, before.keys == after.keys else {
-            throw Failure("Secret UI dry run or cancel mutated fixture")
+        guard saved.resourceVersion == after.resourceVersion, saved.keys == after.keys else {
+            throw Failure("Secret UI cancel or focus loss mutated fixture")
         }
-        print("PASS Secret row pencil, explicit prefill, in-window preview, cancel and focus loss")
+        print("PASS Secret row pencil, explicit prefill, one-click save/readback, cancel and focus loss")
     }
 }

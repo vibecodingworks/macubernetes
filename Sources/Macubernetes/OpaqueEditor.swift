@@ -120,6 +120,7 @@ struct OpaqueReply: Decodable {
     }
 
     var target: String { namespace + "/" + name }
+    var savesDirectly: Bool { action == .edit }
     var busy: Bool { [.loading, .validating, .sending, .checking].contains(phase) }
     var awaitingResult: Bool { [.sending, .checking, .ambiguous, .manualCheck].contains(phase) }
     var matches: Bool {
@@ -131,7 +132,7 @@ struct OpaqueReply: Decodable {
     }
     var online: Bool { matches && owner?.current?.isOnline == true }
     var canSubmit: Bool {
-        guard phase == .preview, online, let review, !review.token.isEmpty else { return false }
+        guard !savesDirectly, phase == .preview, online, let review, !review.token.isEmpty else { return false }
         return confirmation == target && (action != .delete || understood)
             && Date().timeIntervalSince1970 < Double(review.expires)
     }
@@ -292,7 +293,7 @@ struct OpaqueReply: Decodable {
         if !online { invalidate() }
     }
 
-    private func perform(_ command: String) {
+    private func perform(_ command: String, validatedEdits: [[String: String]]? = nil) {
         guard online else {
             invalidate()
             return
@@ -301,11 +302,17 @@ struct OpaqueReply: Decodable {
         let checking = command == "checkSecret"
         let loading = command == "secretKeys"
         if sending, let pending = owner?.secretWriter, pending !== self, pending.awaitingResult {
+            if validatedEdits != nil {
+                review = nil
+                phase = .draft
+            }
             info = "请先核对 " + pending.profile.name + " 中的上一笔 Secret 变更。"
             return
         }
         var changes = [[String: String]]()
-        if !loading && !checking {
+        if let validatedEdits {
+            changes = validatedEdits
+        } else if !loading && !checking {
             do { changes = try edits() } catch {
                 info = error.localizedDescription
                 return
@@ -313,9 +320,12 @@ struct OpaqueReply: Decodable {
         }
         phase = sending ? .sending : checking ? .checking : loading ? .loading : .validating
         info = ""
-        let typed = confirmation
+        // An existing Secret saves on the first click. The engine still binds the
+        // receipt to the exact target and the same edits that passed dry-run.
+        let confirmedTarget = validatedEdits == nil ? confirmation : target
         if sending {
             owner?.secretWriter = self
+            dispatched = false
             clearInputs()
         }
         task = Task { [weak self] in
@@ -331,7 +341,7 @@ struct OpaqueReply: Decodable {
                     body["resourceVersion"] = version
                     if !checking { body["edits"] = changes }
                     if sending || checking { body["token"] = review?.token }
-                    if sending { body["confirmation"] = typed }
+                    if sending { body["confirmation"] = confirmedTarget }
                 }
                 let input = try await profile.scopedPayload(body)
                 try Task.checkCancellation()
@@ -347,7 +357,7 @@ struct OpaqueReply: Decodable {
                     return
                 }
                 let reply = try JSONDecoder().decode(OpaqueReply.self, from: Data(raw.utf8))
-                accept(reply)
+                accept(reply, edits: changes)
             } catch {
                 guard !Task.isCancelled else { return }
                 guard online else {
@@ -368,7 +378,7 @@ struct OpaqueReply: Decodable {
         }
     }
 
-    private func accept(_ result: OpaqueReply) {
+    private func accept(_ result: OpaqueReply, edits: [[String: String]]) {
         // A verification GET is the only remaining use for a spent receipt.
         // Don't keep old key names when that read is denied or its binding expires.
         if phase == .checking, ["rbac", "stale"].contains(result.stage) {
@@ -394,7 +404,8 @@ struct OpaqueReply: Decodable {
             return
         case (.validating, "preview") where !result.token.isEmpty:
             func names(_ op: OpaqueEntry.Operation) -> [String] {
-                entries.filter { $0.operation == op }.map(\.key).sorted()
+                if op == .keep { return entries.filter { $0.operation == .keep }.map(\.key).sorted() }
+                return edits.filter { $0["operation"] == op.rawValue }.compactMap { $0["key"] }.sorted()
             }
             guard result.added.sorted() == names(.add), result.updated.sorted() == names(.update),
                 result.removed.sorted() == (action == .delete ? names(.keep) : names(.remove)),
@@ -405,6 +416,10 @@ struct OpaqueReply: Decodable {
                 return
             }
             review = result
+            if savesDirectly {
+                perform("commitSecret", validatedEdits: edits)
+                return
+            }
             phase = .preview
             let delay = min(121, Double(result.expires) - Date().timeIntervalSince1970)
             expiry = Task { [weak self] in

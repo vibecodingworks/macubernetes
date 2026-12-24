@@ -61,7 +61,9 @@ extension AppDelegate {
                         || [kAXTitleAttribute, kAXDescriptionAttribute].contains(where: {
                             (attribute($0, element) as? String) == "编辑 region"
                         })
-                { return element }
+                {
+                    return element
+                }
                 return (attribute(kAXChildrenAttribute, element) as? [AXUIElement] ?? []).lazy.compactMap {
                     find(id, $0, depth: depth + 1)
                 }.first
@@ -69,7 +71,9 @@ extension AppDelegate {
             func valueEditor(_ view: NSView) -> NSTextView? {
                 if let text = view as? NSTextView, text.isEditable, !text.isFieldEditor,
                     text.window === window, !text.isHiddenOrHasHiddenAncestor, text.string == "local"
-                { return text }
+                {
+                    return text
+                }
                 return view.subviews.lazy.compactMap(valueEditor).first
             }
             try await until("find the region row pencil") {
@@ -186,27 +190,34 @@ extension AppDelegate {
                 try w.simulateForCheck("write-invalid")
                 try await Task.sleep(for: .milliseconds(180))
                 prepareSave(in: panel)
-                try await until("preserve draft after server validation failure") { m.phase == "draft" && !m.info.isEmpty }
+                try await until("preserve draft after server validation failure") {
+                    m.phase == "draft" && !m.info.isEmpty
+                }
                 guard m.hasDraft, m.canPreview, m.yaml.contains(to), betaEditor.yaml == betaYAML,
                     m.preview == nil, !m.canSubmit
                 else { throw Failure("ConfigMap validation rejected or changed the wrong draft") }
                 w.simulate(.normal)
                 try await Task.sleep(for: .milliseconds(180))
             }
-            prepareSave(in: panel)
-            try await until("render the YAML preview") { m.phase == "preview" && m.previewVisible }
             let before = try await readEditable(alpha, tab)
-            guard before.state == "loaded", before.before.contains(from), let preview = m.preview,
-                preview.after.contains(to), !m.canSubmit,
-                protectedValues.allSatisfy({ !preview.before.contains($0) && !preview.after.contains($0) })
-            else { throw Failure("ConfigMap write preview included protected values or skipped confirmation") }
+            guard before.state == "loaded", before.before.contains(from), !m.canSubmit, m.preview == nil
+            else { throw Failure("ConfigMap draft changed the server before saving") }
+            prepareSave(in: panel)
+            prepareSave(in: panel)
+            try await until("commit YAML") { m.phase == "committed" }
+            guard !m.previewVisible, !m.canSubmit,
+                protectedValues.allSatisfy({
+                    m.preview?.before.contains($0) != true && m.preview?.after.contains($0) != true
+                        && !m.info.contains($0)
+                })
+            else { throw Failure("ConfigMap save required confirmation or exposed protected values") }
             if !restore {
-                try await Task.sleep(for: .milliseconds(210))
+                try await until("return to YAML") {
+                    YAMLTextView.inWindow(panel)?.isEditable == true
+                        && YAMLTextView.inWindow(panel)?.string.contains(to) == true
+                }
                 try snapshot("configmap-save", panel.contentView)
             }
-            m.confirmation = m.target
-            m.submit()
-            try await until("commit YAML") { m.phase == "committed" }
             let after = try await readEditable(alpha, tab)
             guard after.state == "loaded", after.resourceVersion != before.resourceVersion,
                 after.before.contains(to), !after.before.contains(from), hasFullConfigMap(after.before)
@@ -238,17 +249,22 @@ extension AppDelegate {
                 try await Task.sleep(for: .milliseconds(210))
                 try snapshot("configmap-data-edit", window?.contentView)
             }
-            prepareSave(in: window!)
-            try await until("render the key preview") { m.phase == "preview" && m.previewVisible }
             let before = try await readEditable(alpha, tab, fullDocument: false)
-            guard before.configMap?.text["region"] == (value == text ? "local" : text), !m.canSubmit,
-                let preview = m.preview,
-                protectedValues.allSatisfy({ !preview.before.contains($0) && !preview.after.contains($0) })
-            else { throw Failure("ConfigMap key preview wrote, exposed protected data, or skipped confirmation") }
-            m.confirmation = m.target
-            m.submit()
+            guard before.configMap?.text["region"] == (value == text ? "local" : text),
+                !m.canSubmit, m.preview == nil
+            else { throw Failure("ConfigMap key draft changed the server before saving") }
+            prepareSave(in: window!)
+            prepareSave(in: window!)
             try await until("commit the key draft") { m.phase == "committed" }
-            try await until("read back the saved key") { w.sessions[0].currentDocument?.configMap?.text["region"] == value }
+            guard !m.previewVisible, !m.canSubmit,
+                protectedValues.allSatisfy({
+                    m.preview?.before.contains($0) != true && m.preview?.after.contains($0) != true
+                        && !m.info.contains($0)
+                })
+            else { throw Failure("ConfigMap key save required confirmation or exposed protected values") }
+            try await until("read back the saved key") {
+                w.sessions[0].currentDocument?.configMap?.text["region"] == value
+            }
         }
         print(
             "PASS ConfigMap key-value and full YAML in the original tab, protected fields rejected on write, multiline readback and restore"
@@ -388,6 +404,8 @@ extension AppDelegate {
         guard !other.error.isEmpty else { throw Failure("UID separation") }
         w.selection = "tunnel"
         try await refresh(0, doc.id)
+        w.sessions[0].route = .deployments
+        w.sessions[0].catalog[.deployments, default: CatalogListing()].search = "api-gateway"
         w.sessions[0].selectedTab = doc.id
         let apply = try open(.apply)
         try await wait(apply, "draft")
@@ -410,21 +428,29 @@ extension AppDelegate {
         }
         print("PASS local YAML lint and duplicate key feedback")
         editor.insertText("replicas: 2", replacementRange: (editor.string as NSString).range(of: "replicas: 4"))
-        prepareSave(in: editorWindow)
-        try await wait(apply, "preview")
-        guard let preview = apply.preview, preview.after.contains("replicas: 2"),
-            !preview.before.contains(deploymentCanary), !preview.after.contains(deploymentCanary)
-        else { throw Failure("Deployment write preview included protected data or omitted the change") }
-        try snapshot("deployment-save", editorWindow.contentView)
-        w.sessions[0].route = .deployments
-        w.sessions[0].catalog[.deployments, default: CatalogListing()].search = "api-gateway"
+        guard apply.hasDraft, apply.canPreview, w.current?.currentDocument?.id == doc.id else {
+            throw Failure("Deployment edit lost the current tab")
+        }
         let oldRevision = w.sessions[0].catalog[.deployments]?.revision
-        apply.confirmation = apply.target
-        apply.submit()
+        prepareSave(in: editorWindow)
+        prepareSave(in: editorWindow)
         try await wait(apply, "committed")
+        guard !apply.previewVisible, !apply.canSubmit, !apply.info.contains(deploymentCanary),
+            apply.preview?.before.contains(deploymentCanary) != true,
+            apply.preview?.after.contains(deploymentCanary) != true,
+            let unchangedEditor = YAMLTextView.inWindow(editorWindow), unchangedEditor === editor
+        else { throw Failure("Deployment save opened confirmation or replaced the editor") }
+        try await Task.sleep(for: .milliseconds(200))
+        try snapshot("deployment-save", editorWindow.contentView)
         apply.closeNow()
+        // The resource list reloads when navigated to, while the saved YAML tab stays open.
+        w.sessions[0].selectedTab = nil
         for _ in 0..<40 {
-            if w.sessions[0].catalog[.deployments]?.filtered.count == 1 { break }
+            if let listing = w.sessions[0].catalog[.deployments], listing.revision != oldRevision,
+                listing.search == "api-gateway", listing.filtered.count == 1
+            {
+                break
+            }
             try await Task.sleep(for: .milliseconds(80))
         }
         guard let listing = w.sessions[0].catalog[.deployments], listing.revision != oldRevision,

@@ -34,14 +34,22 @@ extension AppDelegate {
         defer { editor.closeNow() }
         try await wait("editor") { editor.phase == "draft" }
         editor.yaml = editor.yaml.replacingOccurrences(of: "team: platform", with: "team: rotated")
-        editor.prepare()
-        try await wait("preview") { editor.phase == "preview" && editor.previewVisible }
-        editor.confirmation = editor.target
-        guard let preview = editor.preview, editor.canSubmit else { throw Failure("rotation preview") }
+        guard editor.hasDraft, editor.canPreview else { throw Failure("rotation draft") }
+        // Obtain a real engine receipt without driving the UI's one-step save.
+        // The actual editor must keep its unsaved text during this read-only test.
+        let input = try await original.profile.scopedPayload([
+            "resource": doc.resource, "namespace": doc.namespace, "name": doc.name, "uid": doc.uid,
+            "action": "apply", "resourceVersion": editor.version,
+            "fullDocument": true, "yaml": editor.yaml,
+        ])
+        let raw = try await rpc.call("previewMutation", input, timeout: 8)
+        let preview = try JSONDecoder().decode(ChangeReply.self, from: Data(raw.utf8))
+        guard preview.state == "preview", !preview.token.isEmpty, editor.phase == "draft", editor.hasDraft
+        else { throw Failure("rotation fixture preview") }
         let commit = try await original.profile.scopedPayload([
             "resource": doc.resource, "namespace": doc.namespace, "name": doc.name, "uid": doc.uid,
             "action": "apply", "resourceVersion": preview.resourceVersion,
-            "token": preview.token, "confirmation": editor.target,
+            "token": preview.token, "confirmation": editor.target, "fullDocument": true,
         ])
         try Data("synthetic-lab-rotated".utf8).write(to: token, options: .atomic)
         try await wait("replacement watch") {
@@ -53,7 +61,7 @@ extension AppDelegate {
             editor.preview == nil, !editor.canSubmit, editor.yaml.isEmpty,
             w.sessions[1].isOnline, w.sessions[1].connectionEpoch == beta
         else { throw Failure("credential rotation retained protected state or broke Beta") }
-        // A delayed confirmation already queued by the old UI must fail in the engine, too.
+        // A previously issued receipt must fail in the engine after credential rotation.
         let result = try await rpc.call("commitMutation", commit, timeout: 8)
         let reply = try JSONDecoder().decode(ChangeReply.self, from: Data(result.utf8))
         let readback = try await doc.read(current.profile, via: rpc)

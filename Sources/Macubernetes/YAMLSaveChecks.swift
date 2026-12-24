@@ -49,7 +49,7 @@ extension AppDelegate {
             let doc = store.sessions[0].documents.first(where: { $0.resource == "pods" && !$0.isLog }),
             doc.canEditYAML, doc.name == "api-gateway-91d23",
             let fileMenu = NSApp.mainMenu?.items.first(where: { $0.submenu?.title == "集群" })?.submenu,
-            let saveItem = fileMenu.item(withTitle: "保存 YAML…"), saveItem.action == #selector(saveYAML),
+            let saveItem = fileMenu.item(withTitle: "保存"), saveItem.action == #selector(saveYAML),
             saveItem.keyEquivalent == "s", saveItem.keyEquivalentModifierMask == .command
         else { throw Failure("Pod editing unavailable") }
         let original = store.selection
@@ -146,27 +146,34 @@ extension AppDelegate {
             prepareSave(in: panel)
             guard m.phase == "draft", m.hasDraft else { throw Failure("Beta shortcut touched the Alpha draft") }
             store.selection = "tunnel"
-            prepareSave(in: panel)
-            try await wait("dry run") { m.phase == "preview" && m.previewVisible }
             let unchanged = try await doc.read(m.profile, via: rpc)
             guard unchanged.text.contains(from), hasFullPod(unchanged.text), !m.canSubmit,
-                let preview = m.preview, preview.after.contains(to),
-                !preview.before.contains(podCanary), !preview.after.contains(podCanary)
-            else { throw Failure("Pod write preview included protected values or changed the object") }
+                m.preview == nil
+            else { throw Failure("Pod draft changed the server before saving") }
             if restore {
-                // Lose only the response to the restoration, then return a new UID on verification.
+                // Dry-run still succeeds. Only the response to the actual restoration is lost.
                 store.simulate(.unknown)
                 try await Task.sleep(for: .milliseconds(180))
-            } else {
-                try await Task.sleep(for: .milliseconds(220))
-                try snapshot("pod-save", panel.contentView)
             }
             guard let log = store.sessions[0].documents.first(where: { $0.isLog && $0.uid == doc.uid }) else {
                 throw Failure("Pod log tab missing")
             }
-            m.confirmation = m.target
-            m.submit()
-            try await wait("save") { m.phase == (restore ? "ambiguous" : "committed") }
+            prepareSave(in: panel)
+            guard m.busy, m.phase != "preview", !m.previewVisible, !m.canSubmit else {
+                throw Failure("Pod save did not start a direct transaction")
+            }
+            prepareSave(in: panel)  // Repeated shortcut must not dispatch a second write.
+            try await wait("single save") { m.phase == (restore ? "ambiguous" : "committed") }
+            guard !m.previewVisible, !m.canSubmit, !m.info.contains(podCanary),
+                m.preview?.before.contains(podCanary) != true, m.preview?.after.contains(podCanary) != true
+            else { throw Failure("Pod save required confirmation or exposed protected values") }
+            if !restore {
+                try await wait("return to the YAML editor") {
+                    YAMLTextView.inWindow(panel)?.isEditable == true
+                        && YAMLTextView.inWindow(panel)?.string.contains(to) == true
+                }
+                try snapshot("pod-save", panel.contentView)
+            }
             guard let i = store.sessions[0].documents.firstIndex(where: { $0.id == doc.id }) else {
                 throw Failure("Pod tab lost after save")
             }
@@ -176,6 +183,7 @@ extension AppDelegate {
                 m.check()
                 try await wait("replaced verification target") { !m.busy }
                 m.check()
+                m.prepare()
                 m.submit()
                 guard m.phase == "invalid", m.awaitingResult, !m.canSubmit, !m.hasDraft,
                     m.preview == nil, m.yaml.isEmpty, m.initial.isEmpty, m.confirmation.isEmpty,
@@ -217,7 +225,7 @@ extension AppDelegate {
             }
         }
         print(
-            "PASS SSH Pod YAML edits in the original tab and window, indent, command-S preview, protected tab close, pinned save and restore"
+            "PASS SSH Pod YAML edits in the original tab and window, indent, one-step save, protected tab close, pinned save and restore"
         )
     }
 }

@@ -477,6 +477,7 @@ private struct SecretPanel: View {
     @LocalState private var editable = false
     @LocalState private var error = ""
     @LocalState private var reloadID = UUID()
+    @LocalState private var saved = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -487,6 +488,11 @@ private struct SecretPanel: View {
                 }
                 Text(verbatim: item.group).foregroundStyle(.secondary).truncationMode(.middle)
                 Spacer()
+                if saved && error.isEmpty {
+                    Label("已保存", systemImage: "checkmark.circle")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("secret.key.saved")
+                }
                 Button("刷新键列表", systemImage: "arrow.clockwise") {
                     if let inlineEditor {
                         inlineEditor.requestClose()
@@ -524,6 +530,7 @@ private struct SecretPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, 14).padding(.vertical, 9)
         .task(id: reloadID) { await loadKeys() }
+        .onChange(of: inlineEditor?.id) { _, id in if id != nil { saved = false } }
     }
 
     private func row(_ key: String) -> some View {
@@ -559,6 +566,7 @@ private struct SecretPanel: View {
             .labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.small)
             if let inlineEditor, editing {
                 SecretInlineEditor(model: inlineEditor) { reload in
+                    saved = inlineEditor.phase == .committed || inlineEditor.phase == .verified
                     endEdit()
                     if reload { reloadID = UUID() }
                 }.id(inlineEditor.id)

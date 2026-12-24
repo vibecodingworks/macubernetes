@@ -41,7 +41,7 @@ extension Workspace {
     func connectionWarning(_ action: String, affecting includes: (Profile) -> Bool) -> NSAlert? {
         let windows = changes.values.filter { includes($0.profile) }
         let secret = secretWriter.flatMap { includes($0.profile) ? $0 : nil }
-        let sending = windows.contains { $0.phase == "sending" } || secret?.phase == .sending
+        let sending = windows.contains(where: \.saving) || secret?.phase == .sending
         let drafts = windows.filter(\.hasDraft)
         let receipts = windows.filter { $0.awaitingResult && $0.preview != nil }
         let secretReceipt = secret?.awaitingResult == true && secret?.review != nil
@@ -84,10 +84,11 @@ extension Workspace {
 
     func canStageDocument(_ session: Session, _ doc: ResourceDocument) -> Bool {
         let current = inlineChange(sessionID: session.id, documentID: doc.id)
-        return (current != nil || changes.count < 8) && !changes.values.contains {
-            $0.profile.id == session.id && $0.uid == doc.uid && $0 !== current
-                && (!$0.terminal || $0.awaitingResult)
-        }
+        return (current != nil || changes.count < 8)
+            && !changes.values.contains {
+                $0.profile.id == session.id && $0.uid == doc.uid && $0 !== current
+                    && (!$0.terminal || $0.awaitingResult)
+            }
     }
 
     var detachedInlineChanges: [ChangeWindow] {
@@ -102,7 +103,7 @@ extension Workspace {
         let editors = ids.compactMap { inlineChange(sessionID: sessionID, documentID: $0) }
         // Confirm every editor before discarding anything. Closing the other tabs
         // is atomic from the user's perspective if they choose to keep a draft.
-        guard editors.allSatisfy({ $0.mayClose() }), editors.allSatisfy({ $0.phase != "sending" }),
+        guard editors.allSatisfy({ $0.mayClose() }), editors.allSatisfy({ !$0.saving }),
             let i = sessions.firstIndex(where: { $0.id == sessionID })
         else { return false }
         for editor in editors { editor.closeNow() }
@@ -236,6 +237,7 @@ extension Workspace {
     private var closed = false
     var target: String { namespace + "/" + name }
     var busy: Bool { ["loading", "validating", "sending", "checking"].contains(phase) }
+    var saving: Bool { phase == "sending" || (action == .apply && phase == "validating") }
     var terminal: Bool { ["committed", "verified", "invalid", "error"].contains(phase) }
     var isSaved: Bool { phase == "committed" || phase == "verified" }
     var canDiscardCleanDraft: Bool { (phase == "draft" || isSaved) && !hasDraft && !awaitingResult }
@@ -252,7 +254,7 @@ extension Workspace {
         }
     }
     var canSubmit: Bool {
-        phase == "preview" && previewVisible && preview?.token.isEmpty == false
+        action != .apply && phase == "preview" && previewVisible && preview?.token.isEmpty == false
             && confirmation == target && (action != .delete || deletionAcknowledged)
             && Date().timeIntervalSince1970 < Double(preview?.expires ?? 0)
     }
@@ -322,7 +324,10 @@ extension Workspace {
         return alert.runModal() == .alertSecondButtonReturn
     }
     func mayClose() -> Bool {
-        guard phase != "sending" else { return false }
+        // A one-click YAML save performs dry-run and commit in one transaction.
+        // Do not allow a close event to enter an AppKit alert while that transaction
+        // is moving from validation to the write request.
+        guard !saving else { return false }
         if awaitingResult { return confirmPendingChangeClose(hasReceipt: preview != nil) }
         return confirmDiscard("关闭")
     }
@@ -410,33 +415,35 @@ extension Workspace {
         let checking = operation == "checkMutation"
         validate(owner.sessions)
         guard phase != "invalid" else { return }
+        // Capture the exact values accepted by this click before another UI event can run.
+        var request: [String: any Sendable] = [
+            "resource": resource, "namespace": namespace, "name": name, "uid": uid,
+            "action": action.rawValue, "resourceVersion": version,
+        ]
+        if action == .apply && !editsConfigMapData { request["fullDocument"] = true }
+        if sending || checking {
+            request["token"] = preview?.token ?? ""
+            request["confirmation"] = confirmation
+        } else if operation == "previewMutation" {
+            if action == .scale { request["replicas"] = Int(replicas) }
+            if editsConfigMapData {
+                guard let values = configMapDraft?.values else { return }
+                request["configMapData"] = values
+            } else if action == .apply {
+                request["yaml"] = yaml
+            }
+        }
+        let input = request
         if sending { dispatched = false }
         phase =
             sending ? "sending" : checking ? "checking" : "validating"
         info = ""
-        let token = preview?.token ?? ""
-        let current = phase
+        let startingPhase = phase
         task = Task { [weak self] in
             guard let self else { return }
+            var current = startingPhase
+            var committing = sending
             do {
-                var input: [String: any Sendable] = [
-                    "resource": self.resource, "namespace": self.namespace, "name": self.name,
-                    "uid": self.uid,
-                    "action": self.action.rawValue, "resourceVersion": self.version,
-                ]
-                if self.action == .apply && !self.editsConfigMapData { input["fullDocument"] = true }
-                if sending || checking {
-                    input["token"] = token
-                    input["confirmation"] = self.confirmation
-                } else if operation == "previewMutation" {
-                    if self.action == .scale { input["replicas"] = Int(self.replicas) }
-                    if self.editsConfigMapData {
-                        guard let values = self.configMapDraft?.values else { throw Failure("invalid data") }
-                        input["configMapData"] = values
-                    } else if self.action == .apply {
-                        input["yaml"] = self.yaml
-                    }
-                }
                 let payload = try await self.profile.scopedPayload(input)
                 try Task.checkCancellation()
                 guard self.phase == current, self.sessionIndex != nil else { throw Failure("session") }
@@ -446,12 +453,45 @@ extension Workspace {
                 guard !self.closed, self.phase == current else { return }
                 guard self.sessionIndex != nil else { throw Failure("session") }
                 let response = try JSONDecoder().decode(ChangeReply.self, from: Data(raw.utf8))
-                self.accept(response, sending: sending, checking: checking)
+                if operation == "previewMutation", self.action == .apply, response.state == "preview" {
+                    // One deliberate Save authorizes exactly one commit of the server-validated
+                    // draft. Keep the opaque receipt for verification if the response is lost.
+                    guard !response.token.isEmpty, response.resourceVersion == self.version,
+                        Date().timeIntervalSince1970 < Double(response.expires)
+                    else { throw Failure("invalid save receipt") }
+                    self.preview = response
+                    self.dispatched = false
+                    self.phase = "sending"
+                    current = "sending"
+                    committing = true
+                    let commitPayload = try await self.profile.scopedPayload([
+                        "resource": self.resource, "namespace": self.namespace, "name": self.name,
+                        "uid": self.uid, "action": self.action.rawValue, "resourceVersion": self.version,
+                        "fullDocument": !self.editsConfigMapData,
+                        "token": response.token, "confirmation": self.target,
+                    ])
+                    try Task.checkCancellation()
+                    guard !self.closed, self.phase == current, self.sessionIndex != nil else {
+                        throw Failure("session")
+                    }
+                    guard Date().timeIntervalSince1970 < Double(response.expires) else {
+                        throw Failure("expired save receipt")
+                    }
+                    self.dispatched = true
+                    let saved = try await self.rpc.call("commitMutation", commitPayload, timeout: 18)
+                    try Task.checkCancellation()
+                    guard !self.closed, self.phase == current else { return }
+                    guard self.sessionIndex != nil else { throw Failure("session") }
+                    let result = try JSONDecoder().decode(ChangeReply.self, from: Data(saved.utf8))
+                    self.accept(result, sending: true, checking: false)
+                } else {
+                    self.accept(response, sending: sending, checking: checking)
+                }
             } catch {
                 if Task.isCancelled || self.closed || self.phase != current { return }
                 self.validate(self.owner?.sessions ?? [])
                 if self.phase == "invalid" { return }
-                if (sending && self.dispatched) || checking {
+                if (committing && self.dispatched) || checking {
                     self.phase = "ambiguous"
                     self.info = "结果待确认。请核对服务端状态，切勿重复提交。"
                     self.record()
@@ -460,7 +500,10 @@ extension Workspace {
                     self.preview = nil
                     self.confirmation = ""
                     self.previewVisible = false
-                    self.info = "未能校验目标或获取预览。请检查连接后重试。"
+                    self.info =
+                        self.action == .apply
+                        ? "保存未完成。请检查连接后重试。"
+                        : "未能校验目标或获取预览。请检查连接后重试。"
                 }
             }
         }
@@ -468,12 +511,16 @@ extension Workspace {
     private func accept(_ response: ChangeReply, sending: Bool, checking: Bool) {
         info = [response.error, response.hint].filter { !$0.isEmpty }.joined(separator: "  ")
         switch response.state {
-        case "preview" where phase == "validating" && !response.token.isEmpty:
+        case "preview" where action != .apply && phase == "validating" && !response.token.isEmpty:
             preview = response
             version = response.resourceVersion
             phase = "preview"
-        case "committed" where sending: phase = "committed"
-        case "verified" where checking: phase = "verified"
+        case "committed" where sending:
+            phase = "committed"
+            if action == .apply { preview = nil }
+        case "verified" where checking:
+            phase = "verified"
+            if action == .apply { preview = nil }
         case "ambiguous": phase = "ambiguous"
         case "unverified": phase = "unverified"
         case "error" where !checking && action == .apply && !version.isEmpty:
