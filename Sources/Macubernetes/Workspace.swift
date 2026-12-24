@@ -87,7 +87,7 @@ final class Workspace: ObservableObject {
     @Published var status = "正在启动本地引擎"
     @Published var labStatus = ""
     @Published var rpc: EngineRPC?
-    @Published var labEnabled = true
+    @Published var labEnabled = benchMode || (UserDefaults.standard.object(forKey: "hideLab") as? Bool) == false
     private var monitor: Task<Void, Never>?
     private var engine: Worker?, lab: Worker?
     private var epoch = UUID(), labEpoch = UUID(), directory: URL?
@@ -117,7 +117,6 @@ final class Workspace: ObservableObject {
             alertText = "无法读取 connections.json，已暂停保存以保护原文件。"
         }
         if !benchMode {
-            labEnabled = !UserDefaults.standard.bool(forKey: "hideLab")
             if sessions.contains(where: { $0.id == layout.last })
                 || (labEnabled && ["direct", "tunnel"].contains(layout.last))
             {

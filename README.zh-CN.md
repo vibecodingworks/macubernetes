@@ -38,7 +38,7 @@ Macubernetes 用 SwiftUI 和 AppKit 打造。这是 K8s 驾驶员在 Mac 上最�
 
 本版支持修改集群资源。初次体验时，建议先在内置实验环境中练习编辑和保存。
 
-**[用两个本机实验集群试一次配置变更](https://vibecodingworks.github.io/macubernetes/#lab)。** 首次启动无需导入 kubeconfig。Lab Alpha 通过本机 SSH 跳板连接，Lab Beta 直连。两边都使用模拟资源。
+**[用两个本机实验集群试一次配置变更](https://vibecodingworks.github.io/macubernetes/#lab)。** 实验环境默认关闭。首次启动时点击「打开实验环境」即可体验，无需导入 kubeconfig。Lab Alpha 通过本机 SSH 跳板连接，Lab Beta 直连。两边都使用模拟资源。
 
 1. 依次在两个集群的 Deployments 打开 `default/api-gateway` 的 YAML。点「对比」，选取另一边的快照。两边默认都是一个副本。
 2. 回到其中一边，将 `spec.replicas` 从 `1` 改为 `2`，按 ⌘S。确认编辑器显示「已保存」且副本数为 `2`。再改回 `1` 并保存。

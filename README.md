@@ -36,7 +36,7 @@ Check **Apple menu → About This Mac** to identify your processor. Open the mat
 
 **This release can modify cluster resources.** Try editing and saving in the built-in lab before connecting to a live cluster.
 
-**[Rehearse a change in two built-in clusters](https://vibecodingworks.github.io/macubernetes/en/#lab).** First launch needs no kubeconfig. Lab Alpha connects through a local SSH jump host and Lab Beta connects directly. Both use simulated resources.
+**[Rehearse a change in two built-in clusters](https://vibecodingworks.github.io/macubernetes/en/#lab).** The lab is off by default. On first launch, click “打开实验环境” (Open Lab) to try it without a kubeconfig. Lab Alpha connects through a local SSH jump host and Lab Beta connects directly. Both use simulated resources.
 
 1. Open the YAML for the `default/api-gateway` Deployment in both clusters. Click Compare and choose the other cluster’s snapshot. Both start with one replica.
 2. In one cluster, change `spec.replicas` from `1` to `2` and press ⌘S. Check that the editor shows Saved and the replica count is 2. Change it back to 1 and save again.
