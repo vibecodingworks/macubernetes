@@ -10,12 +10,14 @@ Press ⌘1 and ⌘2 to switch between staging and production. Compare the two De
 
 [Download for Apple Silicon (arm64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.5/Macubernetes-0.4.5-macOS-arm64.dmg) · [Download for Intel (x86_64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.5/Macubernetes-0.4.5-macOS-x86_64.dmg)
 
-[![Native Mac workspace showing Deployment images, status and ready replicas across two namespaces](docs/screenshots/m3-build-16/deployment-namespace-selection.png)](https://vibecodingworks.github.io/macubernetes/en/#preview)
+[![Lab Alpha’s Pods table with color-coded status icons, container readiness, restart counts and CPU and memory usage](docs/screenshots/m3-build-19/pods.png)](https://vibecodingworks.github.io/macubernetes/en/#preview)
+
+In this [Lab Alpha overview](docs/screenshots/m3-build-19/overview.png), 16 of 20 Pods are `Running` and 13 are ready. Click [需关注 (Needs attention)](docs/screenshots/m3-build-19/attention.png) to see the three failures and one unready Pod.
 
 ## [Designed for Mac](https://vibecodingworks.github.io/macubernetes/en/#native)
 
 - **Switch clusters from the keyboard.** Each cluster remembers your namespace selection. A terminal opened with ⌘T stays on its original cluster while you check configuration elsewhere.
-- **Edit where you read.** Find fields with ⌘F, jump to a line with ⌘L and fold long YAML sections. Keep your cursor and undo history as you edit. Set the YAML editor to follow the workspace or choose its own palette and appearance.
+- **Edit where you read.** Find fields with ⌘F, jump to a line with ⌘L and fold long YAML sections. Your [YAML draft](docs/screenshots/m3-build-19/yaml-themed-draft.png) keeps its selection, folds and undo history when you switch themes. The editor can follow the workspace theme or use its own palette and appearance.
 - **Share a theme.** Choose one of four [built-in themes](docs/screenshots/m3-build-19/theme.png). Adjust light and dark colors for the workspace, resource states, YAML and logs. [Export a theme](docs/THEMES.md) as JSON to share with a teammate.
 - **[Measured on the 0.4.2 release](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#memory).** On an M1 Pro connected to two simulated clusters with 10,000 Pods each, the combined client memory footprint had a median of **311 MiB** over 150 seconds, excluding the simulator. In a [separate test of 30 switches](docs/ACCEPTANCE-M3.md#发行安装包), the time from queuing ⌘2 in the app to capturing the first complete window frame of the online target cluster was **98.4 ms at P95**.
 
@@ -25,7 +27,7 @@ Press ⌘1 and ⌘2 to switch between staging and production. Compare the two De
 | --- | --- |
 | [Roll out an application](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/) | Compare loaded YAML snapshots of the same kind across clusters. Edit the Deployment and save it from the same tab. The app runs the server-side validation in the background. |
 | [Change configuration](https://vibecodingworks.github.io/macubernetes/en/#configmap) | Edit multiline ConfigMap values by key. Edit supported Opaque Secret keys in place, then click Save. |
-| [Troubleshoot a rollout](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#verify) | Check ready replicas, events and node status. If the cluster provides the Metrics API, review CPU and memory usage alongside live logs. |
+| [Troubleshoot a rollout](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#verify) | Check [ready replicas across namespaces](docs/screenshots/m3-build-19/deployment-namespace-selection.png), events and node status. If the cluster provides the Metrics API, review CPU and memory usage alongside live logs. |
 | [Trace a route](#edit-and-save) | Follow an Ingress rule to its Service. Check ports and selectors, then open each resource to edit and save it. |
 | [Review Helm releases](https://vibecodingworks.github.io/macubernetes/en/#helm) | Check status and revisions by namespace for releases stored in Secrets. |
 | [Pin custom resources](https://vibecodingworks.github.io/macubernetes/en/#custom-resources) | Keep the resource types you use most in each cluster’s sidebar, one click away from their instances. |
@@ -43,7 +45,7 @@ Check **Apple menu → About This Mac** to identify your processor. Open the mat
 
 1. Open the YAML for the `default/api-gateway` Deployment in both clusters. Click Compare and choose the other cluster’s snapshot. Both start with one replica.
 2. In one cluster, change `spec.replicas` from `1` to `2` and press ⌘S. Check that the editor shows Saved and the replica count is 2. Change it back to 1 and save again.
-3. Open [api-gateway-settings](docs/screenshots/m3-build-16/configmap-keys.png) under ConfigMaps and expand a key. Then check Nodes and Events.
+3. Open [api-gateway-settings](docs/screenshots/m3-build-19/configmap-keys.png) under ConfigMaps and expand a key. Then check Nodes and Events.
 
 The [lab](lab/README.md) uses fixed examples and does not run a real rollout. Turn it off in the More menu at the bottom left. The app remembers your choice.
 
@@ -51,15 +53,15 @@ The [lab](lab/README.md) uses fixed examples and does not run a real rollout. Tu
 
 The GUI connects to the Kubernetes API without requiring kubectl. Any external authentication plugins referenced by the configuration still need to be installed.
 
-Press ⌘N to [add a cluster](docs/screenshots/add.png). Paste a kubeconfig or choose a local file. Macubernetes looks for files directly inside `~/.kube` and `~/.kube/clusters/`, checking `config` first. It skips hidden files, symlinks and other subdirectories. You can also pick a file elsewhere. It does not merge files listed in the `KUBECONFIG` environment variable.
+Press ⌘N to [add a cluster](docs/screenshots/m3-build-19/add.png). Paste a kubeconfig or choose a local file. Macubernetes looks for files directly inside `~/.kube` and `~/.kube/clusters/`, checking `config` first. It skips hidden files, symlinks and other subdirectories. You can also pick a file elsewhere. It does not merge files listed in the `KUBECONFIG` environment variable.
 
-![Review the selected context, API server, identity and namespace after importing a kubeconfig](docs/screenshots/add-imported.png)
+![Review the selected context, API server, identity and namespace after importing a kubeconfig](docs/screenshots/m3-build-19/add-imported.png)
 
-**To connect through a jump host**, choose **SSH Tunnel** in [network settings](docs/screenshots/settings.png). Enter an SSH host alias or hostname. You can also specify the user, port and private key path. Verify the host fingerprint, configure `known_hosts` and set up an SSH agent or another non-interactive authentication method. Macubernetes starts and closes the tunnel for you.
+**To connect through a jump host**, choose **SSH Tunnel** in [network settings](docs/screenshots/m3-build-19/settings.png). Enter an SSH host alias or hostname. You can also specify the user, port and private key path. Verify the host fingerprint, configure `known_hosts` and set up an SSH agent or another non-interactive authentication method. Macubernetes starts and closes the tunnel for you.
 
 By default, the jump host connects to the API address in your kubeconfig. If it points to a manually forwarded local port, set the remote target to the API host and port reachable from the jump host. Keep the TLS server name that matches the certificate. The app requires TLS verification. SSH tunnels cannot be combined with a kubeconfig `proxy-url` or additional port forwards in your SSH configuration.
 
-Review the context, API server, identity and namespace. **Test Connection** checks access without saving. Choose **Save and Connect** to keep the configuration. After relaunching, reconnect to your own clusters manually. To [organize clusters](docs/screenshots/folder.png), right-click an entry and move it to a folder. Removing a folder returns its entries to the top level.
+Review the context, API server, identity and namespace. **Test Connection** checks access without saving. Choose **Save and Connect** to keep the configuration. After relaunching, reconnect to your own clusters manually. To [organize clusters](docs/screenshots/m3-build-19/folder.png), right-click an entry and move it to a folder. Removing a folder returns its entries to the top level.
 
 ### How configurations are stored
 
@@ -73,29 +75,29 @@ Double-click the cluster name or an empty part of the title bar to fill the avai
 
 In the [Pods table](docs/screenshots/m3-build-19/pods.png), click **需关注** (Needs attention) to focus on failures, unready Pods and unknown states within the current filters. Hover over Ready for each container's state, or search for reasons such as `CrashLoopBackOff` and `OOMKilled`. The inspector shows the Kubernetes phase alongside the display status when they differ.
 
-Sort or filter the Pod table. Overview summarizes the current Pod scope. [Nodes](docs/screenshots/nodes.png) and Namespaces query the API independently. If access is restricted, the app labels the limited view derived from loaded Pods. The same namespace picker is available across namespaced resource lists. Choose several namespaces per connection or clear the selection to see all namespaces your identity can list. A connection fixed to one namespace retains that scope. Offline snapshots stay in memory. If the API rejects authentication or authorization for the main subscription, the app clears the corresponding snapshot.
+Sort or filter the Pod table. Overview summarizes the current Pod scope. [Nodes](docs/screenshots/m3-build-19/nodes.png) and Namespaces query the API independently. If access is restricted, the app labels the limited view derived from loaded Pods. The same namespace picker is available across namespaced resource lists. Choose several namespaces per connection or clear the selection to see all namespaces your identity can list. A connection fixed to one namespace retains that scope. Offline snapshots stay in memory. If the API rejects authentication or authorization for the main subscription, the app clears the corresponding snapshot.
 
 ### View YAML and logs together
 
 Select a Pod, open YAML in the inspector and press ⌘J to show that Pod’s logs below the document. Use ⌘F to find text, ⌘L to jump to a line and the arrows beside line numbers to fold sections. Choose Compare to compare an open snapshot of the same resource kind from another cluster.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/pod-workspace-dark.png">
-  <img alt="Pod YAML with line numbers, folding controls and a field path above the live container log console" src="docs/screenshots/pod-workspace.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/m3-build-19/pod-workspace-dark.png">
+  <img alt="Pod YAML with line numbers, folding controls and a field path above the live container log console" src="docs/screenshots/m3-build-19/pod-workspace.png">
 </picture>
 
-Double-click a Pod to open a [dedicated log tab](docs/screenshots/logs.png). Both views stream the current container by default and reconnect after a temporary interruption. The previous container instance is available as a snapshot. Switch containers, pause streaming or [filter by level and text](docs/screenshots/logs-filter.png). The console preserves ANSI colors and holds the view steady while you select text. Each log view retains up to 2,000 lines or 1 MiB, whichever comes first. You can [review buffered lines offline](docs/screenshots/frozen.png). Gaps are possible during outages or traffic bursts. Check for sensitive data before sharing logs.
+Double-click a Pod to open a [dedicated log tab](docs/screenshots/m3-build-19/logs.png). Both views stream the current container by default and reconnect after a temporary interruption. The previous container instance is available as a snapshot. Switch containers, pause streaming or [filter by level and text](docs/screenshots/m3-build-19/logs-filter.png). The console preserves ANSI colors and holds the view steady while you select text. Each log view retains up to 2,000 lines or 1 MiB, whichever comes first. You can [review buffered lines offline](docs/screenshots/m3-build-19/frozen.png). Gaps are possible during outages or traffic bursts. Check for sensitive data before sharing logs.
 
 Each cluster supports up to 12 document tabs. Tabs track resource UIDs, so reopen a resource if it’s recreated under the same name. On a normal quit, Macubernetes remembers the window and pane sizes, expanded navigation sections, selected cluster and resource page. Layout preferences exclude logs, resource contents, filters and document tabs.
 
 ### Edit and save
 
-Open a supported resource and type directly in its [YAML editor](docs/screenshots/m3-build-17/deployment-save.png). Folding, search and line navigation stay available while you edit. Changes stay in a local draft and the editor checks syntax as you type. Kubernetes-managed and protected fields must keep their original values. **Press ⌘S or click Save** to validate and submit in one action. The app runs a server-side dry run and, if it passes, saves to the cluster and resource already open in the tab. On a version conflict, review your draft and reload the latest resource before saving again. If the outcome is unclear, check the live resource before submitting another change.
+Open a supported resource and type directly in its [YAML editor](docs/screenshots/m3-build-19/deployment-save.png). Folding, search and line navigation stay available while you edit. Changes stay in a local draft and the editor checks syntax as you type. Kubernetes-managed and protected fields must keep their original values. **Press ⌘S or click Save** to validate and submit in one action. The app runs a server-side dry run and, if it passes, saves to the cluster and resource already open in the tab. On a version conflict, review your draft and reload the latest resource before saving again. If the outcome is unclear, check the live resource before submitting another change.
 
 | Existing resource | Editable fields |
 | --- | --- |
 | Pod | Labels and image references for regular and init containers. A controller may revert these changes when it recreates a Pod. Edit the workload template for lasting changes. |
-| [Deployment](docs/screenshots/deployments.png), StatefulSet, DaemonSet | Labels and supported `spec` fields, including images and replicas. Protected fields retain their original values. Containers with protected fields retain their names, count and order. |
+| [Deployment](docs/screenshots/m3-build-19/deployments.png), StatefulSet, DaemonSet | Labels and supported `spec` fields, including images and replicas. Protected fields retain their original values. Containers with protected fields retain their names, count and order. |
 | Service, Ingress, ReplicaSet, Job, CronJob, PVC | Labels and supported fields of `spec`. The API enforces immutability rules. |
 | ConfigMap | Labels and ordinary text entries in `data`. Suspected credentials and `binaryData` retain their values. Immutable ConfigMaps allow label edits. |
 
@@ -105,19 +107,19 @@ Resource YAML shows the authorized API response and omits `metadata.managedField
 
 ### Cluster, container and node terminals
 
-- **Run commands on your Mac.** Select a connected cluster and press ⌘T to open a [local zsh session](docs/screenshots/context-terminal.png). Install `kubectl` separately. The shell uses a temporary HOME, a dedicated kubeconfig and the selected cluster’s direct connection or SSH tunnel. Switching clusters in the sidebar leaves the shell on its original target. Closing or disconnecting removes the temporary directory, so save files elsewhere. Commands have your local user and cluster identity permissions. Commands run independently of the app’s version and target checks on editor saves.
-- **Run commands in a container.** Click the [terminal icon](docs/screenshots/terminal.png) in the Pod inspector or use the Pod row’s context menu. The terminal immediately opens the default running container. The adjacent menu lets you choose a different container. The app tries another shell when the runtime confirms the executable is missing. Your identity needs permission to create `pods/exec` requests. Try `help` in the simulated container.
+- **Run commands on your Mac.** Select a connected cluster and press ⌘T to open a [local zsh session](docs/screenshots/m3-build-19/context-terminal.png). Install `kubectl` separately. The shell uses a temporary HOME, a dedicated kubeconfig and the selected cluster’s direct connection or SSH tunnel. Switching clusters in the sidebar leaves the shell on its original target. Closing or disconnecting removes the temporary directory, so save files elsewhere. Commands have your local user and cluster identity permissions. Commands run independently of the app’s version and target checks on editor saves.
+- **Run commands in a container.** Open a [container shell](docs/screenshots/m3-build-19/pod-shell-ash.png) from the Pod inspector or use the Pod row’s context menu. The terminal immediately opens the default running container. The adjacent menu lets you choose a different container. The app tries another shell when the runtime confirms the executable is missing. Your identity needs permission to create `pods/exec` requests. Try `help` in the simulated container.
 - **Open a Linux node shell.** In Nodes, choose **Node Shell**. Macubernetes uses the connection's Kubernetes credentials to start a temporary privileged debug Pod on that node and connect to the host shell. This requires permission to read the Node, create, read and delete Pods, and use `pods/exec`. The namespace's admission policy must allow the debug Pod. No node SSH credentials are needed.
 - **Connect to a node over SSH.** Choose **Node SSH** from the node's menu. Provide a trusted OpenSSH host alias and verify its key in `known_hosts`. The app checks the Kubernetes Node UID and uses strict OpenSSH host key verification. Saving a replacement cluster configuration requires confirming the node target again.
-- **Forward a port.** Click the double arrow to open [port forwarding](docs/screenshots/forward.png). Leave the local port blank to allocate one automatically. Try remote port 8080 in the lab. You need permission to create `pods/portforward` requests. The listener binds to `127.0.0.1` and is accessible to other local processes.
+- **Forward a port.** Click the double arrow to open [port forwarding](docs/screenshots/m3-build-19/forward.png). Leave the local port blank to allocate one automatically. Try remote port 8080 in the lab. You need permission to create `pods/portforward` requests. The listener binds to `127.0.0.1` and is accessible to other local processes.
 
 Container and node shells open in tabs in the main window. Container shells and port forwards are tied to the cluster, namespace and Pod UID. Proxies must support SPDY upgrades. Disconnecting, replacing the target or closing the session ends the client stream. Input is never replayed. Whether a remote process continues to run depends on the container and command.
 
 ### Metrics, configuration and access
 
-The Pods table can be sorted by total CPU or memory usage. [Pod Metrics](docs/screenshots/metrics.png) also shows usage totals and requires `metrics.k8s.io`. Right-click a CRD or use **固定到扩展** (Pin to Extensions) above its instances. Click its Kind under **Extensions** to reopen the list in one step. Pins are saved per connection. You can also inspect Events, PVCs, PVs, StorageClasses, roles and bindings, and server versions. The [Helm view](docs/screenshots/helm.png) shows release status and revision history for releases stored in Secrets.
+The Pods table can be sorted by total CPU or memory usage. [Pod Metrics](docs/screenshots/m3-build-19/metrics.png) also shows usage totals and requires `metrics.k8s.io`. Right-click a CRD or use **固定到扩展** (Pin to Extensions) above its instances. Click its Kind under **Extensions** to reopen the list in one step. Pins are saved per connection. You can also inspect Events, PVCs, PVs, StorageClasses, roles and bindings, and server versions. The [Helm view](docs/screenshots/m3-build-19/helm.png) shows release status and revision history for releases stored in Secrets.
 
-The [Secrets list](docs/screenshots/metadata.png) initially requests metadata only. Select a Secret to see its keys, then use a row’s eye button to reveal that value for 15 seconds. Changing selection, losing focus or disconnecting hides the value. On an editable Opaque Secret, the row’s pencil opens the value editor in place. It starts blank and loads the current value only if you ask for it. Click **Save** to validate and submit a key change in one action. Creating or deleting a whole Secret still requires confirmation. See the [user guide (Chinese)](docs/M3.md) for restrictions.
+The [Secrets list](docs/screenshots/m3-build-19/metadata.png) initially requests metadata only. Select a Secret to see its keys, then use a row’s eye button to reveal that value for 15 seconds. Changing selection, losing focus or disconnecting hides the value. On an editable Opaque Secret, the row’s pencil opens the value editor in place. It starts blank and loads the current value only if you ask for it. Click **Save** to validate and submit a key change in one action. Creating or deleting a whole Secret still requires confirmation. See the [user guide (Chinese)](docs/M3.md) for restrictions.
 
 ### Shortcuts and settings
 
