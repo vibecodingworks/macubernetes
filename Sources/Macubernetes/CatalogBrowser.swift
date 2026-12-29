@@ -418,6 +418,15 @@ private struct CatalogTable: View {
         }
     }
 
+    private var hasStatus: Bool {
+        switch route {
+        case .deployments, .statefulsets, .daemonsets, .replicasets, .jobs, .cronjobs, .events,
+            .persistentvolumes, .persistentvolumeclaims, .customresourcedefinitions:
+            return true
+        default: return false
+        }
+    }
+
     var body: some View {
         let labels = headings
         let wide = [
@@ -435,10 +444,15 @@ private struct CatalogTable: View {
                 }.width(min: 84, ideal: 108, max: 200)
             }
             TableColumn(labels.status) { item in
-                Text(value(item.status)).foregroundStyle(tint(item.status)).help(item.status)
-            }.width(min: 80, ideal: 94, max: 164)
+                if hasStatus {
+                    ResourceStatusLabel(item.status)
+                } else {
+                    Text(value(item.status)).foregroundStyle(item.status.isEmpty ? .secondary : .primary)
+                        .monospacedDigit().help(item.status)
+                }
+            }.width(min: hasStatus ? 98 : 80, ideal: hasStatus ? 115 : 94, max: 164)
             TableColumn(labels.ready) { item in
-                Text(value(item.ready)).monospacedDigit().help(item.ready)
+                CatalogCount(route: route, item: item)
             }.width(min: wide ? 88 : 60, ideal: wide ? 135 : 85, max: wide ? 240 : 160)
             TableColumn(labels.detail) { item in
                 Text(value(item.detail)).foregroundStyle(.secondary).help(item.detail)
@@ -475,14 +489,63 @@ private struct CatalogTable: View {
     }
 
     private func value(_ text: String) -> String { text.isEmpty ? "—" : text }
-    private func tint(_ text: String) -> Color {
-        switch text {
-        case "Ready", "Complete", "Running", "Scheduled", "Bound", "Available", "Established":
-            return .khGreen
-        case "Progressing", "Warning", "Pending", "Released": return .khOrange
-        case "Degraded", "Failed", "Lost": return .red
-        case "Paused", "ScaledDown", "Suspended": return .secondary
-        default: return .primary
+}
+
+private struct CatalogCount: View {
+    let route: Route
+    let item: CatalogItem
+    @Environment(\.backgroundProminence) private var prominence
+    @Environment(\.workspaceTheme) private var theme
+
+    private func ink(_ tone: PodHealth) -> Color {
+        prominence == .increased ? Color.primary : Color(nsColor: tone.ink(in: theme))
+    }
+
+    // Only workload rows have a numerator and target. A Service port or a storage
+    // quantity must stay plain text, even if it contains a slash.
+    private var progress: (value: CGFloat, tone: PodHealth)? {
+        switch route {
+        case .deployments, .statefulsets, .daemonsets, .replicasets, .jobs: break
+        default: return nil
         }
+        let count = item.ready
+        guard let slash = count.firstIndex(of: "/"), let have = Int(count[..<slash]), have >= 0,
+            let target = Int(count[count.index(after: slash)...]), target > 0
+        else { return nil }
+        let tone: PodHealth
+        switch item.status {
+        case "Degraded", "Failed": tone = .failed
+        case "Complete", "Running": tone = .complete
+        case "Ready", "Progressing":
+            tone = have < target ? .unready : (have == target ? .healthy : .starting)
+        default: return nil
+        }
+        return (min(1, CGFloat(have) / CGFloat(target)), tone)
+    }
+
+    var body: some View {
+        let text = Text(verbatim: item.ready.isEmpty ? "—" : item.ready).monospacedDigit()
+        Group {
+            if let progress {
+                let color = ink(progress.tone)
+                let count = text.foregroundStyle(progress.tone.needsAttention ? color : Color.primary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        count
+                        Capsule().fill(Color.primary.opacity(0.12))
+                            .overlay {
+                                Capsule().fill(color).scaleEffect(x: progress.value, y: 1, anchor: .leading)
+                            }
+                            .frame(width: 28, height: 4).accessibilityHidden(true)
+                    }
+                    count
+                }
+            } else if route == .events, item.status == "Warning", !item.ready.isEmpty {
+                text.fontWeight(.medium).foregroundStyle(ink(.unready))
+            } else {
+                text.foregroundStyle(item.ready.isEmpty ? .secondary : .primary)
+            }
+        }
+        .help(item.ready)
     }
 }

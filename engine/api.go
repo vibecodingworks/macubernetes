@@ -31,41 +31,108 @@ type podJSON struct {
 		Containers []struct{ Name, Image string }
 	}
 	Status struct {
-		Phase, PodIP, Reason string
-		ContainerStatuses    []struct {
-			Name         string
-			Ready        bool
-			RestartCount int
-			State        struct {
-				Waiting *struct{ Reason string }
-				Running *struct{}
-			}
-		}
-		InitContainerStatuses []struct{ RestartCount int }
+		Phase, PodIP, Reason  string
+		Conditions            []struct{ Type, Status, Reason string }
+		ContainerStatuses     []podContainerStatus
+		InitContainerStatuses []podContainerStatus
 	}
+}
+
+type podContainerStatus struct {
+	Name         string
+	Ready        bool
+	RestartCount int
+	State        struct {
+		Waiting    *struct{ Reason string }
+		Running    *struct{}
+		Terminated *struct {
+			Reason   string
+			ExitCode int
+		}
+	}
+}
+
+// Only the current state counts. Never copy a termination message or lastState
+// into the snapshot. The bool marks a reason that takes priority over startup.
+func (c podContainerStatus) displayState() (string, bool) {
+	if w := c.State.Waiting; w != nil {
+		switch w.Reason {
+		case "":
+			return "Waiting", false
+		case "Waiting", "PodInitializing", "ContainerCreating":
+			return w.Reason, false
+		default:
+			return w.Reason, true
+		}
+	}
+	if t := c.State.Terminated; t != nil {
+		if t.Reason != "" && t.Reason != "Completed" {
+			return t.Reason, true
+		}
+		if t.ExitCode != 0 {
+			return "Error", true
+		}
+		return "Completed", false
+	}
+	if c.Ready {
+		return "Ready", false
+	}
+	if c.State.Running != nil {
+		return "NotReady", false
+	}
+	return "Unknown", false
 }
 
 func (in podJSON) row() Pod {
 	m, s := in.Metadata, in.Status
 	p := Pod{UID: m.UID, Name: m.Name, Namespace: m.Namespace, Node: in.Spec.NodeName, IP: s.PodIP, Phase: s.Phase, Created: m.CreationTimestamp.Unix(), Containers: []string{}, Images: []string{}}
-	for _, c := range in.Spec.Containers {
-		p.Containers = append(p.Containers, c.Name)
-		p.Images = append(p.Images, c.Image)
-	}
 	ready := 0
-	running := make(map[string]bool, len(s.ContainerStatuses))
-	for _, c := range s.ContainerStatuses {
+	byName := make(map[string]*podContainerStatus, len(s.ContainerStatuses))
+	for i := range s.ContainerStatuses {
+		c := &s.ContainerStatuses[i]
 		if c.Ready {
 			ready++
 		}
 		p.Restarts += c.RestartCount
-		running[c.Name] = c.State.Running != nil
+		byName[c.Name] = c
 		if w := c.State.Waiting; w != nil && w.Reason != "" {
 			p.Phase = w.Reason
 		}
 	}
+	var reason string
 	for _, c := range s.InitContainerStatuses {
 		p.Restarts += c.RestartCount
+		if state, problem := c.displayState(); problem && reason == "" {
+			reason = "Init:" + state
+		}
+	}
+	// The API may return statuses in any order or omit some during startup.
+	p.ContainerStates = make([]string, len(in.Spec.Containers))
+	for i, c := range in.Spec.Containers {
+		p.Containers = append(p.Containers, c.Name)
+		p.Images = append(p.Images, c.Image)
+		status := byName[c.Name]
+		if status == nil {
+			p.ContainerStates[i] = "Unknown"
+			continue
+		}
+		state, problem := status.displayState()
+		p.ContainerStates[i] = state
+		if problem && reason == "" {
+			reason = state
+		}
+	}
+	for _, condition := range s.Conditions {
+		switch condition.Type {
+		case "Ready":
+			p.PodReady = new(condition.Status == "True")
+		case "PodScheduled":
+			// Explain a plain Pending state without exposing scheduler messages.
+			if s.Phase == "Pending" && p.Phase == "Pending" && reason == "" && condition.Status == "False" &&
+				(condition.Reason == "Unschedulable" || condition.Reason == "SchedulingGated") {
+				reason = condition.Reason
+			}
+		}
 	}
 	if s.Reason != "" {
 		p.Phase = s.Reason
@@ -73,15 +140,25 @@ func (in podJSON) row() Pod {
 	if m.DeletionTimestamp != nil {
 		p.Phase = "Terminating"
 	} else if s.Phase == "Running" {
+		running := func(name string) bool {
+			c := byName[name]
+			return c != nil && c.State.Running != nil
+		}
 		preferred := m.Annotations.DefaultContainer
-		if running[preferred] && slices.Contains(p.Containers, preferred) {
+		if running(preferred) && slices.Contains(p.Containers, preferred) {
 			p.ShellContainers = append(p.ShellContainers, preferred)
 		}
 		for _, name := range p.Containers {
-			if running[name] && name != preferred {
+			if running(name) && name != preferred {
 				p.ShellContainers = append(p.ShellContainers, name)
 			}
 		}
+	}
+	if s.Phase != p.Phase {
+		p.RawPhase = s.Phase
+	}
+	if m.DeletionTimestamp == nil && s.Reason == "" && s.Phase != "Succeeded" && reason != p.Phase {
+		p.DisplayReason = reason
 	}
 	p.Ready = fmt.Sprintf("%d/%d", ready, len(p.Containers))
 	return p

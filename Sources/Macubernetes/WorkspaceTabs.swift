@@ -39,7 +39,7 @@ extension Workspace {
     func workspaceTabs(in session: Session) -> [WorkspaceTabItem] {
         session.documents.map {
             WorkspaceTabItem(
-                id: $0.id, title: $0.name, icon: $0.isLog ? "terminal" : "doc.text", detail: $0.description)
+                id: $0.id, title: $0.name, icon: $0.isLog ? "text.alignleft" : "doc.text", detail: $0.description)
         } + shellTabs(in: session)
     }
 
@@ -104,6 +104,16 @@ struct WorkspaceTabs: View {
     @ObservedObject var store: Workspace
     @Binding var s: Session
     let tabs: [WorkspaceTabItem]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func selection(_ active: Bool) -> some View {
+        Color.accentColor.opacity(0.1)
+            .overlay(alignment: .bottom) {
+                Capsule().fill(Color.accentColor).frame(height: 2).padding(.horizontal, 5)
+            }
+            .opacity(active ? 1 : 0).allowsHitTesting(false)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: active)
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -115,8 +125,9 @@ struct WorkspaceTabs: View {
                     } label: {
                         Label(s.route.navigatorTitle, systemImage: s.route.icon).padding(.horizontal, 14)
                             .frame(height: 30).contentShape(Rectangle())
-                    }.buttonStyle(.plain).id("root")
-                        .background(.primary.opacity(s.selectedTab == nil ? 0.075 : 0))
+                    }.buttonStyle(HoverAction()).id("root")
+                        .accessibilityAddTraits(s.selectedTab == nil ? .isSelected : [])
+                        .background { selection(s.selectedTab == nil) }
                     ForEach(tabs) { tab in
                         Divider().frame(height: 19)
                         HStack(spacing: 3) {
@@ -127,7 +138,9 @@ struct WorkspaceTabs: View {
                                 Label(tab.title, systemImage: tab.icon)
                                     .lineLimit(1).truncationMode(.middle).frame(maxWidth: 190)
                                     .padding(.leading, 10).frame(height: 30).contentShape(Rectangle())
-                            }.buttonStyle(.plain).help(tab.detail)
+                            }.buttonStyle(HoverAction()).help(tab.detail)
+                                .accessibilityLabel(tab.detail)
+                                .accessibilityAddTraits(s.selectedTab == tab.id ? .isSelected : [])
                             Button {
                                 guard store.selection == s.id else { return }
                                 store.closeWorkspaceTabs([tab.id], in: s.id)
@@ -135,9 +148,9 @@ struct WorkspaceTabs: View {
                                 Image(systemName: "xmark").font(.system(size: 9, weight: .medium)).frame(
                                     width: 19, height: 20)
                             }.buttonStyle(HoverAction()).help("关闭标签").accessibilityLabel("关闭 " + tab.detail)
-                        }.padding(.trailing, 6).background(
-                            .primary.opacity(s.selectedTab == tab.id ? 0.075 : 0)
-                        )
+                        }
+                        .padding(.trailing, 6)
+                        .background { selection(s.selectedTab == tab.id) }
                         .contextMenu {
                             Button("关闭其他标签") {
                                 guard store.selection == s.id else { return }

@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "name": "松林",
+  "colors": {
+    "palette": {
+      "accent": {
+        "light": "#026951",
+        "dark": "#58D6A8"
+      },
+      "base": {
+        "light": "#FDFFFC",
+        "dark": "#10241D"
+      },
+      "text": {
+        "light": "#163E35",
+        "dark": "#E1F6EC"
+      },
+      "muted": {
+        "light": "#536F64",
+        "dark": "#99BBAF"
+      },
+      "green": {
+        "light": "#047346",
+        "dark": "#76DFA3"
+      },
+      "amber": {
+        "light": "#8D5404",
+        "dark": "#F6CA71"
+      },
+      "red": {
+        "light": "#B93038",
+        "dark": "#FD8E89"
+      },
+      "blue": {
+        "light": "#2568A5",
+        "dark": "#99CFFF"
+      },
+      "purple": {
+        "light": "#7049A6",
+        "dark": "#D0B0FF"
+      }
+    },
+    "workbench": {
+      "accent": "{palette.accent}",
+      "sidebar": {
+        "light": "#E1EFE8",
+        "dark": "#1C2F28"
+      },
+      "background": {
+        "light": "#F4FAF5",
+        "dark": "#203A31"
+      }
+    },
+    "status": {
+      "healthy": "{palette.green}",
+      "starting": {"light": "#006E85", "dark": "#72D1E5"},
+      "unready": "{palette.amber}",
+      "failed": "{palette.red}",
+      "complete": "{palette.blue}",
+      "terminating": "{palette.purple}",
+      "unknown": "{palette.muted}"
+    },
+    "yaml": {
+      "background": "{palette.base}",
+      "foreground": "{palette.text}",
+      "gutter": {
+        "light": "#E1EFE8",
+        "dark": "#1C2F28"
+      },
+      "lineNumber": "{palette.muted}",
+      "currentLine": {
+        "light": "#F4FAF5",
+        "dark": "#203A31"
+      },
+      "key": "{palette.accent}",
+      "string": "{palette.green}",
+      "number": "{palette.blue}",
+      "boolean": "{palette.purple}",
+      "null": "{palette.purple}",
+      "comment": "{palette.muted}",
+      "punctuation": "{palette.text}",
+      "anchor": "{palette.amber}",
+      "tag": {
+        "light": "#A43F34",
+        "dark": "#FFA18B"
+      }
+    },
+    "console": {
+      "background": "{palette.base}",
+      "foreground": "{palette.text}",
+      "muted": "{palette.muted}",
+      "info": "{palette.green}",
+      "warn": "{palette.amber}",
+      "error": "{palette.red}",
+      "debug": "{palette.blue}",
+      "fatal": "{palette.purple}"
+    }
+  }
+}

@@ -168,7 +168,45 @@ struct YAMLWorkbench: View {
 
 extension Notification.Name { static let yamlJump = Notification.Name("MacubernetesJumpToLine") }
 
+struct YAMLThemePicker: View {
+    @ObservedObject private var themes = ThemeStore.shared
+    @StateObject private var preview = YAMLNavigation()
+    @AppStorage("editor.theme", store: appPreferences) private var selected = "follow"
+    @AppStorage("editor.appearance", store: appPreferences) private var appearance = "system"
+    @AppStorage("editor.size", store: appPreferences) private var size = 13
+    @AppStorage("editor.indent", store: appPreferences) private var indent = 2
+
+    var body: some View {
+        let spaces = String(repeating: " ", count: indent == 4 ? 4 : 2)
+        let example = "metadata:  # Deployment\n\(spaces)name: api-gateway\n\(spaces)generation: 3"
+        Section {
+            Picker("编辑器主题", selection: $selected) {
+                Text("跟随应用").tag("follow")
+                Divider()
+                ForEach(themes.all) { theme in Text(theme.name).tag(theme.id) }
+            }
+            Picker("外观", selection: $appearance) {
+                Text("跟随应用").tag("system")
+                Text("浅色").tag("light")
+                Text("深色").tag("dark")
+            }.pickerStyle(.segmented)
+            YAMLNative(
+                text: .constant(example), editable: false, nav: preview, wrap: true,
+                size: max(10, min(size, 20)), indent: indent
+            )
+            .frame(height: 104)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
+        } footer: {
+            Text("缩进设置用于输入新行和按 Tab 键，不会重排已有 YAML。")
+        }
+    }
+}
+
 private struct YAMLNative: NSViewRepresentable {
+    @ObservedObject private var themes = ThemeStore.shared
+    @AppStorage("editor.theme", store: appPreferences) private var selected = "follow"
+    @AppStorage("editor.appearance", store: appPreferences) private var appearance = "system"
     @Binding var text: String
     let editable: Bool
     let nav: YAMLNavigation
@@ -190,7 +228,6 @@ private struct YAMLNative: NSViewRepresentable {
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.backgroundColor = .textBackgroundColor
         let storage = NSTextStorage()
         let manager = NSLayoutManager()
         let container = NSTextContainer(containerSize: NSSize(width: 1000, height: CGFloat.greatestFiniteMagnitude))
@@ -256,6 +293,8 @@ private struct YAMLNative: NSViewRepresentable {
         }
         editor.change = editable ? { value in self.text = value } : nil
         editor.indentWidth = indent == 4 ? 4 : 2
+        let theme = selected == "follow" ? themes.active : themes.all.first { $0.id == selected } ?? themes.active
+        editor.applyTheme(theme, appearance: appearance)
         editor.configure(wrap: wrap, size: size)
         if !editor.hasMarkedText() { editor.load(text) }
     }

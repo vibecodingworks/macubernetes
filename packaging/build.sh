@@ -18,6 +18,7 @@ trap 'rm -rf "$stage"' EXIT
 dest="$stage/Macubernetes.app"
 mkdir -p "$dest/Contents/"{Helpers,MacOS,Resources}
 cp packaging/Info.plist "$dest/Contents/"
+ditto Themes "$dest/Contents/Resources/Themes"
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 sdk_version=$(xcrun --sdk macosx --show-sdk-version)
 if (( ${sdk_version%%.*} < 26 )); then

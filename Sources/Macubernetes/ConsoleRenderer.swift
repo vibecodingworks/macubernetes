@@ -5,6 +5,7 @@ struct LogFormat: Equatable, Sendable {
     let size: Int
     let query: String
     let level: LogLevel?
+    var theme: WorkspaceTheme = .system
 
     func color(_ darkRGB: Int, _ lightRGB: Int) -> NSColor {
         let rgb = dark ? darkRGB : lightRGB
@@ -12,9 +13,9 @@ struct LogFormat: Equatable, Sendable {
             srgbRed: CGFloat((rgb >> 16) & 255) / 255,
             green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
     }
-    var background: NSColor { color(0x17191e, 0xfafafc) }
-    var foreground: NSColor { color(0xdce0e7, 0x20232b) }
-    var muted: NSColor { color(0x8693a7, 0x6c7483) }
+    var background: NSColor { theme.color("console.background", dark: dark) ?? color(0x17191e, 0xfafafc) }
+    var foreground: NSColor { theme.color("console.foreground", dark: dark) ?? color(0xdce0e7, 0x20232b) }
+    var muted: NSColor { theme.color("console.muted", dark: dark) ?? color(0x8693a7, 0x6c7483) }
 
     func ansi(_ value: LogColor) -> NSColor {
         var components: (Int, Int, Int)
@@ -46,6 +47,7 @@ struct LogFormat: Equatable, Sendable {
             blue: CGFloat(components.2) / 255, alpha: 1)
     }
     func tint(_ level: LogLevel) -> NSColor {
+        if let custom = theme.color("console." + level.rawValue, dark: dark) { return custom }
         switch level {
         case .debug: return ansi(.indexed(4))
         case .trace: return muted

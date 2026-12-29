@@ -407,7 +407,7 @@ private struct ExtraPage: View {
                     ForEach(revisions) { revision in
                         HStack {
                             Text("v\(revision.revision)").monospacedDigit().frame(width: 66, alignment: .leading)
-                            Text(revision.status)
+                            ResourceStatusLabel(revision.status)
                             Spacer()
                             Text(revision.timestamp).monospacedDigit().foregroundStyle(.secondary)
                         }.font(.system(size: 12)).padding(.horizontal, 14).frame(height: 24)
@@ -437,12 +437,11 @@ private struct ExtraTable: View {
             }
             TableColumn(helm ? "Status" : "Storage") { item in
                 if helm {
-                    Text(item.status).foregroundStyle(
-                        item.status == "deployed" ? Color.khGreen : item.status == "failed" ? .red : .secondary)
+                    ResourceStatusLabel(item.status)
                 } else {
                     Text(item.helm ? "Helm · 已保护" : "Secret").foregroundStyle(.secondary)
                 }
-            }.width(min: 100, ideal: 120)
+            }.width(min: helm ? 130 : 100, ideal: helm ? 146 : 120)
             TableColumn("Created") { item in
                 Text(item.timestamp).monospacedDigit().foregroundStyle(.secondary)
             }.width(min: 125, ideal: 150)

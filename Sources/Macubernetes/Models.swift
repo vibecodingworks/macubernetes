@@ -26,9 +26,9 @@ struct Pod: Codable, Identifiable, Equatable, Sendable {
         phase: String
     var restarts: Int, created: Int64, containers: [String]?, images: [String]?
     var shellContainers: [String]?
+    var containerStates: [String]?, rawPhase: String?, displayReason: String?, podReady: Bool?
     var id: String { uid }
     var terminalContainers: [String] { shellContainers ?? [] }
-    var running: Bool { ["Running", "Succeeded", "Completed"].contains(phase) }
     var age: String {
         let t = max(0, Int(Date().timeIntervalSince1970) - Int(created))
         if created == 0 { return "—" }
@@ -177,6 +177,8 @@ struct Session: Identifiable {
     var podNamespaceOptions: [String] { resourceNamespaceOptions }
     var node = "" { didSet { if node != oldValue { refilter() } } }
     var search = "" { didSet { if search != oldValue { refilter() } } }
+    var attentionOnly = false { didSet { if attentionOnly != oldValue { refilter() } } }
+    private(set) var attentionCount = 0
     private(set) var filtered: [Pod] = []
     var route: Route = .pods {
         didSet {
@@ -223,7 +225,8 @@ struct Session: Identifiable {
     }
     mutating func refilter() {
         let namespaces = profile.namespace.isEmpty ? resourceNamespaces : [profile.namespace]
-        filtered = snapshot.filter(namespaces: namespaces, node: node, query: search)
+        (filtered, attentionCount) = snapshot.filter(
+            namespaces: namespaces, node: node, query: search, attentionOnly: attentionOnly)
     }
     mutating func setResourceNamespaces(_ namespaces: Set<String>) {
         let next = profile.namespace.isEmpty ? Set(namespaces.filter(KubernetesNamespace.isValid)) : []
@@ -270,6 +273,8 @@ struct Session: Identifiable {
         snapshot = .empty
         podUsage = PodUsageCache()
         filtered = []
+        attentionOnly = false
+        attentionCount = 0
         updated = nil
         selected = nil
         resourceNamespaces = []

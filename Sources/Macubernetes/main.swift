@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
         let width = qaMode ? 1310 : min(1310, screen.width - 36)
         let height = qaMode ? 764 : min(790, screen.height - 64)
-        window = NSWindow(
+        window = WorkspaceWindow(
             contentRect: NSRect(x: 0, y: 0, width: width, height: height),
             styleMask: [.titled, .resizable, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
@@ -38,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.title = "Macubernetes"
         window.delegate = self
         window.isReleasedWhenClosed = false
-        let host = NSHostingView(rootView: MainWindow(store: workspace))
+        let host = NSHostingView(rootView: WorkspaceThemeScope { [workspace] in MainWindow(store: workspace) })
         host.safeAreaRegions = []
         window.contentView = host
         window.contentMinSize = NSSize(width: 1020, height: 655)

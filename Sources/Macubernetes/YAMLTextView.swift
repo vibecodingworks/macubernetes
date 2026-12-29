@@ -1,5 +1,27 @@
 import AppKit
 
+struct YAMLPalette {
+    let theme: WorkspaceTheme
+    let background, foreground, lineNumber, currentLine, fold: NSColor
+    let gutter: NSColor?
+    let syntax: [YAMLKind: NSColor]
+
+    init(_ theme: WorkspaceTheme) {
+        self.theme = theme
+        background = theme.color("yaml.background") ?? .textBackgroundColor
+        foreground = theme.color("yaml.foreground") ?? .textColor
+        gutter = theme.color("yaml.gutter")
+        lineNumber = theme.color("yaml.lineNumber") ?? .secondaryLabelColor
+        currentLine = theme.color("yaml.currentLine") ?? NSColor.labelColor.withAlphaComponent(0.048)
+        fold = theme.color("yaml.key") ?? .controlAccentColor
+        var syntax = YAMLKind.palette
+        for kind in YAMLKind.allCases {
+            if let color = theme.color("yaml." + kind.rawValue) { syntax[kind] = color }
+        }
+        self.syntax = syntax
+    }
+}
+
 @MainActor final class YAMLTextView: NSTextView {
     weak var navigation: YAMLNavigation?
     var indentWidth = 2
@@ -22,6 +44,28 @@ import AppKit
         }
     }
     private var wrapping: Bool?
+    private(set) var palette = YAMLPalette(.system)
+    private var appliedAppearance: String?
+
+    func applyTheme(_ theme: WorkspaceTheme, appearance: String) {
+        guard let scroll = enclosingScrollView, palette.theme != theme || appliedAppearance != appearance else {
+            return
+        }
+        appliedAppearance = appearance
+        palette = YAMLPalette(theme)
+        scroll.appearance =
+            appearance == "dark" ? NSAppearance(named: .darkAqua)
+            : appearance == "light" ? NSAppearance(named: .aqua) : nil
+        scroll.backgroundColor = palette.background
+        backgroundColor = palette.background
+        insertionPointColor = palette.foreground
+        // Color changes only touch the visible TextKit overlay, never the draft or its undo history.
+        if let painted, NSMaxRange(painted) <= (textStorage?.length ?? 0) {
+            layoutManager?.removeTemporaryAttribute(.foregroundColor, forCharacterRange: painted)
+        }
+        painted = nil
+        refresh()
+    }
 
     static func inWindow(_ window: NSWindow) -> YAMLTextView? {
         func walk(_ v: NSView?) -> YAMLTextView? {
@@ -149,6 +193,9 @@ import AppKit
             manager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: painted)
         }
         painted = range
+        if range.length > 0 {
+            manager.addTemporaryAttribute(.foregroundColor, value: palette.foreground, forCharacterRange: range)
+        }
         var lo = 0
         var hi = page.tokens.count
         while lo < hi {
@@ -158,7 +205,7 @@ import AppKit
         for token in page.tokens[lo...] {
             if token.range.location >= NSMaxRange(range) { break }
             let hit = NSIntersectionRange(token.range, range)
-            if hit.length > 0, NSMaxRange(hit) <= storage.length, let color = YAMLKind.palette[token.kind] {
+            if hit.length > 0, NSMaxRange(hit) <= storage.length, let color = palette.syntax[token.kind] {
                 manager.addTemporaryAttribute(.foregroundColor, value: color, forCharacterRange: hit)
             }
         }

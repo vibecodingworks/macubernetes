@@ -2,6 +2,26 @@ import AppKit
 import Darwin
 
 extension AppDelegate {
+    private func checkTitlebar() throws {
+        guard let panel = window as? WorkspaceWindow else { throw Failure("workspace window") }
+        panel.contentView?.layoutSubtreeIfNeeded()
+        // Hit-test the Lab window without sending clicks to controls or moving the window onscreen.
+        func matches(_ x: CGFloat, _ top: CGFloat = 24, clicks: Int = 2) -> Bool {
+            let point = NSPoint(x: x, y: panel.frame.height - top)
+            let event = NSEvent.mouseEvent(
+                with: .leftMouseDown, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                context: nil, eventNumber: 1, clickCount: clicks, pressure: 1)
+            return event.map(panel.isTitlebarDoubleClick) ?? false
+        }
+        let nav = workspace.layout.navWidth
+        let gap = panel.frame.width - 200
+        guard matches(120), matches(gap), matches(gap, 42), !matches(gap, clicks: 1),
+            !matches(nav - 27), !matches(nav + 33), !matches(gap, 72)
+        else { throw Failure("titlebar double-click hit testing") }
+        print("PASS titlebar double-click areas exclude controls, single clicks and content")
+    }
+
     // Render this application's own view only. No screen capture permission or user data.
     func snapshot(_ name: String, _ source: NSView? = nil, terminalBackground: NSColor? = nil) throws {
         guard let folder = ProcessInfo.processInfo.environment["KH_TEST_IMAGES"],
@@ -90,6 +110,7 @@ extension AppDelegate {
             window.appearance = NSAppearance(named: .aqua)
             try await Task.sleep(for: .milliseconds(400))
             try snapshot("online")
+            try checkTitlebar()
             guard let item = NSApp.mainMenu?.items.first?.submenu?.items.first(where: { $0.keyEquivalent == "," }),
                 item.keyEquivalentModifierMask == .command, let action = item.action,
                 NSApp.sendAction(action, to: item.target, from: item), preferences.window.isVisible
@@ -101,7 +122,7 @@ extension AppDelegate {
             guard prefs === preferences.window else { throw Failure("duplicate settings window") }
             try await preferences.checkTabs { try snapshot($0, $1) }
             prefs.close()
-            print("PASS native Settings menu, command-comma, one window and three toolbar pages")
+            print("PASS native Settings menu, command-comma, one window and four toolbar pages")
             try await checkGrid()
             try await checkPodMenu()
             let ids = w.sessions.map(\.id)

@@ -95,6 +95,7 @@ struct WorkArea: View {
 }
 
 struct PodBrowser: View {
+    @Environment(\.workspaceTheme) private var theme
     let store: Workspace
     @Binding var s: Session
     @FocusState private var focus: Bool
@@ -117,15 +118,22 @@ struct PodBrowser: View {
                 Text("Pods").font(.system(size: 13, weight: .medium))
                 Text("\(rows.count)").monospacedDigit().foregroundStyle(.secondary).font(.callout)
                 Image(systemName: "chevron.right").font(.system(size: 9)).foregroundStyle(.tertiary)
-                if !s.node.isEmpty { Button(s.node + "  ×") { s.node = "" }.controlSize(.small) }
+                if !s.node.isEmpty {
+                    Button(s.node + "  ×") { s.node = "" }.controlSize(.small)
+                        .lineLimit(1).truncationMode(.middle).help(s.node)
+                }
                 if s.profile.namespace.isEmpty {
                     ResourceNamespacePicker(
                         options: s.resourceNamespaceOptions,
                         selection: Binding(
                             get: { s.resourceNamespaces },
-                            set: { if menuOrigin == PodMenuOrigin(s), store.selection == s.id,
+                            set: {
+                                if menuOrigin == PodMenuOrigin(s), store.selection == s.id,
                                     s.route == .pods, s.currentDocument == nil
-                                { s.setResourceNamespaces($0) } }),
+                                {
+                                    s.setResourceNamespaces($0)
+                                }
+                            }),
                         loadOptions: { await store.loadResourceNamespaces(in: s, route: .pods) },
                         accessibilityID: "pods.namespaces", allowsManualEntry: true
                     ).id([s.accessEpoch, s.connectionEpoch])
@@ -135,6 +143,34 @@ struct PodBrowser: View {
                         .help("此连接仅访问命名空间 " + s.profile.namespace)
                 }
                 Spacer(minLength: 4)
+                Button {
+                    s.attentionOnly.toggle()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(
+                            systemName: s.attentionOnly
+                                ? "line.3.horizontal.decrease.circle.fill" : "exclamationmark.triangle")
+                        Text("需关注").fontWeight(.medium)
+                        Text("\(s.attentionCount)").monospacedDigit()
+                        if s.attentionOnly { Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)) }
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(
+                        s.attentionOnly
+                            ? Color.accentColor
+                            : (s.attentionCount > 0 ? Color(nsColor: PodHealth.unready.ink(in: theme)) : .secondary)
+                    )
+                    .padding(.horizontal, 8).frame(height: 23)
+                    .background(
+                        s.attentionOnly ? Color.accentColor.opacity(0.12) : .clear,
+                        in: RoundedRectangle(cornerRadius: 6)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(HoverAction()).fixedSize()
+                .accessibilityIdentifier("pods.attention")
+                .accessibilityValue(s.attentionOnly ? "已选中" : "未选中")
+                .help(s.attentionOnly ? "取消状态筛选" : "仅显示故障、未就绪或状态未知的 Pod")
                 HStack(spacing: 4) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("筛选", text: $s.search).textFieldStyle(.plain).focused($focus)
@@ -169,7 +205,7 @@ struct PodBrowser: View {
                     GeometryReader { geo in
                         PodGrid(
                             rows: rows, connection: s.id, revision: s.updated,
-                            filters: [s.node, s.search] + s.resourceNamespaces.sorted(),
+                            filters: [s.node, s.search, String(s.attentionOnly)] + s.resourceNamespaces.sorted(),
                             usage: s.visiblePodUsage,
                             selected: chosen?.uid, width: geo.size.width, openLogs: { s.open($0, logs: true) },
                             canRunMenu: { pod, action in
@@ -310,6 +346,7 @@ struct DetailRow: View {
     }
 }
 struct Inspector: View {
+    @Environment(\.workspaceTheme) private var theme
     let p: Pod, stale: Bool
     let open: (Bool) -> Void
     let stream: (StreamKind, String?) -> Void
@@ -388,7 +425,7 @@ struct Inspector: View {
                         stream(.forward, nil)
                     } label: {
                         Image(systemName: "arrow.left.arrow.right")
-                    }.help("端口转发…").accessibilityLabel("端口转发").disabled(stale)
+                    }.help("端口转发…").accessibilityLabel("端口转发").disabled(stale || p.phase != "Running")
                 }.buttonStyle(.borderless).font(.callout).padding(.horizontal, 16).frame(height: 34)
                 Divider().opacity(0.65)
                 section("Identity", $showIdentity) {
@@ -396,22 +433,43 @@ struct Inspector: View {
                     DetailRow("Node", p.node)
                     DetailRow("Pod IP", p.ip)
                 }
-                section(stale ? "Status · 离线快照" : "Status", $showRuntime) {
-                    HStack(spacing: 12) {
-                        Text("Phase").foregroundStyle(.secondary).frame(width: 77, alignment: .trailing)
-                        HStack(spacing: 6) {
-                            StatusDot(color: p.running ? Color.khGreen : Color.khOrange)
-                            Text(p.phase).textSelection(.enabled)
-                        }
+                section(stale ? "Runtime · 离线快照" : "Runtime", $showRuntime) {
+                    let health = PodHealth(p.statusText)
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text("Status").foregroundStyle(.secondary).frame(width: 77, alignment: .trailing)
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Image(systemName: health.symbol).accessibilityHidden(true)
+                            Text(p.statusText).fontWeight(.medium).textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }.foregroundStyle(Color(nsColor: health.ink(in: theme))).help(p.statusHelp)
                     }.font(.callout)
-                    DetailRow("Ready", p.ready)
+                    if (p.rawPhase ?? p.phase) != p.statusText { DetailRow("Phase", p.rawPhase ?? p.phase) }
+                    DetailRow("Ready", p.ready).help(p.readinessHelp)
+                    if health == .unready && p.podReady == false
+                        && p.readyCounts.map({ $0.ready == $0.total }) == true
+                    {
+                        DetailRow("Pod Ready", "未满足")
+                    }
                     DetailRow("Restarts", "\(p.restarts)")
                     DetailRow("Age", p.age)
                 }
                 section("Containers", $showContainers) {
                     ForEach(Array((p.containers ?? []).enumerated()), id: \.offset) { i, name in
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(name).fontWeight(.medium).textSelection(.enabled)
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(name).fontWeight(.medium).textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                                if let states = p.containerStates, states.indices.contains(i) {
+                                    let state = states[i]
+                                    let health = PodHealth(state)
+                                    HStack(spacing: 4) {
+                                        StatusDot(color: Color(nsColor: health.ink(in: theme)))
+                                        Text(state).font(.caption).textSelection(.enabled)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }.foregroundStyle(Color(nsColor: health.ink(in: theme)))
+                                }
+                            }
                             if let images = p.images, i < images.count {
                                 Text(images[i]).font(.system(size: 11.5, design: .monospaced))
                                     .foregroundStyle(.secondary).textSelection(.enabled)
@@ -482,50 +540,6 @@ struct ConnectionDetails: View {
                 }
                 if !s.profile.demo { Button("移除此连接", role: .destructive) { store.removal = s.profile } }
             }.padding(22)
-        }
-    }
-}
-struct PodReport: View {
-    @Binding var s: Session
-    var body: some View {
-        let pods = s.snapshot
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                Text(s.route.rawValue).font(.title2.bold())
-                Text("按当前范围内的 Pod 统计。完整资源请打开 Nodes 或 Namespaces。").foregroundStyle(.secondary)
-                HStack(spacing: 26) {
-                    value("Pods", pods.rows.count)
-                    value("Running", pods.runningCount)
-                    value("Nodes", pods.byNode.count)
-                    value("Namespaces", pods.namespaces.count)
-                }.padding(.vertical, 15)
-                Divider()
-                ForEach(pods.namespaces, id: \.self) { key in
-                    Button {
-                        s.node = ""
-                        s.setResourceNamespaces([key])
-                        s.search = ""
-                        s.route = .pods
-                    } label: {
-                        HStack {
-                            Image(systemName: "square.stack.3d.up").foregroundStyle(.secondary)
-                            Text(key).fontWeight(.medium)
-                            Spacer()
-                            Text("\(pods.runningByNamespace[key, default: 0]) Running").foregroundStyle(
-                                Color.khGreen)
-                            Text("\(pods.byNamespace[key, default: 0]) Pods").frame(width: 94, alignment: .trailing)
-                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                        }.frame(height: 30).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    Divider()
-                }
-            }.padding(22)
-        }
-    }
-    func value(_ name: String, _ n: Int) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(name).foregroundStyle(.secondary)
-            Text("\(n)").font(.system(size: 26, weight: .medium, design: .rounded))
         }
     }
 }

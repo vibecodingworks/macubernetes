@@ -1,6 +1,6 @@
 import Foundation
 
-enum YAMLKind: CaseIterable, Sendable {
+enum YAMLKind: String, CaseIterable, Sendable {
     case key, string, number, boolean, null, comment, punctuation, anchor, tag
 }
 

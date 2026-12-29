@@ -1,7 +1,41 @@
 import AppKit
 import SwiftUI
 
+// The transparent title bar shares its space with SwiftUI controls. Mark just its
+// background so AppKit's hit test keeps buttons, dividers and traffic lights intact.
+private struct TitlebarBackground: NSViewRepresentable {
+    var toolTip: String?
+
+    final class DragArea: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+    }
+    func makeNSView(context: Context) -> DragArea { DragArea() }
+    func updateNSView(_ view: DragArea, context: Context) { view.toolTip = toolTip }
+}
+
+final class WorkspaceWindow: NSWindow {
+    func isTitlebarDoubleClick(_ event: NSEvent) -> Bool {
+        event.type == .leftMouseDown && event.clickCount == 2
+            && attachedSheet == nil && !styleMask.contains(.fullScreen)
+            && contentView?.superview?.hitTest(event.locationInWindow) is TitlebarBackground.DragArea
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        guard isTitlebarDoubleClick(event) else {
+            super.sendEvent(event)
+            return
+        }
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+        case "Minimize": performMiniaturize(nil)
+        case "None": break
+        default: performZoom(nil)
+        }
+    }
+}
+
 struct MainWindow: View {
+    @Environment(\.workspaceTheme) private var theme
+    private let titlebarHeight: CGFloat = 48
     @ObservedObject var store: Workspace
     @LocalState private var showingConnection = false
     @LocalState private var showingSimulation = false
@@ -19,12 +53,14 @@ struct MainWindow: View {
         HStack(spacing: 0) {
             if store.layout.showNav {
                 Navigator(store: store, folders: store.folders, collapse: toggle)
-                    .frame(width: store.layout.navWidth).background(NavigationMaterial())
+                    .frame(width: store.layout.navWidth)
+                    .background(alignment: .top) { TitlebarBackground().frame(height: titlebarHeight) }
+                    .background(NavigationMaterial())
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 PaneDivider(size: $store.layout.navWidth, limits: 180...285)
             }
             VStack(spacing: 0) {
-                toolbar.frame(height: 48)
+                toolbar.frame(height: titlebarHeight).background(TitlebarBackground())
                 if !store.status.isEmpty {
                     HStack {
                         Label(store.status, systemImage: "exclamationmark.triangle").foregroundStyle(
@@ -64,7 +100,7 @@ struct MainWindow: View {
                 } else {
                     empty
                 }
-            }.background(Color.surface)
+            }.background(Color(nsColor: theme.color("workbench.background") ?? .textBackgroundColor))
         }
         .frame(minWidth: 1020, minHeight: 655)
         .background(WindowBackdrop())
@@ -135,21 +171,23 @@ struct MainWindow: View {
                         .help("在本机打开此实例的 kubectl 终端  ⌘T")
                 }.padding(.horizontal, 5).frame(height: 32).liquidSurface()
                 Text(s.profile.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    .truncationMode(.middle).help(s.profile.context)
+                    .truncationMode(.middle).overlay(TitlebarBackground(toolTip: s.profile.context))
+                    .accessibilityHint(s.profile.context)
                 Spacer(minLength: 0)
                 Button {
                     showingConnection.toggle()
                 } label: {
                     HStack(spacing: 7) {
                         if !s.version.isEmpty {
-                            Text(s.version)
+                            Text(s.version).foregroundStyle(.secondary)
                             Image(systemName: "chevron.right").font(.system(size: 9)).foregroundStyle(.secondary)
                         }
-                        StatusDot(color: s.tint)
-                        Text(s.stateText)
+                        ConnectionMark(state: s.state, color: s.tint)
+                        Text(s.stateText).fontWeight(.medium)
                         Image(systemName: "chevron.up.chevron.down").font(.system(size: 9))
                     }.font(.system(size: 12)).padding(.horizontal, 12).frame(height: 30)
-                }.buttonStyle(.plain).fixedSize().liquidSurface()
+                }.buttonStyle(.plain).fixedSize()
+                    .background(s.tint.opacity(0.08), in: Capsule()).liquidSurface()
                     .popover(isPresented: $showingConnection, arrowEdge: .bottom) {
                         VStack(alignment: .leading, spacing: 11) {
                             Text(s.profile.name).font(.headline)
@@ -212,6 +250,7 @@ struct MainWindow: View {
                     }.foregroundStyle(s.dockedLog != nil || s.showDock ? Color.accentColor : Color.primary)
                     if s.route == .pods && s.selectedTab == nil {
                         IconAction("sidebar.right", "检查器  ⌥⌘0") { store.sessions[i].showInspector.toggle() }
+                            .foregroundStyle(s.showInspector ? Color.accentColor : Color.primary)
                     }
                 }.padding(.horizontal, 6).frame(height: 32).liquidSurface()
             } else {

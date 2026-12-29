@@ -40,7 +40,7 @@ extension YAMLTextView {
                 NSColor.systemRed.withAlphaComponent(0.10).setFill()
                 band.fill()
             } else if row == selectedRow {
-                NSColor.labelColor.withAlphaComponent(0.048).setFill()
+                palette.currentLine.setFill()
                 band.fill()
             }
             NSColor.separatorColor.withAlphaComponent(0.28).setFill()
@@ -59,7 +59,7 @@ extension YAMLTextView {
                 let count = "⋯ \(end - line) 行" as NSString
                 let style: [NSAttributedString.Key: Any] = [
                     .font: NSFont.monospacedSystemFont(ofSize: font?.pointSize ?? 13, weight: .regular),
-                    .foregroundColor: NSColor.secondaryLabelColor,
+                    .foregroundColor: palette.lineNumber,
                 ]
                 let size = count.size(withAttributes: style)
                 let x = mark.maxX + cellWidth
@@ -78,21 +78,24 @@ extension YAMLTextView {
     private var actions = [(CGRect, Int)]()
     override var isFlipped: Bool { true }
     override func drawHashMarksAndLabels(in rect: NSRect) {
-        NSColor.textBackgroundColor.setFill()
-        rect.intersection(bounds).fill()
-        NSColor.labelColor.withAlphaComponent(0.025).setFill()
-        rect.intersection(bounds).fill()
-        NSColor.separatorColor.setFill()
-        NSRect(x: bounds.width - 0.5, y: bounds.minY, width: 0.5, height: bounds.height).fill()
         actions = []
         guard let editor else { return }
+        let colors = editor.palette
+        (colors.gutter ?? colors.background).setFill()
+        rect.intersection(bounds).fill()
+        if colors.gutter == nil {
+            NSColor.labelColor.withAlphaComponent(0.025).setFill()
+            rect.intersection(bounds).fill()
+        }
+        NSColor.separatorColor.setFill()
+        NSRect(x: bounds.width - 0.5, y: bounds.minY, width: 0.5, height: bounds.height).fill()
         let font = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
         editor.visibleLines { page, i, box in
             let row = page.visible[i]
             let here = convert(box, from: editor)
             let current = editor.selectedRow == i
             let error = editor.issue?.line == row + 1
-            let color = error ? NSColor.systemRed : current ? NSColor.labelColor : NSColor.secondaryLabelColor
+            let color = error ? NSColor.systemRed : current ? colors.foreground : colors.lineNumber
             let number = String(row + 1) as NSString
             let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
             let size = number.size(withAttributes: attrs)
@@ -110,7 +113,7 @@ extension YAMLTextView {
                 path.move(to: NSPoint(x: cx - (folded ? 1.5 : 3.3), y: cy - (folded ? 3.3 : 1.5)))
                 path.line(to: NSPoint(x: cx + (folded ? 1.8 : 0), y: cy + (folded ? 0 : 1.8)))
                 path.line(to: NSPoint(x: cx + (folded ? -1.5 : 3.3), y: cy + (folded ? 3.3 : -1.5)))
-                (folded ? NSColor.controlAccentColor : NSColor.secondaryLabelColor).setStroke()
+                (folded ? colors.fold : colors.lineNumber).setStroke()
                 path.stroke()
                 actions.append((NSRect(x: cx - 10, y: here.minY, width: 20, height: here.height), row))
             } else if error {

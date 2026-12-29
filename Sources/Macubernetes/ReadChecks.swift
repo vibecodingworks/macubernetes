@@ -310,10 +310,68 @@ extension AppDelegate {
         sample.uid += "-replacement"
         let after = PodSnapshot([sample], previous: before)
         guard after.changes.count == 2, after.index[initial] == nil,
-            after.filter(namespaces: [sample.namespace], node: sample.node, query: sample.name.uppercased()).count
+            after.filter(namespaces: [sample.namespace], node: sample.node, query: sample.name.uppercased()).rows
+                .count
                 == 1
         else { throw Failure("replacement or search") }
         print("PASS Pod table selection, sort order, switch and same-name replacement")
+        try await checkPodStatus(table)
+    }
+
+    private func checkPodStatus(_ table: NSTableView) async throws {
+        let w = workspace
+        guard let i = w.index, w.current?.profile.demo == true,
+            var sample = w.current?.pods.first(where: { $0.ready == "2/2" })
+        else { throw Failure("Pod status fixtures") }
+        let original = w.sessions[i].selected
+        defer {
+            w.sessions[i].attentionOnly = false
+            w.sessions[i].search = ""
+            w.sessions[i].selected = original
+        }
+        guard sample.containerStates == ["Ready", "Ready"], sample.podReady == true,
+            sample.statusText == "Running", sample.readinessHelp.contains("proxy"),
+            PodHealth("Init:CrashLoopBackOff") == .failed, PodHealth("Pending") == .starting,
+            PodHealth("Unknown") == .unknown, PodHealth("Completed") == .complete
+        else { throw Failure("Pod health or container state mapping") }
+        let before = PodSnapshot([sample], previous: nil)
+        sample.podReady = false
+        let gated = PodSnapshot([sample], previous: before)
+        sample.podReady = nil
+        sample.ready = "1/2"
+        guard gated.filter(namespaces: [], node: "", query: "NOTREADY", attentionOnly: true).rows.count == 1,
+            sample.statusText == "NotReady", sample.phase == "Running",
+            w.sessions[i].attentionCount == 4
+        else { throw Failure("Pod readiness gates, partial readiness or attention count") }
+
+        func cell(_ row: Int, _ name: String) -> NSTableCellView? {
+            let column = table.column(withIdentifier: .init(name))
+            guard column >= 0, row < table.numberOfRows else { return nil }
+            return table.view(atColumn: column, row: row, makeIfNecessary: true) as? NSTableCellView
+        }
+        w.sessions[i].attentionOnly = true
+        try await Task.sleep(for: .milliseconds(220))
+        let statuses = ["CrashLoopBackOff", "ImagePullBackOff", "NotReady", "OOMKilled"]
+        table.sortDescriptors = [NSSortDescriptor(key: "Status", ascending: true)]
+        guard table.numberOfRows == statuses.count,
+            statuses.enumerated().allSatisfy({ row, status in
+                let view = cell(row, "Status")
+                return view?.textField?.stringValue == status && view?.imageView?.image != nil
+                    && view?.textField?.textColor == PodHealth(status).ink
+            }), cell(0, "Ready")?.toolTip?.contains("audit-worker") == true,
+            cell(3, "Status")?.toolTip?.contains("Failed") == true
+        else { throw Failure("Pod attention rows, status order, colors or tooltips") }
+        try snapshot("pod-attention")
+        table.sortDescriptors = []
+        w.sessions[i].search = "oomkilled"
+        try await Task.sleep(for: .milliseconds(200))
+        guard w.sessions[i].attentionCount == 1, table.numberOfRows == 1,
+            cell(0, "Ready")?.toolTip?.contains("OOMKilled") == true
+        else { throw Failure("Pod status search or reused readiness cell") }
+        w.sessions[i].attentionOnly = false
+        w.sessions[i].search = ""
+        try await Task.sleep(for: .milliseconds(220))
+        print("PASS Pod health, container readiness, attention filter, status sorting, colors and reason search")
     }
 
     private func checkOverview() async throws {

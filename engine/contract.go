@@ -41,11 +41,15 @@ type Pod struct {
 	Namespace       string   `json:"namespace"`
 	Node            string   `json:"node"`
 	IP              string   `json:"ip"`
-	Ready           string   `json:"ready"` // e.g. 1/1
-	Phase           string   `json:"phase"`
+	Ready           string   `json:"ready"`              // e.g. 1/1
+	PodReady        *bool    `json:"podReady,omitempty"` // Ready condition, independent of container count
+	Phase           string   `json:"phase"`              // existing status used by stream and menu checks
+	RawPhase        string   `json:"rawPhase,omitempty"` // API phase when different from Phase
+	DisplayReason   string   `json:"displayReason,omitempty"`
 	Restarts        int      `json:"restarts"`
 	Created         int64    `json:"created"` // unix seconds
 	Containers      []string `json:"containers"`
+	ContainerStates []string `json:"containerStates,omitempty"` // same order as Containers
 	Images          []string `json:"images"`
 	ShellContainers []string `json:"shellContainers,omitempty"`
 }

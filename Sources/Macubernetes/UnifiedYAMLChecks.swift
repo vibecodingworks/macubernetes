@@ -142,6 +142,22 @@ extension AppDelegate {
         try await wait("fold remains after typing in the same editor") { !first.folds.isEmpty }
         try snapshot("yaml-direct-folded")
 
+        let selected = first.selectedRange()
+        let folds = first.folds
+        let originalTheme = ThemeStore.shared.active
+        guard let ocean = ThemeStore.shared.builtins.first(where: { $0.id == "ocean" }) else {
+            throw Failure("missing bundled theme")
+        }
+        ThemeStore.shared.choose(ocean)
+        try await wait("recolor the existing draft") { first.palette.theme == ocean }
+        guard rendered() === first, first.selectedRange() == selected, first.folds == folds,
+            first.string == text, draft.yaml == text, draft.hasDraft
+        else { throw Failure("theme switch changed the active editor or draft") }
+        try snapshot("yaml-themed-draft")
+        ThemeStore.shared.choose(originalTheme)
+        try await wait("restore original theme") { first.palette.theme == originalTheme }
+        print("PASS workspace theme switch preserves the open YAML draft, selection and folding")
+
         w.requestDocumentRefresh(sessionID: alpha.id, documentID: tab.id)
         guard !w.closeDocumentTabs(sessionID: alpha.id, ids: [tab.id]),
             rendered() === first, draft.yaml == text, draft.hasDraft, draft.canPreview,
@@ -184,7 +200,7 @@ extension AppDelegate {
                     context: nil, characters: "s", charactersIgnoringModifiers: "s",
                     isARepeat: false, keyCode: 1)
             else { throw Failure("cannot create Lab save shortcut") }
-            NSApp.postEvent(event, atStart: false)
+            NSApp.sendEvent(event)
         }
 
         // Both the menu shortcut and the toolbar button must save without
@@ -228,6 +244,13 @@ extension AppDelegate {
         guard before.resourceVersion == alphaBefore.resourceVersion, !before.before.contains(marker),
             !draft.canSubmit, draft.preview == nil
         else { throw Failure("unsaved YAML changed the server") }
+        // The readback above yields to the desktop. Recheck focus immediately before
+        // dispatching the two local key events, without queueing them behind unrelated events.
+        if !panel.isKeyWindow || !NSApp.isActive {
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+            try await wait("refocus Lab before save") { NSApp.isActive && panel.isKeyWindow }
+        }
         try saveShortcut()
         try saveShortcut()
         try await wait("single shortcut commits") { draft.phase == "committed" }

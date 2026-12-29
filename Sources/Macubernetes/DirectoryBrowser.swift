@@ -190,6 +190,7 @@ struct DirectoryBrowser: View {
         s.node = byNode ? name : ""
         s.setPodNamespaces(byNode ? [] : [name])
         s.search = ""
+        s.attentionOnly = false
         s.selected = nil
         s.route = .pods
     }
@@ -309,11 +310,11 @@ private struct DirectoryTable: View {
                 }
                 Group {
                     if let row {
-                        status(row.status)
+                        ResourceStatusLabel(row.status)
                     } else {
                         Text("Status")
                     }
-                }.frame(width: 114, alignment: .leading)
+                }.frame(width: nodes ? 134 : 114, alignment: .leading)
                 if nodes {
                     field("Roles", row?.roles, width: 96)
                     field("Version", row?.version, width: 72)
@@ -332,12 +333,6 @@ private struct DirectoryTable: View {
     private func field(_ title: String, _ value: String?, width: CGFloat) -> some View {
         Text(value.map { $0.isEmpty ? "—" : $0 } ?? title)
             .frame(width: width, alignment: .leading).help(value ?? title)
-    }
-
-    private func status(_ text: String) -> some View {
-        let short = text.replacingOccurrences(of: ", SchedulingDisabled", with: " · 暂停调度")
-        let tint = ["Ready", "Active"].contains(text) ? Color.khGreen : Color.khOrange
-        return Text(short).foregroundStyle(tint).help(text)
     }
 }
 

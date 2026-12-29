@@ -5,11 +5,12 @@ struct WindowBackdrop: View {
     var body: some View { Color(nsColor: .windowBackgroundColor).ignoresSafeArea() }
 }
 struct NavigationMaterial: View {
+    @Environment(\.workspaceTheme) private var theme
     @Environment(\.accessibilityReduceTransparency) private var opaque
     var body: some View {
         ZStack {
             if !opaque { SidebarMaterial() }
-            Color(nsColor: .windowBackgroundColor).opacity(opaque ? 1 : 0.65)
+            Color(nsColor: theme.color("workbench.sidebar") ?? .windowBackgroundColor).opacity(opaque ? 1 : 0.76)
             Color.primary.opacity(0.025)
         }
     }
@@ -48,11 +49,13 @@ struct HoverAction: ButtonStyle {
     private struct HoverLabel: View {
         let configuration: ButtonStyle.Configuration
         @LocalState var over = false
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         var body: some View {
-            configuration.label.background(
-                .primary.opacity(configuration.isPressed ? 0.12 : over ? 0.065 : 0),
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-            )
+            configuration.label.background {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.accentColor.opacity(configuration.isPressed ? 0.18 : over ? 0.09 : 0))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: over)
+            }
             .onHover { over = $0 }
         }
     }
@@ -76,6 +79,27 @@ struct StatusDot: View {
     let color: Color
     var body: some View {
         Circle().fill(color).frame(width: 7, height: 7)
+    }
+}
 
+struct ConnectionMark: View {
+    let state: String
+    let color: Color
+
+    private var symbol: String {
+        switch state {
+        case "online": return "circle.fill"
+        case "idle", "paused": return "circle"
+        case "blocked": return "exclamationmark.triangle.fill"
+        case "engine": return "bolt.slash.fill"
+        case "retrying": return "clock.arrow.circlepath"
+        default: return "circle.dotted"
+        }
+    }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: state == "online" ? 7 : 10, weight: .medium))
+            .foregroundStyle(color).frame(width: 11).accessibilityHidden(true)
     }
 }

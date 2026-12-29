@@ -4,6 +4,7 @@ struct Navigator: View {
     @ObservedObject var store: Workspace
     @ObservedObject var folders: InstanceFolders
     let collapse: () -> Void
+    @Environment(\.workspaceTheme) private var theme
     @LocalState private var filter = ""
     @LocalState private var naming = false
     @LocalState private var folderName = ""
@@ -62,7 +63,7 @@ struct Navigator: View {
                     Text(title)
                     Spacer()
                     Image(systemName: expanded.wrappedValue ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(.tint)
                 }.font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                     .padding(.horizontal, 10).frame(height: 26).contentShape(Rectangle())
             }.buttonStyle(.plain)
@@ -85,24 +86,40 @@ struct Navigator: View {
                 store.layout.expandedGroups = groups
             })
     }
+    private func resourceLabel(_ title: String, icon: String, active: Bool, attention: Int = 0) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).frame(width: 17)
+                .foregroundStyle(active ? Color.accentColor : .secondary)
+            Text(verbatim: title).lineLimit(1).truncationMode(.middle).fontWeight(active ? .semibold : .regular)
+            Spacer(minLength: 0)
+            if attention > 0 {
+                let amber = Color(nsColor: PodHealth.unready.ink(in: theme))
+                HStack(spacing: 3) {
+                    Image(systemName: "exclamationmark.triangle").font(.system(size: 10))
+                    Text("\(attention)").monospacedDigit()
+                }
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(amber)
+                .padding(.horizontal, 6).frame(height: 18).background(amber.opacity(0.1), in: Capsule())
+                .accessibilityHidden(true)
+            }
+        }.padding(.horizontal, 10).frame(height: 27)
+            .background(Color.accentColor.opacity(active ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+    }
     private func resource(_ route: Route, _ s: Session) -> some View {
         let currentCRD = s.customResourcePin ?? s.customResources?.definition.name
         let pinActive = currentCRD.map { store.isCustomResourcePinned($0, in: s.id) } ?? false
         let active = s.route == route && (route != .customresourcedefinitions || !pinActive)
+        let attention = route == .pods ? s.attentionCount : 0
+        let status = attention > 0 ? "当前筛选范围内有 \(attention) 个 Pod 需关注" : ""
         return Button {
             guard store.selection == s.id, let i = store.index else { return }
             store.sessions[i].route = route
             if route == .customresourcedefinitions { store.sessions[i].closeCustomResourceList() }
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: route.icon).frame(width: 17)
-                    .foregroundStyle(active ? Color.accentColor : .secondary)
-                Text(route.navigatorTitle).lineLimit(1).help(route.rawValue)
-                Spacer(minLength: 0)
-            }.padding(.horizontal, 10).frame(height: 27)
-                .background(.primary.opacity(active ? 0.105 : 0), in: RoundedRectangle(cornerRadius: 7))
-                .contentShape(Rectangle())
+            resourceLabel(route.navigatorTitle, icon: route.icon, active: active, attention: attention)
         }.buttonStyle(HoverAction()).accessibilityAddTraits(active ? .isSelected : [])
+            .help(status.isEmpty ? route.rawValue : status).accessibilityValue(status)
     }
     private func customResourcePin(_ name: String, _ s: Session) -> some View {
         let currentCRD = s.customResourcePin ?? s.customResources?.definition.name
@@ -110,14 +127,7 @@ struct Navigator: View {
         return Button {
             store.openCustomResourcePin(name, in: s.id)
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "pin").frame(width: 17)
-                    .foregroundStyle(active ? Color.accentColor : .secondary)
-                Text(verbatim: store.pinTitle(name, in: s)).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 0)
-            }.padding(.horizontal, 10).frame(height: 27)
-                .background(.primary.opacity(active ? 0.105 : 0), in: RoundedRectangle(cornerRadius: 7))
-                .contentShape(Rectangle())
+            resourceLabel(store.pinTitle(name, in: s), icon: "pin", active: active)
         }.buttonStyle(HoverAction()).help(name)
             .accessibilityAddTraits(active ? .isSelected : [])
             .accessibilityIdentifier("custom.pin." + name)
@@ -165,10 +175,16 @@ struct Navigator: View {
                 Text(s.profile.name).fontWeight(active ? .semibold : .regular)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 2)
-                StatusDot(color: s.tint)
+                ConnectionMark(state: s.state, color: s.tint)
             }.padding(.leading, nested ? 27 : 10).padding(.trailing, 11)
                 .frame(height: 28).contentShape(Rectangle())
+                .overlay(alignment: .leading) {
+                    if active {
+                        Capsule().fill(Color.accentColor).frame(width: 3, height: 15).allowsHitTesting(false)
+                    }
+                }
         }.buttonStyle(HoverAction()).accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityValue(s.stateText)
             .help(s.profile.name + " · " + s.stateText)
             .contextMenu { instanceMenu(s) }
     }

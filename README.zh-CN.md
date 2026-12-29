@@ -8,16 +8,17 @@ Macubernetes 用 SwiftUI 和 AppKit 打造。这是 K8s 驾驶员在 Mac 上最�
 
 发版前，按 ⌘1、⌘2 在测试和生产之间切换，把两边的 Deployment 放在一起对比。镜像要换，生产的副本数要留。直接在原标签页改 YAML，按 ⌘S 保存。上线后，在同一个窗口里查事件、看节点状态、开终端验证服务。
 
-**0.4.4 · Build 18** · [官网与截图](https://vibecodingworks.github.io/macubernetes/) · [发行说明](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.4) · [使用指南](docs/M3.md) · [验收记录与 SHA-256](docs/ACCEPTANCE-M3.md)
+**0.4.5 · Build 19** · [官网与截图](https://vibecodingworks.github.io/macubernetes/) · [发行说明](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.5) · [使用指南](docs/M3.md) · [验收记录与 SHA-256](docs/ACCEPTANCE-M3.md)
 
-[下载 Apple Silicon 版（arm64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.4/Macubernetes-0.4.4-macOS-arm64.dmg)　·　[下载 Intel 版（x86_64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.4/Macubernetes-0.4.4-macOS-x86_64.dmg)
+[下载 Apple Silicon 版（arm64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.5/Macubernetes-0.4.5-macOS-arm64.dmg)　·　[下载 Intel 版（x86_64）](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.5/Macubernetes-0.4.5-macOS-x86_64.dmg)
 
 [![原生 Mac 工作台，同时选择两个命名空间，核对 Deployment 的镜像、状态和就绪副本](docs/screenshots/m3-build-16/deployment-namespace-selection.png)](https://vibecodingworks.github.io/macubernetes/#preview)
 
 ## [原生 Mac 体验](https://vibecodingworks.github.io/macubernetes/#native)
 
 - **切换集群，手不用离开键盘。** 每个集群都记得自己的命名空间。按 ⌘T 打开的终端始终指向原集群，切到别处核对配置也不会改动它的目标。
-- **找到哪一行，就在哪一行改。** 按 ⌘F 找字段，⌘L 跳行，折叠大段 YAML。编辑时保留光标和撤销记录。侧栏、表格和编辑器跟随系统外观，日志控制台可以单独调成深色。
+- **找到哪一行，就在哪一行改。** 按 ⌘F 找字段，⌘L 跳行，折叠大段 YAML。编辑时保留光标和撤销记录。YAML 编辑器可跟随工作区主题，也可独立设置配色和外观。
+- **分享一套配色。** 从[四套内置主题](docs/screenshots/m3-build-19/theme.png)开始，分别调整工作区、资源状态、YAML 和日志的深浅配色。可以[导出主题](docs/THEMES.md)发给同事。
 - **[0.4.2 正式版实测](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#memory)**中，M1 Pro 同时连接两个各有一万个 Pod 的模拟集群，150 秒内客户端进程合计的物理内存占用中位数为 **311 MiB**，模拟服务单独统计。[另一轮 30 次切换测试](docs/ACCEPTANCE-M3.md#发行安装包)中，从 ⌘2 进入应用事件队列到捕获目标在线集群的首个完整窗口画面，P95 为 **98.4 毫秒**。
 
 ## 用 Macubernetes 管理 Kubernetes
@@ -36,7 +37,7 @@ Macubernetes 用 SwiftUI 和 AppKit 打造。这是 K8s 驾驶员在 Mac 上最�
 
 在  菜单的「关于本机」中查看芯片。下载对应架构的 DMG，打开后把 Macubernetes 拖进「应用程序」，再推出磁盘映像。两个安装包均采用临时签名，未做 Developer ID 签名和 Apple 公证。macOS 可能会拦截下载的应用，也可以[从源码构建](#从源码构建)。
 
-**从 0.4.3 或更早版本升级时，请先手动安装一次 0.4.4。** 此后应用默认每天从 GitHub 检查更新，后台下载与当前安装包架构匹配的新版本，通常在退出时安装。可在「设置 → 通用」分别关闭自动检查和自动安装，或从「Macubernetes → 检查更新…」手动检查。
+**从 0.4.3 或更早版本升级时，请先手动安装一次 0.4.5。** 此后应用默认每天从 GitHub 检查更新，后台下载与当前安装包架构匹配的新版本，通常在退出时安装。可在「设置 → 通用」分别关闭自动检查和自动安装，或从「Macubernetes → 检查更新…」手动检查。
 
 本版支持修改集群资源。初次体验时，建议先在内置实验环境中练习编辑和保存。
 
@@ -69,6 +70,10 @@ Macubernetes 用 SwiftUI 和 AppKit 打造。这是 K8s 驾驶员在 Mac 上最�
 - 连接名称、路径、Context 和 SSH 主机等参数以明文保存在 `~/Library/Application Support/Macubernetes/connections.json`。不要在这些字段中输入秘密，也不要分享这个文件。配置密文保存在同一目录下的 `Configurations`。
 
 ## 工作区
+
+双击窗口顶部空白处或集群名，窗口会铺满当前屏幕的可用区域。再次双击恢复原来的大小和位置。若在 macOS 中选择双击标题栏时最小化或不执行操作，应用会沿用该设置。
+
+在 [Pods 列表](docs/screenshots/m3-build-19/pods.png)点「需关注」，只看当前范围内故障、未就绪或状态未知的 Pod。悬停在 Ready 上查看各容器状态，或直接搜索 `CrashLoopBackOff`、`OOMKilled` 等原因。右侧检查器会在展示状态与 Kubernetes Phase 不同时列出两者。
 
 Pod 表格支持排序和筛选。Overview 根据当前 Pod 范围统计。[Nodes](docs/screenshots/nodes.png) 和 Namespaces 独立查询 API，权限不足时会标明基于已载入 Pod 的有限视图。各命名空间级资源表使用同一多选器，选择按连接保存。清空选择会尝试列出所有命名空间，固定命名空间的连接始终保留原范围。离线快照仅保留在内存，主订阅认证或授权被拒时会清空对应快照。
 
@@ -118,7 +123,7 @@ Pods 表格可以按 CPU 和内存用量排序。[Pod Metrics](docs/screenshots/
 
 ### 快捷键与设置
 
-按 ⌘, 可调整[应用外观](docs/screenshots/settings-general.png)、[YAML 编辑器](docs/screenshots/settings-editor.png)和[日志控制台](docs/screenshots/settings-console.png)。
+按 ⌘, 可调整[应用外观](docs/screenshots/m3-build-19/general.png)、[主题](docs/screenshots/m3-build-19/theme.png)、[YAML 编辑器](docs/screenshots/m3-build-19/editor.png)和[日志控制台](docs/screenshots/m3-build-19/console.png)。
 
 | 快捷键 | 操作 |
 | --- | --- |

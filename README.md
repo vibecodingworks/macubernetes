@@ -6,16 +6,17 @@
 
 Press ⌘1 and ⌘2 to switch between staging and production. Compare the two Deployments, update the image and keep production’s replica count. Press ⌘S to save the edited Deployment. After the rollout, check events, inspect nodes and open a terminal to verify the service, all in one window.
 
-**0.4.4 · Build 18** · [Website and screenshots](https://vibecodingworks.github.io/macubernetes/en/) · [Release notes](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.4) · [User guide (Chinese)](docs/M3.md) · [Test results and SHA-256 (Chinese)](docs/ACCEPTANCE-M3.md)
+**0.4.5 · Build 19** · [Website and screenshots](https://vibecodingworks.github.io/macubernetes/en/) · [Release notes](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.5) · [User guide (Chinese)](docs/M3.md) · [Test results and SHA-256 (Chinese)](docs/ACCEPTANCE-M3.md)
 
-[Download for Apple Silicon (arm64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.4/Macubernetes-0.4.4-macOS-arm64.dmg) · [Download for Intel (x86_64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.4/Macubernetes-0.4.4-macOS-x86_64.dmg)
+[Download for Apple Silicon (arm64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.5/Macubernetes-0.4.5-macOS-arm64.dmg) · [Download for Intel (x86_64)](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.5/Macubernetes-0.4.5-macOS-x86_64.dmg)
 
 [![Native Mac workspace showing Deployment images, status and ready replicas across two namespaces](docs/screenshots/m3-build-16/deployment-namespace-selection.png)](https://vibecodingworks.github.io/macubernetes/en/#preview)
 
 ## [Designed for Mac](https://vibecodingworks.github.io/macubernetes/en/#native)
 
 - **Switch clusters from the keyboard.** Each cluster remembers your namespace selection. A terminal opened with ⌘T stays on its original cluster while you check configuration elsewhere.
-- **Edit where you read.** Find fields with ⌘F, jump to a line with ⌘L and fold long YAML sections. Keep your cursor and undo history as you edit. The sidebar, tables and editor follow your Mac’s appearance. The log console has its own theme.
+- **Edit where you read.** Find fields with ⌘F, jump to a line with ⌘L and fold long YAML sections. Keep your cursor and undo history as you edit. Set the YAML editor to follow the workspace or choose its own palette and appearance.
+- **Share a theme.** Choose one of four [built-in themes](docs/screenshots/m3-build-19/theme.png). Adjust light and dark colors for the workspace, resource states, YAML and logs. [Export a theme](docs/THEMES.md) as JSON to share with a teammate.
 - **[Measured on the 0.4.2 release](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#memory).** On an M1 Pro connected to two simulated clusters with 10,000 Pods each, the combined client memory footprint had a median of **311 MiB** over 150 seconds, excluding the simulator. In a [separate test of 30 switches](docs/ACCEPTANCE-M3.md#发行安装包), the time from queuing ⌘2 in the app to capturing the first complete window frame of the online target cluster was **98.4 ms at P95**.
 
 ## Managing Kubernetes on a Mac
@@ -34,7 +35,7 @@ Press ⌘1 and ⌘2 to switch between staging and production. Compare the two De
 
 Check **Apple menu → About This Mac** to identify your processor. Open the matching DMG, drag Macubernetes to Applications and eject the disk image. Both builds are ad hoc signed. They lack Developer ID signing and Apple notarization, so macOS may block them. You can also [build from source](#build-from-source).
 
-**If you use 0.4.3 or earlier, install 0.4.4 manually once.** Macubernetes then checks GitHub daily, downloads updates for the installed architecture in the background and normally installs them on quit. Both options are enabled by default. Change them in Settings → General (设置 → 通用), or choose Macubernetes → 检查更新… to check manually.
+**If you use 0.4.3 or earlier, install 0.4.5 manually once.** Macubernetes then checks GitHub daily, downloads updates for the installed architecture in the background and normally installs them on quit. Both options are enabled by default. Change them in Settings → General (设置 → 通用), or choose Macubernetes → 检查更新… to check manually.
 
 **This release can modify cluster resources.** Try editing and saving in the built-in lab before connecting to a live cluster.
 
@@ -67,6 +68,10 @@ Review the context, API server, identity and namespace. **Test Connection** chec
 - The app stores connection names, paths, contexts and SSH hosts in plain text in `~/Library/Application Support/Macubernetes/connections.json`. Keep secrets out of these fields and keep this file private. Encrypted copies live in the adjacent `Configurations` directory.
 
 ## Workspace
+
+Double-click the cluster name or an empty part of the title bar to fill the available desktop. Double-click again to restore the window. Macubernetes respects the macOS options to minimize or do nothing on double-click.
+
+In the [Pods table](docs/screenshots/m3-build-19/pods.png), click **需关注** (Needs attention) to focus on failures, unready Pods and unknown states within the current filters. Hover over Ready for each container's state, or search for reasons such as `CrashLoopBackOff` and `OOMKilled`. The inspector shows the Kubernetes phase alongside the display status when they differ.
 
 Sort or filter the Pod table. Overview summarizes the current Pod scope. [Nodes](docs/screenshots/nodes.png) and Namespaces query the API independently. If access is restricted, the app labels the limited view derived from loaded Pods. The same namespace picker is available across namespaced resource lists. Choose several namespaces per connection or clear the selection to see all namespaces your identity can list. A connection fixed to one namespace retains that scope. Offline snapshots stay in memory. If the API rejects authentication or authorization for the main subscription, the app clears the corresponding snapshot.
 
@@ -116,7 +121,7 @@ The [Secrets list](docs/screenshots/metadata.png) initially requests metadata on
 
 ### Shortcuts and settings
 
-Press ⌘, to customize the [app appearance](docs/screenshots/settings-general.png), [YAML editor](docs/screenshots/settings-editor.png) and [log console](docs/screenshots/settings-console.png).
+Press ⌘, to customize the [app appearance](docs/screenshots/m3-build-19/general.png), [theme](docs/screenshots/m3-build-19/theme.png), [YAML editor](docs/screenshots/m3-build-19/editor.png) and [log console](docs/screenshots/m3-build-19/console.png).
 
 | Shortcut | Action |
 | --- | --- |

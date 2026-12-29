@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Macubernetes color theme v1",
+  "description": "Override only the colors you need. Macubernetes also checks that palette references resolve and that the source and formatted JSON each fit within 64 KiB.",
+  "type": "object",
+  "required": ["version", "name", "colors"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "name": {
+      "type": "string",
+      "description": "A short display name without slashes, colons, line breaks or control characters.",
+      "minLength": 1,
+      "maxLength": 48,
+      "pattern": "\\S",
+      "not": { "pattern": "[/:\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029]" }
+    },
+    "colors": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "palette": {
+          "type": "object",
+          "description": "Named color pairs shared by other groups. Palette entries cannot refer to each other.",
+          "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,39}$" },
+          "additionalProperties": { "$ref": "#/$defs/pair" }
+        },
+        "workbench": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "accent": { "$ref": "#/$defs/color" },
+            "sidebar": { "$ref": "#/$defs/color" },
+            "background": { "$ref": "#/$defs/color" }
+          }
+        },
+        "status": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "healthy": { "$ref": "#/$defs/color" },
+            "starting": { "$ref": "#/$defs/color" },
+            "unready": { "$ref": "#/$defs/color" },
+            "failed": { "$ref": "#/$defs/color" },
+            "complete": { "$ref": "#/$defs/color" },
+            "terminating": { "$ref": "#/$defs/color" },
+            "unknown": { "$ref": "#/$defs/color" }
+          }
+        },
+        "yaml": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "background": { "$ref": "#/$defs/color" },
+            "foreground": { "$ref": "#/$defs/color" },
+            "gutter": { "$ref": "#/$defs/color" },
+            "lineNumber": { "$ref": "#/$defs/color" },
+            "currentLine": { "$ref": "#/$defs/color" },
+            "key": { "$ref": "#/$defs/color" },
+            "string": { "$ref": "#/$defs/color" },
+            "number": { "$ref": "#/$defs/color" },
+            "boolean": { "$ref": "#/$defs/color" },
+            "null": { "$ref": "#/$defs/color" },
+            "comment": { "$ref": "#/$defs/color" },
+            "punctuation": { "$ref": "#/$defs/color" },
+            "anchor": { "$ref": "#/$defs/color" },
+            "tag": { "$ref": "#/$defs/color" }
+          }
+        },
+        "console": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "background": { "$ref": "#/$defs/color" },
+            "foreground": { "$ref": "#/$defs/color" },
+            "muted": { "$ref": "#/$defs/color" },
+            "info": { "$ref": "#/$defs/color" },
+            "warn": { "$ref": "#/$defs/color" },
+            "error": { "$ref": "#/$defs/color" },
+            "debug": { "$ref": "#/$defs/color" },
+            "fatal": { "$ref": "#/$defs/color" }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "hex": {
+      "type": "string",
+      "description": "An opaque sRGB color in #RRGGBB notation.",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "maxLength": 7
+    },
+    "pair": {
+      "type": "object",
+      "required": ["light", "dark"],
+      "additionalProperties": false,
+      "properties": {
+        "light": { "$ref": "#/$defs/hex" },
+        "dark": { "$ref": "#/$defs/hex" }
+      }
+    },
+    "color": {
+      "oneOf": [
+        { "$ref": "#/$defs/pair" },
+        {
+          "type": "string",
+          "description": "A reference to a color pair in this file's palette.",
+          "pattern": "^\\{palette\\.[A-Za-z][A-Za-z0-9_-]{0,39}\\}$",
+          "examples": ["{palette.accent}"]
+        }
+      ]
+    }
+  }
+}

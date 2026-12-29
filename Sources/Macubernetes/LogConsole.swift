@@ -87,6 +87,7 @@ private struct ConsolePresentation {
 }
 
 struct LogConsole: View {
+    @Environment(\.workspaceTheme) private var workspaceTheme
     @Binding var session: Session
     let doc: ResourceDocument
     let loading, streaming: Bool
@@ -129,7 +130,7 @@ struct LogConsole: View {
         LogFormat(
             dark: dark, timestamps: timestamps, colors: colors,
             size: max(10, min(22, size)), query: doc.logQuery,
-            level: doc.logLevel)
+            level: doc.logLevel, theme: workspaceTheme)
     }
     private var bar: Color { Color(nsColor: format.color(0x20232a, 0xf1f2f5)) }
     private var subdued: Color { Color(nsColor: format.color(0xacb4c2, 0x525865)) }

@@ -66,6 +66,22 @@ import AppKit
     try expect(view.folds == [1, 2] && visualLines() == unfolded - 4, "普通编辑丢失折叠")
     try expect(view.string.utf8.elementsEqual(edited.utf8) && echoed.last == edited, "普通编辑改写了隐藏正文")
     try expect(history.store.canUndo, "普通编辑没有创建撤销记录")
+    let previousSelection = view.selectedRanges
+    let changeCount = echoed.count
+    let custom = try WorkspaceTheme.parse(
+        Data(##"{"version":1,"name":"Test","colors":{"yaml":{"key":{"light":"#006699","dark":"#58CCFF"}}}}"##.utf8),
+        id: "test")
+    view.applyTheme(custom, appearance: "dark")
+    let key = manager.temporaryAttribute(.foregroundColor, atCharacterIndex: 0, effectiveRange: nil) as? NSColor
+    try expect(
+        key == view.palette.syntax[.key] && key != YAMLKind.palette[.key]
+            && view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua,
+        "切换配色没有刷新可见的语法高亮")
+    view.applyTheme(.system, appearance: "system")
+    try expect(
+        echoed.count == changeCount && previousSelection == view.selectedRanges && view.folds == [1, 2]
+            && view.string.utf8.elementsEqual(edited.utf8) && history.store.canUndo,
+        "切换配色修改了草稿、选择、折叠或撤销历史")
     history.store.undo()
     try await indexed()
     try expect(view.string.utf8.elementsEqual(original.utf8) && view.folds == [1, 2], "撤销影响隐藏正文")

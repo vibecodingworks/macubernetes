@@ -29,9 +29,57 @@ enum PodRowAction: CaseIterable {
     }
 }
 
+@MainActor private final class PodCell: NSTableCellView {
+    var theme = WorkspaceTheme.system {
+        didSet { if oldValue != theme { needsDisplay = true } }
+    }
+    var ink = NSColor.labelColor {
+        didSet { if oldValue != ink { applyInk() } }
+    }
+    var states: [String]? {
+        didSet { if oldValue != states { needsDisplay = true } }
+    }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet {
+            applyInk()
+            if states != nil { needsDisplay = true }
+        }
+    }
+
+    private func applyInk() {
+        let color = backgroundStyle == .emphasized ? NSColor.alternateSelectedControlTextColor : ink
+        textField?.textColor = color
+        imageView?.contentTintColor = color
+    }
+
+    // Show each container in spec order. Never draw a partial set that might hide the failing container.
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let states, !states.isEmpty, let field = textField else { return }
+        let start = max(30, ceil(field.intrinsicContentSize.width) + 5)
+        let step = min(10, floor((bounds.width - start) / CGFloat(states.count)))
+        guard step >= 5 else { return }
+        let size = step - 2
+        for (i, state) in states.enumerated() {
+            let rect = NSRect(
+                x: start + CGFloat(i) * step, y: floor((bounds.height - size) / 2),
+                width: size, height: size)
+            let path = NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2)
+            PodHealth(state).ink(in: theme).setFill()
+            path.fill()
+            if backgroundStyle == .emphasized {
+                NSColor.alternateSelectedControlTextColor.setStroke()
+                path.stroke()
+            }
+        }
+    }
+}
+
 /// Bind only visible AppKit cells. A cluster switch replaces the data source in
 /// one step. AppKit selection notifications during a reload never mutate SwiftUI.
 struct PodGrid: NSViewRepresentable {
+    @Environment(\.workspaceTheme) private var theme
     let rows: [Pod]
     let connection: String
     let revision: Date?
@@ -63,7 +111,7 @@ struct PodGrid: NSViewRepresentable {
         table.allowsColumnResizing = true
         table.focusRingType = .none
         table.setAccessibilityLabel("Pods")
-        for label in ["Name", "Namespace", "CPU", "Memory", "Ready", "Status", "Restarts", "Node", "Pod IP", "Age"]
+        for label in ["Name", "Namespace", "Ready", "Status", "Restarts", "CPU", "Memory", "Node", "Pod IP", "Age"]
         {
             let column = NSTableColumn(identifier: .init(label))
             column.title = label
@@ -71,6 +119,9 @@ struct PodGrid: NSViewRepresentable {
             column.sortDescriptorPrototype = NSSortDescriptor(key: label, ascending: true)
             if label == "CPU" { column.headerToolTip = "Pod 各容器的 CPU 用量之和（毫核）" }
             if label == "Memory" { column.headerToolTip = "Pod 各容器的内存用量之和（MiB）" }
+            if label == "Ready" { column.headerToolTip = "就绪容器数 / 普通容器总数，悬停查看各容器状态" }
+            if label == "Status" { column.headerToolTip = "当前状态或具体原因，悬停查看 Pod Phase" }
+            if label == "Restarts" { column.headerToolTip = "普通容器和初始化容器的累计重启次数" }
             table.addTableColumn(column)
         }
         table.dataSource = context.coordinator
@@ -90,6 +141,7 @@ struct PodGrid: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         private var source: [Pod] = [], rows: [Pod] = []
         private var usage = [String: PodUsage]()
+        private var theme = WorkspaceTheme.system
         private var active = "", lastUpdate: Date?, filters = [String](), selected: String?
         private var silent = false
         private var lastWidth: CGFloat = 0
@@ -111,6 +163,12 @@ struct PodGrid: NSViewRepresentable {
             let rowsChanged =
                 switching || filtering || input.revision != lastUpdate || input.rows.count != source.count
             let usageChanged = usage != input.usage
+            let themeChanged = theme != input.theme
+            if themeChanged {
+                theme = input.theme
+                table.backgroundColor = theme.color("workbench.background") ?? .textBackgroundColor
+                table.enclosingScrollView?.backgroundColor = table.backgroundColor
+            }
             let sortKey = table.sortDescriptors.first?.key
             let sortChanged = usageChanged && (sortKey == "CPU" || sortKey == "Memory")
             // NSTableView's floating header overlays the clip view. Zero in document
@@ -119,20 +177,23 @@ struct PodGrid: NSViewRepresentable {
             if switching && !active.isEmpty { positions[active] = max(0, table.visibleRect.minY + top) }
             if abs(input.width - lastWidth) > 1 {
                 lastWidth = input.width
-                let compact = input.width < 670
+                let compact = input.width < 740
                 let spacing = table.intercellSpacing.width
                 var widths: [CGFloat] = [
-                    122, compact ? 84 : 100, 68, 76, 51, compact ? 87 : 115, 0, 0, 0, 0,
+                    compact ? 122 : 146, compact ? 80 : 90, compact ? 54 : 62, 140, 60,
+                    compact ? 52 : 58, compact ? 66 : 70, 0, 0, 0,
                 ]
                 let requiredColumns = widths.count(where: { $0 > 0 })
                 var remaining = input.width - widths.reduce(0, +) - CGFloat(requiredColumns) * spacing - 15
-                // Fit Age, Restarts, Node and Pod IP after the identifying and usage columns.
-                let optional: [(index: Int, width: CGFloat)] = [(9, 67), (6, 64), (7, 112), (8, 102)]
+                // Keep readiness, status and restarts together even with both sidebars open.
+                let optional: [(index: Int, width: CGFloat)] = [(9, 62), (7, 112), (8, 102)]
                 for (index, width) in optional where remaining >= width + spacing {
                     widths[index] = width
                     remaining -= width + spacing
                 }
-                widths[0] += max(0, remaining)
+                let extraStatus = min(64, max(0, remaining - 60))
+                widths[3] += extraStatus
+                widths[0] += max(0, remaining - extraStatus)
                 for (i, col) in table.tableColumns.enumerated() {
                     col.isHidden = widths[i] == 0
                     if !col.isHidden { col.width = widths[i] }
@@ -147,7 +208,7 @@ struct PodGrid: NSViewRepresentable {
                 filters = input.filters
                 reorder(table)
                 if countChanged { table.reloadData() } else { refreshCells(table) }
-            } else if usageChanged {
+            } else if usageChanged || themeChanged {
                 refreshCells(table)
             }
             if rowsChanged || sortChanged || input.selected != selected {
@@ -165,7 +226,7 @@ struct PodGrid: NSViewRepresentable {
             table.enumerateAvailableRowViews { view, row in
                 guard self.rows.indices.contains(row) else { return }
                 for column in 0..<view.numberOfColumns {
-                    if let cell = view.view(atColumn: column) as? NSTableCellView {
+                    if let cell = view.view(atColumn: column) as? PodCell {
                         self.bind(cell, self.rows[row])
                     }
                 }
@@ -191,6 +252,20 @@ struct PodGrid: NSViewRepresentable {
                 return
             }
             let ascending = desc.ascending
+            if key == "Ready" || key == "Status" {
+                // Parse once per Pod, not on each comparison of a large snapshot.
+                if key == "Ready" {
+                    rows = source.map { pod in
+                        let counts = pod.readyCounts
+                        let fraction = counts.map { Double($0.ready) / Double($0.total) } ?? -1
+                        return (pod, (fraction, counts?.total ?? 0))
+                    }.sorted { ascending ? $0.1 < $1.1 : $0.1 > $1.1 }.map(\.0)
+                } else {
+                    rows = source.map { ($0, $0.statusText) }
+                        .sorted { ascending ? $0.1 < $1.1 : $0.1 > $1.1 }.map(\.0)
+                }
+                return
+            }
             if key == "CPU" || key == "Memory" {
                 let cpu = key == "CPU"
                 func sample(_ pod: Pod) -> Double? {
@@ -214,8 +289,6 @@ struct PodGrid: NSViewRepresentable {
                 let b = ascending ? right : left
                 switch key {
                 case "Namespace": return a.namespace < b.namespace
-                case "Ready": return a.ready < b.ready
-                case "Status": return a.phase < b.phase
                 case "Restarts": return a.restarts < b.restarts
                 case "Pod IP": return a.ip < b.ip
                 case "Node": return a.node < b.node
@@ -268,17 +341,30 @@ struct PodGrid: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
             guard let column, rows.indices.contains(row) else { return nil }
             let id = column.identifier
-            let cell: NSTableCellView
-            if let cached = tableView.makeView(withIdentifier: id, owner: self) as? NSTableCellView {
+            let cell: PodCell
+            if let cached = tableView.makeView(withIdentifier: id, owner: self) as? PodCell {
                 cell = cached
             } else {
-                cell = NSTableCellView(frame: NSRect(x: 0, y: 0, width: column.width, height: 25))
+                cell = PodCell(frame: NSRect(x: 0, y: 0, width: column.width, height: 25))
                 cell.identifier = id
                 let field = NSTextField(labelWithString: "")
-                field.font = .systemFont(ofSize: 12.5, weight: .regular)
+                var leading: CGFloat = id.rawValue == "Name" ? 10 : 1
+                switch id.rawValue {
+                case "Ready", "Restarts", "CPU", "Memory", "Age":
+                    field.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+                case "Status":
+                    field.font = .systemFont(ofSize: 12, weight: .medium)
+                    let icon = NSImageView(frame: NSRect(x: 1, y: 5, width: 14, height: 15))
+                    icon.autoresizingMask = [.minYMargin, .maxYMargin]
+                    icon.symbolConfiguration = .init(pointSize: 11.5, weight: .medium)
+                    icon.setAccessibilityElement(false)
+                    cell.addSubview(icon)
+                    cell.imageView = icon
+                    leading = 19
+                default: field.font = .systemFont(ofSize: 12.5, weight: .regular)
+                }
                 field.lineBreakMode = id.rawValue == "Name" ? .byTruncatingMiddle : .byTruncatingTail
                 field.maximumNumberOfLines = 1
-                let leading: CGFloat = id.rawValue == "Name" ? 10 : 1
                 field.frame = NSRect(x: leading, y: 4, width: max(0, column.width - leading - 1), height: 17)
                 field.autoresizingMask = [.width, .minYMargin, .maxYMargin]
                 cell.addSubview(field)
@@ -287,9 +373,10 @@ struct PodGrid: NSViewRepresentable {
             bind(cell, rows[row])
             return cell
         }
-        private func bind(_ cell: NSTableCellView, _ p: Pod) {
+        private func bind(_ cell: PodCell, _ p: Pod) {
             guard let id = cell.identifier, let field = cell.textField else { return }
             var color = NSColor.labelColor
+            var help: String?
             let label: String
             switch id.rawValue {
             case "Namespace": label = p.namespace
@@ -297,12 +384,29 @@ struct PodGrid: NSViewRepresentable {
                 let sample = usage[p.uid]
                 let text = id.rawValue == "CPU" ? sample?.cpuText : sample?.memoryText
                 label = text.flatMap { $0.isEmpty ? nil : $0 } ?? "—"
-                if label == "—" { color = .secondaryLabelColor }
-            case "Ready": label = p.ready
+                if label == "—" {
+                    color = .secondaryLabelColor
+                    help = "暂无此 Pod 的采样"
+                }
+            case "Ready":
+                label = p.ready
+                help = p.readinessHelp
+                cell.theme = theme
+                cell.states = p.containerStates
+                let health = PodHealth(p.statusText)
+                if health.needsAttention { color = health.ink(in: theme) }
             case "Status":
-                label = p.phase
-                color = p.running ? .secondaryLabelColor : .systemOrange
-            case "Restarts": label = String(p.restarts)
+                label = p.statusText
+                let health = PodHealth(label)
+                color = health.ink(in: theme)
+                if field.stringValue != label {
+                    cell.imageView?.image = NSImage(systemSymbolName: health.symbol, accessibilityDescription: nil)
+                }
+                help = p.statusHelp
+            case "Restarts":
+                label = String(p.restarts)
+                color = p.restarts == 0 ? .secondaryLabelColor : PodHealth.unready.ink(in: theme)
+                help = "累计重启 \(p.restarts) 次，含初始化容器"
             case "Pod IP": label = p.ip
             case "Node": label = p.node
             case "Age":
@@ -310,11 +414,10 @@ struct PodGrid: NSViewRepresentable {
                 color = .secondaryLabelColor
             default: label = p.name
             }
-            if field.stringValue != label {
-                field.stringValue = label
-                cell.toolTip = label == "—" && ["CPU", "Memory"].contains(id.rawValue) ? "暂无此 Pod 的采样" : label
-            }
-            if field.textColor != color { field.textColor = color }
+            if field.stringValue != label { field.stringValue = label }
+            let tip = help ?? label
+            if cell.toolTip != tip { cell.toolTip = tip }
+            cell.ink = color
         }
     }
 }

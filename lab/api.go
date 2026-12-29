@@ -51,15 +51,28 @@ func (l *lab) podLocked(id string, i int, rev int64) obj {
 	if i == 0 {
 		restarts = 1 + int((rev-podManifestRevision)%6)
 	}
-	if i == 7 {
-		phase = "Pending"
-		ready = false
-	}
 	img := podImage(app, i)
 	addr := fmt.Sprintf("%s.%d.%d", networkPrefix(id), i/250+1, i%250+2)
 	state := obj{"running": obj{"startedAt": created.Format(time.RFC3339)}}
-	if !ready {
+	// Use absolute indices so large lists only contain one of each example.
+	switch i {
+	case 4: // sync-worker
+		phase, ready = "Succeeded", false
+		state = obj{"terminated": obj{"reason": "Completed", "exitCode": 0}}
+	case 7: // report-worker
+		phase, ready = "Pending", false
 		state = obj{"waiting": obj{"reason": "ContainerCreating"}}
+	case 10, 14: // billing-api failed readiness, event-router is shutting down
+		ready = false
+	case 11: // preview
+		phase, ready = "Pending", false
+		state = obj{"waiting": obj{"reason": "ImagePullBackOff"}}
+	case 17: // audit-worker, matching its BackOff event
+		ready, restarts = false, 8
+		state = obj{"waiting": obj{"reason": "CrashLoopBackOff"}}
+	case 19: // cache
+		phase, ready = "Failed", false
+		state = obj{"terminated": obj{"reason": "OOMKilled", "exitCode": 137}}
 	}
 	containers := []obj{{"name": app, "image": img, "ports": []obj{{"containerPort": 8080}}}}
 	statuses := []obj{{"name": app, "image": img, "ready": ready, "restartCount": restarts, "state": state}}
@@ -86,6 +99,12 @@ func (l *lab) podLocked(id string, i int, rev int64) obj {
 			"conditions":        []obj{{"type": "Ready", "status": map[bool]string{true: "True", false: "False"}[ready]}},
 			"containerStatuses": statuses,
 		},
+	}
+	if phase == "Succeeded" || phase == "Failed" {
+		item["spec"].(obj)["restartPolicy"] = "Never"
+	}
+	if i == 14 {
+		item["metadata"].(obj)["deletionTimestamp"] = l.start.Format(time.RFC3339)
 	}
 	// Only edits change the object's version. The synthetic restart clock
 	// still drives WATCH and current status while a user is editing.

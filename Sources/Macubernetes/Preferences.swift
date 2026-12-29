@@ -12,11 +12,12 @@ let appPreferences: UserDefaults = {
 }()
 
 private enum PreferencesTab: String, CaseIterable {
-    case general, editor, console
+    case general, theme, editor, console
     var id: NSToolbarItem.Identifier { .init(rawValue) }
     var title: String {
         switch self {
         case .general: return "通用"
+        case .theme: return "主题"
         case .editor: return "YAML 编辑器"
         case .console: return "日志控制台"
         }
@@ -24,6 +25,7 @@ private enum PreferencesTab: String, CaseIterable {
     var icon: String {
         switch self {
         case .general: return "gearshape"
+        case .theme: return "paintpalette"
         case .editor: return "text.alignleft"
         case .console: return "terminal"
         }
@@ -31,7 +33,8 @@ private enum PreferencesTab: String, CaseIterable {
     var height: CGFloat {
         switch self {
         case .general: return 181
-        case .editor: return 276
+        case .theme: return 358
+        case .editor: return 400
         case .console: return 288
         }
     }
@@ -98,7 +101,10 @@ private enum PreferencesTab: String, CaseIterable {
         if let tab = PreferencesTab(rawValue: item.itemIdentifier.rawValue) { show(tab) }
     }
     private func show(_ next: PreferencesTab) {
-        let content = NSHostingView(rootView: PreferencesPage(workspace: workspace, tab: next, updater: updater))
+        let content = NSHostingView(
+            rootView: WorkspaceThemeScope { [workspace, updater] in
+                PreferencesPage(workspace: workspace, tab: next, updater: updater)
+            })
         content.sizingOptions = []
         tab = next
         toolbar.selectedItemIdentifier = next.id
@@ -116,7 +122,12 @@ private enum PreferencesTab: String, CaseIterable {
 
     func checkTabs(_ capture: (String, NSView) throws -> Void) async throws {
         guard qaMode else { return }
+        let themes = ThemeStore.shared
+        let original = themes.active
+        defer { themes.choose(original) }
+        try themes.checkFiles()
         for page in PreferencesTab.allCases {
+            if page == .theme { themes.choose(themes.builtins[1]) }
             guard let item = toolbar.items.first(where: { $0.itemIdentifier == page.id }),
                 let action = item.action, NSApp.sendAction(action, to: self, from: item),
                 tab == page, window.title == page.title
@@ -165,6 +176,7 @@ private struct PreferencesPage: View {
                     Text("Lab Alpha 和 Lab Beta 使用临时数据。关闭后会断开这两个实例并清空实验数据。")
                 }
                 if let updater { UpdateSettings(updater: updater) }
+            case .theme: ThemeSettings()
             case .editor:
                 Section {
                     fontPicker($editorSize)
@@ -174,13 +186,7 @@ private struct PreferencesPage: View {
                     }
                     Toggle("自动换行", isOn: $editorWrap)
                 }
-                Section {
-                    Text("metadata:\n" + String(repeating: " ", count: indent == 4 ? 4 : 2) + "name: api-gateway")
-                        .font(.system(size: CGFloat(editorSize), design: .monospaced))
-                        .foregroundStyle(.secondary).lineSpacing(4).padding(.vertical, 4)
-                } footer: {
-                    Text("缩进设置用于输入新行和按 Tab 键，不会重排已有 YAML。")
-                }
+                YAMLThemePicker()
             case .console:
                 Section {
                     Picker("外观", selection: $consoleTheme) {
@@ -215,11 +221,16 @@ private struct UpdateSettings: View {
 
     var body: some View {
         Section {
-            Toggle("自动检查更新", isOn: Binding(
-                get: { checks }, set: { updater.automaticallyChecksForUpdates = $0 }))
-            Toggle("自动下载并安装更新", isOn: Binding(
-                get: { checks && downloads }, set: { updater.automaticallyDownloadsUpdates = $0 }))
-                .disabled(!checks)
+            Toggle(
+                "自动检查更新",
+                isOn: Binding(
+                    get: { checks }, set: { updater.automaticallyChecksForUpdates = $0 }))
+            Toggle(
+                "自动下载并安装更新",
+                isOn: Binding(
+                    get: { checks && downloads }, set: { updater.automaticallyDownloadsUpdates = $0 })
+            )
+            .disabled(!checks)
         } footer: {
             Text("每天从 GitHub 检查一次新版本。自动更新会在后台下载，通常在退出应用时安装。")
         }
