@@ -1,5 +1,27 @@
 # Macubernetes · M3 验收记录
 
+## 0.4.5 · 构建 19
+
+构建源码为 `98ef0647291026188b76b5a45db016bdd62aae09`。从只读挂载的两份 DMG 运行完整自检，Apple Silicon 原生版和 Intel 版（Rosetta）均通过。开发过程中曾遇到 YAML 快捷键失焦和 CRD 返回操作超时。自检在发送 ⌘S 前会重新核对窗口焦点，最终两版均通过实际 AppKit 快捷键和辅助功能操作检查。
+
+| 项目 | 验收结果 |
+| --- | --- |
+| 主窗口 | 检查双击命中区域，排除工具按钮、单击与内容区。另在本机实验窗口向标题栏发送 AppKit 双击事件，核对铺满与恢复原位置和尺寸。 |
+| [Pods](screenshots/m3-build-19/pods.png) | 核对状态、颜色、容器就绪、原因搜索、排序和[需关注筛选](screenshots/m3-build-19/attention.png)。[概览](screenshots/m3-build-19/overview.png)对照快照和命名空间统计，分开显示 Running 和已就绪。 |
+| [主题](screenshots/m3-build-19/theme.png) | 验证四套内置主题、调色板引用、浅深色独立修改、JSON 文件往返、持久化、删除和无效输入拒绝。另在隔离偏好域用两个进程写入和读取自定义主题，核对 YAML 独立选择及配色。参见[主题格式和示例](THEMES.md)。 |
+| [YAML 编辑器](screenshots/m3-build-19/editor.png) | 在[未保存的文档](screenshots/m3-build-19/yaml-themed-draft.png)切换主题，核对原编辑器、正文、选区与折叠。覆盖撤销、⌘S、工具栏保存、冲突保护和跨实例隔离。 |
+| 引擎与 Lab | Go 测试和 `go vet` 通过。另以 Intel 引擎运行 1,000 和 10,000 个 Pod 的模拟快照测试。完整应用自检同时覆盖终端、日志、CRD、连接恢复和写入保护。 |
+| 更新 | 两份磁盘映像均校验 Applications 链接、应用签名和三个可执行文件架构。核对 Sparkle 清单的版本、架构、下载地址、长度及清单和 DMG 的 EdDSA 签名。 |
+
+本轮使用隔离的本机实验集群。未在真实集群、Intel 实机或多显示器上验证，也未在用户现有安装上执行自动升级。应用采用临时签名，未做 Apple 公证。
+
+```text
+fe38e167d5882df48bc0d5029710e0b7eae620afbc9e950b627f4e33c2dc9c4f  Macubernetes-0.4.5-macOS-arm64.dmg
+c2cd46910b2707538b59ccf790823e4c929ad3477d330f60854b1b8356ec68a0  Macubernetes-0.4.5-macOS-x86_64.dmg
+1fbe417f5fb11bc5e76606f9d572d21c794c621971fffb8ec5e758cdfe1ec252  appcast-arm64.xml
+ec23a6f2597eae1a4dc54543e6114da9caa5c6300cd510882855a640da63737e  appcast-x86_64.xml
+```
+
 ## 0.4.4 · 构建 18
 
 构建源码为 `72a72f94f0c09cef54834ade10359d1a103368d5`。Apple Silicon 原生版和 Intel 版（Rosetta）均从只读挂载的 DMG 运行完整自检并通过。初次运行时出现过窗口焦点和 Secret 编辑器等待超时，分别复测通过。未在 Intel 实机或真实集群测试。
