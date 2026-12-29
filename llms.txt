@@ -1,35 +1,44 @@
 # Macubernetes
 
-> Macubernetes is a native Kubernetes (K8s) client for macOS 15 and later, built with SwiftUI and AppKit. Switch clusters by keyboard, compare workload YAML, save YAML and configuration edits in one action, review nodes and metrics, and use terminals and live logs to verify a rollout.
+> Macubernetes 0.4.5 (Build 19) is a native Kubernetes (K8s) client for macOS 15 and later, built with SwiftUI and AppKit. Compare YAML across clusters, save edits in one step, inspect Pod health and follow a rollout with metrics, logs and terminals.
+
+## Current release · 2026-12-29
+
+- [Macubernetes 0.4.5 · Build 19](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.5) includes [Apple Silicon](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.5/Macubernetes-0.4.5-macOS-arm64.dmg) and [Intel](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.5/Macubernetes-0.4.5-macOS-x86_64.dmg) disk images and [SHA-256 checksums](https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.5/SHA256SUMS).
+- [Build 19 validation](https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/docs/ACCEPTANCE-M3.md#045--构建-19) covers the local Lab self-check on Apple Silicon and the Intel build running under Rosetta. The apps are ad hoc signed and have no Apple notarization. Testing did not cover physical Intel hardware, production clusters or an in-place automatic upgrade.
+- [Installation and updates](https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/docs/M3.md#更新应用) explains how to install 0.4.5 manually from 0.4.3 or earlier and configure automatic updates.
 
 ## Native Mac workspace
 
-- [在 Mac 上管理 Kubernetes，一次发布怎么做？](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/) uses the Macubernetes 0.4.2 release and its simulated Lab to walk through a Deployment rollout and a separate ConfigMap preview. It also covers checking Ingress and Service routing on a real cluster.
-- [中文官网](https://vibecodingworks.github.io/macubernetes/) 展示原生 macOS 工作台、多集群快捷切换、工作负载、配置、节点、指标与日志。
+- [在 Mac 上管理 Kubernetes，一次发布怎么做？](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/) uses Macubernetes 0.4.5 and its simulated Lab to demonstrate Deployment and ConfigMap saves. It explains how to verify a real rollout separately. The Lab uses fixed fixtures and does not run a Kubernetes controller.
+- [中文官网](https://vibecodingworks.github.io/macubernetes/) 展示多集群切换、Pod 状态筛选、YAML 编辑、工作区主题、节点、指标与日志。
 - [English website](https://vibecodingworks.github.io/macubernetes/en/) covers the native interface, supported Macs and downloads.
-- [Keyboard shortcuts and navigation](https://vibecodingworks.github.io/macubernetes/en/#native) explains per-cluster namespace selection, in-place editing and terminal targeting.
-- [Try the built-in Lab](https://vibecodingworks.github.io/macubernetes/en/#lab) to rehearse changes without importing a kubeconfig.
+- [Keyboard shortcuts and navigation](https://vibecodingworks.github.io/macubernetes/en/#native) covers cluster switching, namespace selection and terminal targeting. Double-click empty space in the title bar to fill or restore the window, subject to the macOS title bar setting.
+- [Try the built-in Lab](https://vibecodingworks.github.io/macubernetes/en/#lab) by enabling it from the welcome screen or the sidebar menu. It is off by default and provides two simulated clusters without importing a kubeconfig.
+- [Workspace themes](https://vibecodingworks.github.io/macubernetes/en/#themes) include four presets and separate light and dark colors for the workspace, resource states, YAML and logs. The YAML editor can use a different theme. See the [theme format and import/export examples](https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/docs/THEMES.md) and [JSON Schema](https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/docs/theme-v1.schema.json).
 
 ## Common tasks
 
 - [Compare and edit Deployment YAML](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#compare) across clusters using previously loaded snapshots of the same kind.
 - [Edit and save YAML](https://vibecodingworks.github.io/macubernetes/en/#yaml) by pressing ⌘S once. The app validates and saves to the resource bound to that tab.
 - [Change configuration](https://vibecodingworks.github.io/macubernetes/en/#configmap) in a ConfigMap or an eligible Opaque Secret. Save key edits in one action. Secret values stay hidden until requested.
-- [Verify a release](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#verify) with ready replica counts, events, nodes, metrics, logs and terminal commands.
+- [Check Pod health](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#verify) by separating Running from Ready in Overview. Filter failed, unready or unknown Pods and search for reasons such as CrashLoopBackOff or OOMKilled. The inspector shows the Kubernetes phase separately when it differs from the displayed status.
+- [Verify a rollout](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#traffic) with ready replica counts, events, nodes, metrics, logs and terminal commands.
 - [Review Helm releases](https://vibecodingworks.github.io/macubernetes/en/#helm) stored in Secrets and inspect revision history.
 - [Pin custom resources](https://vibecodingworks.github.io/macubernetes/en/#custom-resources) in the sidebar for a specific cluster.
 - [Use local and remote terminals](https://vibecodingworks.github.io/macubernetes/en/#cluster-terminal) with the appropriate Kubernetes permissions. Terminal commands run with the selected identity’s permissions.
 - [Connect through a jump host](https://vibecodingworks.github.io/macubernetes/en/#jump-host) with OpenSSH, a remote API target and TLS name.
 - [Using kubectl](https://vibecodingworks.github.io/macubernetes/en/#kubectl) explains how the client preserves your original kubeconfig and current context.
-- [Check Ingress and Service routing](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#verify) by following the host and path to a backend, then checking ports and selectors against workload labels.
+- [Check Ingress and Service routing](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#traffic) by following the host and path to a backend, then checking ports and selectors against workload labels.
 
-## Release evidence
+## Historical measurements and release evidence
 
-- [Macubernetes 0.4.3 · Build 17](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.3) includes Apple Silicon and Intel disk images and SHA-256 checksums.
 - [0.4.3 验收记录](https://github.com/vibecodingworks/macubernetes/blob/main/docs/ACCEPTANCE-M3.md#043--构建-17) 记录 YAML、ConfigMap 和 Opaque Secret 一次保存的验证。
-- [Macubernetes 0.4.2 · Build 16](https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2) includes Apple Silicon and Intel disk images and SHA-256 checksums.
-- [0.4.2 正式版验收](https://github.com/vibecodingworks/macubernetes/blob/ce7de595a51142ba15b3f1d0f853107200e1bff4/docs/ACCEPTANCE-M3.md#发行安装包) 区分本机 Lab 模拟、真实环境只读检查与双架构安装包验证。
-- [Client memory measurement](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#memory) on an M1 Pro with two simulated clusters of 10,000 Pods each. The combined client physical footprint had a median of 311 MiB over 150 one-second samples. The Lab server was measured separately. Results describe this specific workload.
-- [Raw memory data](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/memory-build-16.csv) reports bytes by process group. For each sample add the app, engines, SSH and other client children, excluding lab_bytes.
+- [0.4.2 正式版验收](https://github.com/vibecodingworks/macubernetes/blob/ce7de595a51142ba15b3f1d0f853107200e1bff4/docs/ACCEPTANCE-M3.md#发行安装包) 区分本机 Lab 模拟、真实环境只读检查与双架构安装包验证。M1 Pro 上 30 次已加载集群切换的 P95 为 98.4 毫秒。
+- [0.4.2 Build 16 client memory measurement](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/#memory) on an M1 Pro with two simulated clusters of 10,000 Pods each. The combined client physical footprint had a median of 311 MiB over 150 one-second samples. The Lab server was measured separately. Results describe this specific workload.
+- [0.4.2 Build 16 raw memory data](https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/memory-build-16.csv) reports bytes by process group. For each sample add the app, engines, SSH and other client children, excluding lab_bytes.
+
+## Guides
+
 - [English guide](https://raw.githubusercontent.com/vibecodingworks/macubernetes/main/README.md) covers installation, editing limits and source builds.
 - [中文指南](https://raw.githubusercontent.com/vibecodingworks/macubernetes/main/README.zh-CN.md) 包含安装试用、配置保存、资源编辑范围与源码构建。

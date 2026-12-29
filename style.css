@@ -84,6 +84,8 @@ h1 { font-size: clamp(3.55rem, 5.42vw, 5.3rem); line-height: 1.08; letter-spacin
 }
 .button:active { transform: scale(.97); }
 .compatibility { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; margin-top: 15px; font-size: .875rem; line-height: 1.5; color: #53647a; }
+.compatibility a { color: var(--blue); font-weight: 600; }
+.compatibility a:hover { text-decoration: underline; }
 .compatibility span { display: inline-flex; align-items: center; }
 .compatibility span+span::before { content: "·"; padding: 0 .6em; font-weight: 600; }
 
@@ -299,7 +301,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .shell .detail-shot img, #large[src*="/node-shell.png"] { background-color: #17191c; }
 .shell .shell-note { margin: 1.2rem var(--padding) var(--padding); font-size: .95rem; }
 .preferences { grid-column: 1/-1; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: center; }
-.preferences-window { width: calc(100% - var(--padding)); aspect-ratio: 536/376; display: grid; place-items: center; margin: var(--padding) 0; }
+.preferences-window { width: calc(100% - var(--padding)); aspect-ratio: 536/488; display: grid; place-items: center; margin: var(--padding) 0; }
 .preferences-window button, .preferences-window img, .detail-shot img { width: 100%; }
 .switcher { flex-wrap: wrap; }
 .download .release-links { font-size: .9rem; color: var(--blue); }
@@ -308,14 +310,17 @@ html:has(dialog[open]) { overflow: hidden; }
   .segmented button { padding-inline: .55rem; }
   .pref-controls button { padding-inline: .52rem; }
 }
+@media (max-width: 1100px) {
+  .segmented { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); max-width: 36rem; margin-inline: auto; border-radius: 18px; }
+  .segmented button { padding-inline: .3rem; }
+}
 @media (max-width: 800px) {
-  .segmented { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); max-width: 32rem; margin-inline: auto; border-radius: 18px; }
   .preferences { grid-template-columns: 1fr; }
   .preferences-window { width: min(536px, calc(100% - var(--padding) * 2)); margin: 0 auto var(--padding); }
 }
 @media (max-width: 480px) {
   .switcher button { padding-inline: .58rem; }
-  .pref-controls button { font-size: .84rem; }
+  .pref-controls button { font-size: .84rem; padding-inline: .45rem; }
 }
 
 /* Product summary and the two-cluster lab */

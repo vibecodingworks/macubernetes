@@ -3,36 +3,38 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>在 Mac 上管理 Kubernetes，一次发布怎么做？ · Macubernetes 0.4.2</title>
-  <meta name="description" content="用 Macubernetes 0.4.2 在两个集群间对比 Deployment，编辑 ConfigMap，预演 YAML 变更，再用节点、指标、日志和终端验证发布。附 M1 Pro 上的客户端内存实测与原始采样。">
+  <title>在 Mac 上管理 Kubernetes，一次发布怎么做？ · Macubernetes 0.4.5</title>
+  <meta name="description" content="用 Macubernetes 0.4.5 对比两个集群的 Deployment，按 ⌘S 保存 YAML，逐键编辑 ConfigMap。从概览筛出需关注的 Pod，再用节点、指标和日志验证发布。附 0.4.2 的 M1 Pro 内存实测。">
   <link rel="canonical" href="https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/">
   <link rel="icon" href="../../assets/Macubernetes-Apple-Helm.png">
-  <link rel="stylesheet" href="../../style.css?v=workspace16">
-  <link rel="stylesheet" href="article.css?v=workspace16">
+  <link rel="stylesheet" href="../../style.css?v=workspace19">
+  <link rel="stylesheet" href="article.css?v=workspace19">
   <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-23">
+  <meta property="article:modified_time" content="2026-12-29">
   <meta property="og:locale" content="zh_CN">
   <meta property="og:site_name" content="Macubernetes">
   <meta property="og:url" content="https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/">
-  <meta property="og:title" content="在 Mac 上管理 Kubernetes，一次发布怎么做？">
-  <meta property="og:description" content="用 Macubernetes 0.4.2 在两个集群间对比 Deployment，编辑 ConfigMap，预演 YAML 变更，再用节点、指标、日志和终端验证发布。附 M1 Pro 上的客户端内存实测与原始采样。">
-  <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-16/share-article.png">
-  <meta property="og:image:alt" content="在 Mac 上管理 Kubernetes，一次发布怎么做？跨集群对比 YAML、预演变更、验证发布。右侧为 Deployment 变更预览。">
+  <meta property="og:title" content="在 Mac 上管理 Kubernetes，一次发布怎么做？ · Macubernetes 0.4.5">
+  <meta property="og:description" content="用 Macubernetes 0.4.5 对比两个集群的 Deployment，按 ⌘S 保存 YAML，逐键编辑 ConfigMap。从概览筛出需关注的 Pod，再用节点、指标和日志验证发布。附 0.4.2 的 M1 Pro 内存实测。">
+  <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-19/share-article.png">
+  <meta property="og:image:alt" content="Macubernetes 0.4.5 发布手记，跨集群对比 YAML、保存变更并检查 Pod 就绪状态。">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="在 Mac 上管理 Kubernetes，一次发布怎么做？">
-  <meta name="twitter:description" content="用 Macubernetes 0.4.2 在两个集群间对比 Deployment，编辑 ConfigMap，预演 YAML 变更，再用节点、指标、日志和终端验证发布。附 M1 Pro 上的客户端内存实测与原始采样。">
-  <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-16/share-article.png">
-  <meta name="twitter:image:alt" content="在 Mac 上管理 Kubernetes，一次发布怎么做？跨集群对比 YAML、预演变更、验证发布。右侧为 Deployment 变更预览。">
+  <meta name="twitter:title" content="在 Mac 上管理 Kubernetes，一次发布怎么做？ · Macubernetes 0.4.5">
+  <meta name="twitter:description" content="用 Macubernetes 0.4.5 对比两个集群的 Deployment，按 ⌘S 保存 YAML，逐键编辑 ConfigMap。从概览筛出需关注的 Pod，再用节点、指标和日志验证发布。附 0.4.2 的 M1 Pro 内存实测。">
+  <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-19/share-article.png">
+  <meta name="twitter:image:alt" content="Macubernetes 0.4.5 发布手记，跨集群对比 YAML、保存变更并检查 Pod 就绪状态。">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "TechArticle",
     "inLanguage": "zh-CN",
     "headline": "在 Mac 上管理 Kubernetes，一次发布怎么做？",
-    "description": "用 Macubernetes 0.4.2 在两个集群间对比 Deployment，编辑 ConfigMap，预演 YAML 变更，再用节点、指标、日志和终端验证发布。附 M1 Pro 上的客户端内存实测与原始采样。",
+    "description": "用 Macubernetes 0.4.5 对比两个集群的 Deployment，按 ⌘S 保存 YAML，逐键编辑 ConfigMap。从概览筛出需关注的 Pod，再用节点、指标和日志验证发布。附 0.4.2 的 M1 Pro 内存实测。",
     "datePublished": "2026-12-23",
-    "dateModified": "2026-12-24",
+    "dateModified": "2026-12-29",
     "mainEntityOfPage": "https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/",
     "author": {
       "@type": "Organization",
@@ -42,24 +44,27 @@
     "about": {
       "@type": "SoftwareApplication",
       "name": "Macubernetes",
-      "softwareVersion": "0.4.2",
+      "softwareVersion": "0.4.5",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS 15+",
       "url": "https://vibecodingworks.github.io/macubernetes/",
-      "releaseNotes": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2"
+      "releaseNotes": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.5"
     },
     "citation": [
+      "https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/docs/ACCEPTANCE-M3.md#045--构建-19",
+      "https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/docs/THEMES.md",
       "https://github.com/vibecodingworks/macubernetes/blob/ce7de595a51142ba15b3f1d0f853107200e1bff4/docs/ACCEPTANCE-M3.md#发行安装包",
-      "https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/Sources/Macubernetes/ReviewDiff.swift#L109-L153",
-      "https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/docs/M3.md#编辑与保存",
+      "https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/Sources/Macubernetes/ReviewDiff.swift#L109-L153",
+      "https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/docs/M3.md#编辑与保存",
       "https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/Sources/Macubernetes/SoakCheck.swift#L29-L97",
       "https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/memory-build-16.csv"
     ],
     "image": [
-      "https://vibecodingworks.github.io/macubernetes/assets/build-16/share-article.png",
-      "https://vibecodingworks.github.io/macubernetes/assets/build-16/deployment-save.png",
-      "https://vibecodingworks.github.io/macubernetes/assets/build-16/configmap-save.png",
-      "https://vibecodingworks.github.io/macubernetes/assets/build-16/nodes.png"
+      "https://vibecodingworks.github.io/macubernetes/assets/build-19/share-article.png",
+      "https://vibecodingworks.github.io/macubernetes/assets/build-19/deployment-save.png",
+      "https://vibecodingworks.github.io/macubernetes/assets/build-19/configmap-data-edit.png",
+      "https://vibecodingworks.github.io/macubernetes/assets/build-19/pod-attention.png",
+      "https://vibecodingworks.github.io/macubernetes/assets/build-19/nodes.png"
     ]
   }
   </script>
@@ -67,19 +72,19 @@
 <body>
   <nav class="nav-inner" aria-label="Macubernetes">
     <a class="brand" href="../../"><img src="../../assets/Macubernetes-Apple-Helm.png" alt="" width="40" height="40">Macubernetes</a>
-    <a href="https://github.com/vibecodingworks/macubernetes/tree/v0.4.2">GitHub</a>
-    <a class="try" href="#lab">试用 0.4.2</a>
+    <a href="https://github.com/vibecodingworks/macubernetes/tree/v0.4.5">GitHub</a>
+    <a class="try" href="#lab">试用 0.4.5</a>
   </nav>
   <main>
     <article>
       <header>
-        <p class="byline">使用手记 <span>·</span> 0.4.2 正式版 <span>·</span> <time datetime="2026-12-24">2026 年 12 月 24 日更新</time></p>
+        <p class="byline">使用手记 <span>·</span> 0.4.5 正式版（Build 19）<span>·</span> <time datetime="2026-12-29">2026 年 12 月 29 日更新</time></p>
         <h1>在 Mac 上管理 Kubernetes，<wbr><span>一次发布怎么做？</span></h1>
-        <p class="intro-text">网关的新镜像在测试集群跑通了。上线时，镜像要换，生产环境的四个副本和区域配置得保留。打开 Macubernetes，在一个原生 Mac 窗口里对照两套环境、预演变更，再验证新版本能不能接到请求。</p>
+        <p class="intro-text">网关的新镜像在测试集群跑通了。上线要换镜像，还要保留生产环境的四个副本和区域配置。我们用 Macubernetes 对比两套 YAML，保存后再看 Pod 就绪情况，最后用一条请求验证流量到了哪里。</p>
       </header>
       <figure class="cover">
-        <a href="../../assets/build-16/deployment-save.png"><img fetchpriority="high" src="../../assets/build-16/deployment-save.png" width="2620" height="1528" alt="Macubernetes 的服务端预演显示 default/api-gateway 副本数将从 4 改成 2，右下角可返回编辑"></a>
-        <figcaption>只打算换镜像，却看到副本数从 4 减到 2？点「返回编辑」。截图来自 0.4.2 正式版的本机实验环境。两个实验集群里的网关默认各有 1 个副本，图中先调到了 4，再预演改到 2。</figcaption>
+        <a href="../../assets/build-19/deployment-save.png"><img fetchpriority="high" src="../../assets/build-19/deployment-save.png" width="1310" height="764" alt="Lab Alpha 的 default/api-gateway 已保存，Deployment YAML 中期望副本数为 2，已就绪副本数为 1"></a>
+        <figcaption>Macubernetes 0.4.5 的本机实验环境里，<code>api-gateway</code> 已显示「已保存」。第 12 行的目标副本数是 2，第 30 行的就绪副本数仍是 1。怎样确认新版本已经接到流量？</figcaption>
       </figure>
 
       <section id="compare">
@@ -87,32 +92,41 @@
         <p>假设测试环境跑两个副本，生产环境跑四个。两边的 Deployment 都叫 <code>api-gateway</code>。这次只需要测试通过的镜像标签。要是连副本数也照搬过去，生产环境的目标副本数就少了一半。</p>
         <p>在 Macubernetes 里，把测试和生产集群分组放进侧栏。按 <kbd>⌘1</kbd>、<kbd>⌘2</kbd> 切换排在前两位的集群。每个集群都记得自己的命名空间选择，从 Deployments 切到 ConfigMaps，也沿用刚才选好的范围。</p>
         <p>切过去有多快？在 M1 Pro 上用 0.4.2 正式版做了 <a href="https://github.com/vibecodingworks/macubernetes/blob/ce7de595a51142ba15b3f1d0f853107200e1bff4/docs/ACCEPTANCE-M3.md#发行安装包">30 次切换测试</a>。从 <kbd>⌘2</kbd> 进入应用事件队列，到捕获目标在线集群的首个完整窗口画面，<strong>P95 为 98.4 毫秒</strong>。测的是切到已有数据的集群，首次联网加载另计。</p>
-        <p>在两个集群里分别打开 <code>default/api-gateway</code> 的 Deployment YAML。点「对比」，按实例名、命名空间、资源名和读取时间选中另一份，勾选「只看变化」。先看 <code>image</code>，再看 <code>replicas</code>。对比用的是<a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/Sources/Macubernetes/ReviewDiff.swift#L109-L153">两边已读取的同类资源快照</a>，未保存的草稿不会混进来。</p>
+        <p>在两个集群里分别打开 <code>default/api-gateway</code> 的 Deployment YAML。点「对比」，按实例名、命名空间、资源名和读取时间选中另一份，勾选「只看变化」。先看 <code>image</code>，再看 <code>replicas</code>。对比用的是<a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/Sources/Macubernetes/ReviewDiff.swift#L109-L153">两边已读取的同类资源快照</a>，未保存的草稿不会混进来。</p>
       </section>
       <figure>
         <div class="chooser" role="group" aria-label="查看工作负载和配置">
           <input type="radio" name="compare-view" id="scope" checked><label for="scope">工作负载</label>
           <input type="radio" name="compare-view" id="keys"><label for="keys">配置键值</label>
-          <input type="radio" name="compare-view" id="region"><label for="region">配置预演</label>
-          <a class="scope" href="../../assets/build-16/deployment-namespace-selection.png"><img loading="lazy" src="../../assets/build-16/deployment-namespace-selection.png" width="2620" height="1528" alt="同时选中两个命名空间，在一张表里核对 Deployment 的就绪副本和镜像"></a>
-          <a class="keys" href="../../assets/build-16/configmap-keys.png"><img loading="lazy" src="../../assets/build-16/configmap-keys.png" width="2620" height="1528" alt="api-gateway-settings 的 region 为 local，受保护的键单独标出"></a>
-          <a class="region" href="../../assets/build-16/configmap-save.png"><img loading="lazy" src="../../assets/build-16/configmap-save.png" width="2620" height="1528" alt="单独预演把 ConfigMap 中的 region 从 local 改成 staging"></a>
+          <input type="radio" name="compare-view" id="region"><label for="region">编辑单键</label>
+          <a class="scope" href="../../assets/build-19/deployment-namespace-selection.png"><img loading="lazy" src="../../assets/build-19/deployment-namespace-selection.png" width="1310" height="764" alt="同时查看 default 和 platform 的 8 个 Deployment，preview 正在更新，已有 2 个副本就绪，目标为 3 个"></a>
+          <a class="keys" href="../../assets/build-19/configmap-keys.png"><img loading="lazy" src="../../assets/build-19/configmap-keys.png" width="1310" height="764" alt="ConfigMap 的数据页显示 region 为 local，两个受保护的键带有锁形图标"></a>
+          <a class="region" href="../../assets/build-19/configmap-data-edit.png"><img loading="lazy" src="../../assets/build-19/configmap-data-edit.png" width="1310" height="764" alt="api-gateway-settings 在原处展开 region 的多行编辑框，顶部显示未保存"></a>
         </div>
-        <figcaption>切换上方选项，分别查看 Deployment 列表、ConfigMap 键值和配置变更预演。点图可放大。</figcaption>
+        <figcaption>切换上方选项，先看两个命名空间中各个工作负载的就绪进度，再查看 ConfigMap 的键值列表和单键编辑框。点图可放大。</figcaption>
       </figure>
 
       <section id="edit">
         <h2>改镜像，光标留在刚找到的那一行</h2>
-        <p>在目标集群的 Deployment 里按 <kbd>⌘F</kbd> 找到 <code>image</code>，核对容器名，直接改镜像标签。按 <kbd>⌘L</kbd> 跳行，点行号旁的箭头<a href="../../assets/build-16/yaml-direct-folded.png">折叠长段落</a>。开始输入时，<a href="https://github.com/vibecodingworks/macubernetes/blob/ce7de595a51142ba15b3f1d0f853107200e1bff4/docs/ACCEPTANCE-M3.md#L3-L13">原生编辑器会保留光标位置</a>。</p>
-        <p>这次发布保留生产环境原有的区域配置。上图的 ConfigMap 是单独的练习。点键旁的铅笔，把 <code>region</code> 从 <code>local</code> 改为 <code>staging</code>，就能预览这一个键的变化。配置和工作负载各自预演、分别确认。</p>
-        <p>输入只改本地草稿。按 <kbd>⌘S</kbd> 发起<a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/docs/M3.md#编辑与保存">服务端预演</a>，检查红绿差异，再看一眼目标集群。确认只剩计划中的改动，输入 <code>default/api-gateway</code>，点「确认保存」。期间即使切到别的集群查配置，草稿也仍然指向原来的对象。</p>
+        <p>在生产集群的 Deployment 中按 <kbd>⌘F</kbd> 找到 <code>image</code>，核对容器名，改成测试通过的镜像标签。按 <kbd>⌘L</kbd> 跳到指定行，点行号旁的箭头可以<a href="../../assets/build-19/yaml-direct-folded.png">折叠长段落</a>。保存前，再核对一次实例名、命名空间和 <code>spec.replicas</code>，确保生产的四个副本保留下来。</p>
+        <p>输入时只改本地草稿。<strong>按 <kbd>⌘S</kbd> 或点「保存」就会提交。</strong>应用在后台请求<a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/docs/M3.md#编辑与保存">服务端校验</a>，通过后直接写入这个标签页绑定的实例和资源。遇到版本冲突，先核对草稿，再重新读取最新资源。</p>
+        <p>区域配置留在原处。想练习单独改一个键，可以在 Lab Alpha 打开 <code>default/api-gateway-settings</code> 的「数据」页，点 <code>region</code> 旁的铅笔，展开上图的多行编辑框。把 <code>local</code> 改成 <code>staging</code>，点一次「保存」，再核对这个键的值。</p>
       </section>
 
       <section id="verify">
         <h2>提交之后，服务接住请求了吗？</h2>
-        <p>在真实集群发布后，回到 Deployments，先看镜像和就绪副本数。如果 Ready 一直停在 <code>3/4</code>，打开 Events 找调度、拉取镜像或健康检查的提示。再看 Nodes，确认哪些节点能接收调度。集群提供 Metrics API 时，Pod Metrics 还能看到各个副本的 CPU 和内存用量。</p>
+        <p>回到 Deployments，先看镜像和就绪副本数。如果 Ready 一直停在 <code>3/4</code>，打开<a href="../../assets/build-19/overview.png">概览（Overview）</a>，分开看 Running 和已就绪的数量。点目标命名空间右侧的「需关注」数字，直接查看故障、未就绪和状态未知的 Pod。</p>
+        <p>在 Pods 表中，悬停在 Ready 上可以逐个查看容器状态。也可以搜 <code>CrashLoopBackOff</code> 或 <code>OOMKilled</code>。选中一行，右侧检查器会在 Status 与 Kubernetes Phase 不同时列出两者。</p>
+      </section>
+      <figure>
+        <a href="../../assets/build-19/pod-attention.png"><img loading="lazy" src="../../assets/build-19/pod-attention.png" width="1310" height="764" alt="Lab Alpha 筛出 4 个需关注的 Pod，audit-worker 的 Phase 是 Running，Status 是 CrashLoopBackOff，Ready 为 0/1"></a>
+        <figcaption>Lab Alpha 的 20 个 Pod 中有 16 个处于 Running，13 个已就绪。这里筛出了 4 个需关注的 Pod。选中的 <code>audit-worker</code> 正在反复重启，右侧显示它已重启 8 次。</figcaption>
+      </figure>
+      <section id="traffic">
+        <h2>从副本状态查到实际请求</h2>
+        <p>在真实集群里，打开 Events 找调度、镜像拉取或健康检查的提示。再看 Nodes，留意标为「暂停调度」的节点。集群提供 Metrics API 时，可以在 Pod Metrics 核对每个副本的 CPU 和内存用量。</p>
         <p>要确认滚动发布是否完成，在目标集群按 <kbd>⌘T</kbd> 打开本机终端。如果本机已安装 kubectl，运行 <code>kubectl -n default rollout status deployment/api-gateway</code> 查看进度。切到另一套环境查 <a href="../../#helm">Helm 发布历史</a>，已打开的终端仍然指向原集群。</p>
-        <p>等四个副本都就绪，给网关发一条带请求 ID 的测试请求。选中新副本，打开 YAML，按 <kbd>⌘J</kbd>。上面是镜像和探针，下面是<a href="../../assets/build-16/pod-workspace.png">实时日志</a>。如果服务会记录请求 ID，就用它搜出刚才那次请求，核对返回码和耗时。选中一条报错，<a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/Sources/Macubernetes/ConsoleChecks.swift#L51-L61">即使新日志到了，选区里的文字也留在原处</a>。</p>
+        <p>等四个副本都就绪，给网关发一条带请求 ID 的测试请求。选中新副本，打开 YAML，按 <kbd>⌘J</kbd>。上面是镜像和探针，下面是<a href="../../assets/build-19/pod-workspace.png">实时日志</a>。如果服务会记录请求 ID，就用它搜出刚才那次请求，核对返回码和耗时。选中一条报错，<a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/Sources/Macubernetes/ConsoleChecks.swift#L51-L61">即使新日志到了，选区里的文字也留在原处</a>。</p>
         <p>如果外部请求返回 502，所有新副本的访问日志里却都找不到这次请求，先沿着入口查。用 Ingress 的域名和路径找到后端 Service，核对端口，再看 Service 的选择器能否匹配新版 Deployment 模板中的标签。两个环境的路由不一样时，也可以把两份 Ingress 的 YAML 打开对比。</p>
       </section>
       <figure>
@@ -120,16 +134,16 @@
           <input type="radio" name="verify-view" id="nodes" checked><label for="nodes">节点</label>
           <input type="radio" name="verify-view" id="usage"><label for="usage">资源用量</label>
           <input type="radio" name="verify-view" id="logs"><label for="logs">实时日志</label>
-          <a class="nodes" href="../../assets/build-16/nodes.png"><img loading="lazy" src="../../assets/build-16/nodes.png" width="2620" height="1528" alt="Nodes 显示节点角色、状态、系统版本和 Pod 数量"></a>
-          <a class="usage" href="../../assets/build-16/metrics.png"><img loading="lazy" src="../../assets/build-16/metrics.png" width="2620" height="1528" alt="Pod Metrics 按 Pod 汇总模拟集群中各容器的 CPU 和内存用量"></a>
-          <a class="logs" href="../../assets/build-16/pod-workspace-dark.png"><img loading="lazy" src="../../assets/build-16/pod-workspace-dark.png" width="2620" height="1528" alt="深色 Mac 窗口中同屏显示镜像和实时容器日志"></a>
+          <a class="nodes" href="../../assets/build-19/nodes.png"><img loading="lazy" src="../../assets/build-19/nodes.png" width="1310" height="764" alt="Lab Alpha 的 5 个节点均为 Ready，其中 tunnel-node-05 已暂停调度，Pod 数量为 0"></a>
+          <a class="usage" href="../../assets/build-19/metrics.png"><img loading="lazy" src="../../assets/build-19/metrics.png" width="1310" height="764" alt="Pod Metrics 显示 api-gateway 的两个容器合计使用 75m CPU 和 96 MiB 内存"></a>
+          <a class="logs" href="../../assets/build-19/pod-workspace-dark.png"><img loading="lazy" src="../../assets/build-19/pod-workspace-dark.png" width="1310" height="764" alt="深色模式下，上半窗显示 api-gateway 的 Pod YAML 和镜像，下半窗显示同一容器的实时请求日志"></a>
         </div>
         <figcaption>从节点状态到服务日志，侧栏和标签页一直在同一个窗口里。资源用量图按 Pod 汇总各容器的 CPU 和内存用量。</figcaption>
       </figure>
 
       <section id="memory">
         <h2>让工作台一直开着，要用多少内存？</h2>
-        <p>编辑器、浏览器和终端都在运行，留给集群客户端的内存自然越省越好。我们在一台 M1 Pro 上，用正式版同时连接两个各有一万个 Pod 的模拟集群，记录了 150 秒。<strong>客户端进程合计的物理内存占用中位数为 311 MiB</strong>，采样中的最大值为 402 MiB。</p>
+        <p>编辑器、浏览器和终端都在运行，留给集群客户端的内存自然越省越好。我们在一台 M1 Pro 上，用 <strong>0.4.2 正式版（Build 16）</strong> 同时连接两个各有一万个 Pod 的模拟集群，记录了 150 秒。<strong>客户端进程合计的物理内存占用中位数为 311 MiB</strong>，采样中的最大值为 402 MiB。</p>
         <details>
           <summary>查看测试条件和 150 条原始记录</summary>
           <p>在 Apple M1 Pro、macOS 27.2.1 上，从只读挂载的 <a href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2">0.4.2 Build 16</a> Apple Silicon DMG 启动内置自检。自检窗口在屏幕外。Lab Alpha 通过本机 SSH 接入，Lab Beta 直连。</p>
@@ -142,15 +156,15 @@
 
       <section id="lab">
         <h2>在自己的 Mac 上试一次</h2>
-        <p>Macubernetes 用 SwiftUI 和 AppKit 做了这套精美的原生界面。切集群响应迅速，滚动表格丝滑。对比两份 YAML 省了来回复制，改一个键省了翻整份配置，核对发布也不用在一排终端里猜哪个连着生产。</p>
-        <p>这是 K8s 驾驶员在 Mac 上最好用的可视化工具，<strong>没有之一。</strong></p>
-        <p>首次打开就有<a href="../../#lab">两个本机实验集群</a>，不用导入 kubeconfig。先试试跨集群对比和变更预演，看到差异后可以直接返回编辑。默认每个集群有 <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/lab/README.md#L1-L3">20 个模拟 Pod</a>，上面的万级规模是自检时单独设置的。<a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.2/lab/README.md#L9">Lab 使用固定样例</a>，可以练习预演和查看界面。实际滚动发布和流量验证需要在自己的环境中完成。</p>
+        <p>实验环境默认关闭。首次启动时点「打开实验环境」，或在左下角的更多菜单里开启。<a href="../../#lab">Lab Alpha 和 Lab Beta</a> 各有 <a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/lab/README.md#L1-L3">20 个模拟 Pod</a>，无需导入 kubeconfig。试着双击标题栏空白处铺满可用屏幕，再按 <kbd>⌘1</kbd>、<kbd>⌘2</kbd> 在两个实例之间切换。</p>
+        <p>在 Lab Alpha 把 <code>default/api-gateway</code> 的 <code>spec.replicas</code> 从 <code>1</code> 改为 <code>2</code>，按 <kbd>⌘S</kbd>，就能复现文章开头的画面。切到 Lab Beta 打开同一个 Deployment，对比两边的值，再回到 Lab Alpha 改回 <code>1</code> 并保存。<a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/lab/README.md#L9">Lab 用固定样例模拟资源</a>，不会调度新 Pod。滚动发布和流量验证需要在真实环境中完成。</p>
+        <p>按 <kbd>⌘,</kbd> 打开<a href="../../assets/build-19/settings-theme.png">「设置 → 主题」</a>，从原生、潮汐、紫藤和松林中选一套。状态、YAML 和日志都能分别调整浅色与深色配色，还可以<a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/docs/THEMES.md">导出主题 JSON</a> 分享给同事。</p>
         <div class="links">
-          <a class="button primary" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-arm64.dmg">Apple Silicon · DMG</a>
-          <a class="button secondary" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/Macubernetes-0.4.2-macOS-x86_64.dmg">Intel · DMG</a>
+          <a class="button primary" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.5/Macubernetes-0.4.5-macOS-arm64.dmg">Apple Silicon · DMG</a>
+          <a class="button secondary" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.5/Macubernetes-0.4.5-macOS-x86_64.dmg">Intel · DMG</a>
         </div>
-        <p class="fine"><a href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.2">0.4.2 发行说明</a>　<a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.2/SHA256SUMS">SHA-256 校验值</a>　<a href="https://github.com/vibecodingworks/macubernetes/blob/ce7de595a51142ba15b3f1d0f853107200e1bff4/docs/ACCEPTANCE-M3.md#发行安装包">正式版验收记录</a></p>
-        <p class="fine">需要 macOS 15 或更高版本。两个版本均采用临时签名，未经 Apple 公证，系统可能阻止打开。Intel 版完成包结构、架构和签名检查，未在 Intel 真机或 Rosetta 下运行。</p>
+        <p class="fine"><a href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.5">0.4.5 发行说明</a>　<a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.5/SHA256SUMS">SHA-256 校验值</a>　<a href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/docs/ACCEPTANCE-M3.md#045--构建-19">Build 19 验收记录</a></p>
+        <p class="fine">需要 macOS 15 或更高版本。两个安装包均采用临时签名，未经 Apple 公证，系统可能阻止打开。Apple Silicon 版原生运行、Intel 版通过 Rosetta 运行，均已通过本机实验环境自检。尚未在 Intel 实机验证。</p>
       </section>
     </article>
   </main>

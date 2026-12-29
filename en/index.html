@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Macubernetes · A fast, native Kubernetes GUI for macOS</title>
-  <meta name="description" content="A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Compare YAML across clusters, save Deployment and ConfigMap edits in one step, and check node health, metrics and logs.">
+  <meta name="description" content="A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Filter Pods by health, compare YAML across clusters, check logs and share custom themes.">
   <meta name="theme-color" content="#f5faff">
   <link rel="canonical" href="https://vibecodingworks.github.io/macubernetes/en/">
   <link rel="alternate" hreflang="zh-CN" href="https://vibecodingworks.github.io/macubernetes/">
@@ -16,20 +16,20 @@
   <meta property="og:site_name" content="Macubernetes">
   <meta property="og:url" content="https://vibecodingworks.github.io/macubernetes/en/">
   <meta property="og:title" content="Macubernetes · A fast, native Kubernetes GUI for macOS">
-  <meta property="og:description" content="A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Compare YAML across clusters, save Deployment and ConfigMap edits in one step, and check node health, metrics and logs.">
+  <meta property="og:description" content="A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Filter Pods by health, compare YAML across clusters, check logs and share custom themes.">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="zh_CN">
-  <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-16/share-en.png">
-  <meta property="og:image:alt" content="Macubernetes on macOS with two clusters, a list of Deployments and a folded YAML section">
+  <meta property="og:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-19/share-en.png">
+  <meta property="og:image:alt" content="Macubernetes Pod status table and the Ocean theme in light and dark modes">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-16/share-en.png">
-  <meta name="twitter:image:alt" content="Macubernetes on macOS with two clusters, a list of Deployments and a folded YAML section">
+  <meta name="twitter:image" content="https://vibecodingworks.github.io/macubernetes/assets/build-19/share-en.png">
+  <meta name="twitter:image:alt" content="Macubernetes Pod status table and the Ocean theme in light and dark modes">
   <link rel="icon" type="image/png" href="../assets/Macubernetes-Apple-Helm.png">
   <link rel="apple-touch-icon" href="../assets/Macubernetes-Apple-Helm.png">
-  <link rel="stylesheet" href="../style.css?v=workspace16">
-  <script src="../site.js?v=save17" defer></script>
+  <link rel="stylesheet" href="../style.css?v=workspace19">
+  <script src="../site.js?v=workspace19" defer></script>
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -40,14 +40,14 @@
       "name": "Macubernetes",
       "url": "https://vibecodingworks.github.io/macubernetes/",
       "sameAs": "https://github.com/vibecodingworks/macubernetes",
-      "description": "A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Compare YAML across clusters, save Deployment and ConfigMap edits in one step, and check node health, metrics and logs.",
+      "description": "A fast, fluid Kubernetes GUI for macOS, built with SwiftUI and AppKit. Filter Pods by health, compare YAML across clusters, check logs and share custom themes.",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS 15+",
-      "softwareVersion": "0.4.3",
-      "downloadUrl": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.3",
-      "releaseNotes": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.3",
+      "softwareVersion": "0.4.5",
+      "downloadUrl": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.5",
+      "releaseNotes": "https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.5",
       "image": "https://vibecodingworks.github.io/macubernetes/assets/Macubernetes-Apple-Helm.png",
-      "screenshot": "https://vibecodingworks.github.io/macubernetes/assets/build-16/deployments.png"
+      "screenshot": "https://vibecodingworks.github.io/macubernetes/assets/build-19/online.png"
     },
     {
       "@type": "FAQPage",
@@ -62,7 +62,7 @@
           "name": "Is Macubernetes a native macOS app?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. Macubernetes uses SwiftUI and AppKit. Press ⌘1 through ⌘9 to switch clusters. The YAML editor keeps the cursor in place as you start typing. The sidebar, lists and editor follow your Mac’s appearance, and the log console has a separate theme."
+            "text": "Yes. Macubernetes uses SwiftUI and AppKit. Press ⌘1 through ⌘9 to switch clusters. The YAML editor keeps the cursor in place as you start typing. Choose a workspace theme and set a separate color scheme for YAML. The app, editor and log console can each follow the system or use a light or dark appearance."
           }
         },
         {
@@ -152,7 +152,7 @@
           "name": "Which Macs are supported, and why might macOS block the app?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Macubernetes 0.4.3 (build 17) requires macOS 15 or later. Check your chip in About This Mac, then choose the Apple Silicon or Intel download. Both builds use ad hoc signing without a Developer ID signature or Apple notarization. macOS may block them. See the release notes for validation results by architecture."
+            "text": "Macubernetes 0.4.5 (build 19) requires macOS 15 or later. Check your chip in About This Mac, then choose the Apple Silicon or Intel download. Both builds use ad hoc signing without a Developer ID signature or Apple notarization. macOS may block them. See the release notes for validation results by architecture."
           }
         }
       ]
@@ -174,6 +174,12 @@
     </symbol>
     <symbol id="cube" viewBox="0 0 24 24">
       <path d="m12 2 9 5v10l-9 5-9-5V7l9-5Zm0 20V12L3 7m9 5 9-5M7.5 4.5l9 5"></path>
+    </symbol>
+    <symbol id="health" viewBox="0 0 24 24">
+      <path d="M10 3a9 9 0 1 0 11 11H10Z M14 2v8h8a9 9 0 0 0-8-8Z"></path>
+    </symbol>
+    <symbol id="pods" viewBox="0 0 24 24">
+      <path d="m12 2 9 5v10l-9 5-9-5V7Z"></path><path d="m8 12 3 3 5-6"></path>
     </symbol>
     <symbol id="servers" viewBox="0 0 24 24">
       <rect x="2" y="3.5" width="20" height="7" rx="2"></rect><rect x="2" y="13.5" width="20" height="7" rx="2"></rect><path d="M6 7h.2M6 17h.2M16 7h2m-2 10h2"></path>
@@ -234,39 +240,49 @@
           <a class="button primary" href="#download"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg><span>Download for Mac</span></a>
           <a class="button secondary" href="https://github.com/vibecodingworks/macubernetes" rel="noopener noreferrer" target="_blank"><svg class="icon" aria-hidden="true"><use href="#github"></use></svg>GitHub</a>
         </div>
-        <p class="compatibility"><span>Apple Silicon / Intel</span><span>macOS 15+</span></p>
+        <p class="compatibility"><span><a href="#whats-new">v0.4.5</a></span><span>Apple Silicon / Intel</span><span>macOS 15+</span></p>
       </div>
       <figure class="gallery" id="preview" aria-label="App screenshots">
         <div class="sky" aria-hidden="true"></div>
         <div class="screens">
-          <button type="button" class="app-window enlarge" data-view="workloads">
-            <img src="../assets/build-17/deployments.png" width="1310" height="764" alt="Cluster sidebar and Deployments with ready replicas, status and images" fetchpriority="high">
+          <button type="button" class="app-window enlarge" data-view="pods">
+            <img src="../assets/build-19/online.png" width="1310" height="764" alt="Pod status icons, readiness per container and the Needs Attention filter" fetchpriority="high">
+            <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
+          </button>
+          <button type="button" class="app-window enlarge" data-view="overview" hidden="hidden">
+            <img src="../assets/build-19/overview.png" width="1310" height="764" alt="Pod health distribution and attention counts for each namespace" loading="lazy">
+            <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
+          </button>
+          <button type="button" class="app-window enlarge" data-view="workloads" hidden="hidden">
+            <img src="../assets/build-19/deployments.png" width="1310" height="764" alt="Cluster sidebar and Deployments with ready replicas, status and images" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="yaml" hidden="hidden">
-            <img src="../assets/build-17/deployment-edit.png" width="1310" height="764" alt="Editing the replica count in the native Deployment YAML editor" loading="lazy">
+            <img src="../assets/build-19/yaml-themed-draft.png" width="1310" height="764" alt="An unsaved Deployment YAML draft with folded lines and syntax highlighting in Ocean" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="config" hidden="hidden">
-            <img src="../assets/build-17/configmap-keys.png" width="1310" height="764" alt="ConfigMap keys with text previews and protected entries" loading="lazy">
+            <img src="../assets/build-19/configmap-keys.png" width="1310" height="764" alt="ConfigMap keys with text previews and protected entries" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="nodes" hidden="hidden">
-            <img src="../assets/build-16/nodes.png" width="1310" height="764" alt="Nodes with roles, status, OS versions and Pod counts" loading="lazy">
+            <img src="../assets/build-19/nodes.png" width="1310" height="764" alt="Nodes with roles, status, OS versions and Pod counts" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="metrics" hidden="hidden">
-            <img src="../assets/build-16/metrics.png" width="1310" height="764" alt="Simulated CPU and memory usage with sampling times" loading="lazy">
+            <img src="../assets/build-19/metrics.png" width="1310" height="764" alt="Simulated CPU and memory usage with sampling times" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
           <button type="button" class="app-window enlarge" data-view="dark" hidden="hidden">
-            <img src="../assets/build-16/pod-workspace-dark.png" width="1310" height="764" alt="Container image and live logs together in dark mode" loading="lazy">
+            <img src="../assets/build-19/pod-workspace-dark.png" width="1310" height="764" alt="Container image and live logs together in dark mode" loading="lazy">
             <i class="lights" aria-hidden="true"></i><span class="expand"><svg class="icon" aria-hidden="true"><use href="#zoom-icon"></use></svg></span>
           </button>
         </div>
         <figcaption>
           <div class="segmented" role="group" aria-label="Choose a screenshot" hidden="hidden">
-            <button type="button" data-shot="workloads" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#cube"></use></svg><span>Workloads</span></button>
+            <button type="button" data-shot="pods" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#pods"></use></svg><span>Pods</span></button>
+            <button type="button" data-shot="overview" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#health"></use></svg><span>Overview</span></button>
+            <button type="button" data-shot="workloads" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#cube"></use></svg><span>Workloads</span></button>
             <button type="button" data-shot="yaml" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#split"></use></svg><span>YAML</span></button>
             <button type="button" data-shot="config" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#folder"></use></svg><span>Config</span></button>
             <button type="button" data-shot="nodes" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#servers"></use></svg><span>Nodes</span></button>
@@ -274,8 +290,10 @@
             <button type="button" data-shot="dark" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#moon"></use></svg><span>Logs</span></button>
           </div>
           <div class="captions" aria-live="polite" aria-atomic="true">
-            <p data-caption="workloads">Switch clusters, select namespaces and check images and ready replicas in one table.</p>
-            <p data-caption="yaml" hidden="hidden">Edit YAML in place and press ⌘S once to validate and save.</p>
+            <p data-caption="pods">Scan container readiness and restart counts. Choose Needs Attention to isolate unready, failed or unknown Pods.</p>
+            <p data-caption="overview" hidden="hidden">Compare running and ready Pods. Select an alert count to see which Pods need attention in that namespace.</p>
+            <p data-caption="workloads" hidden="hidden">Switch clusters, select namespaces and check images and ready replicas in one table.</p>
+            <p data-caption="yaml" hidden="hidden">Choose a theme just for YAML. Switching colors preserves your draft, folds and undo history.</p>
             <p data-caption="config" hidden="hidden">Click the pencil to edit a multiline ConfigMap value without losing sight of the other keys.</p>
             <p data-caption="nodes" hidden="hidden">Check readiness, scheduling, node roles, versions and the distribution of Pods.</p>
             <p data-caption="metrics" hidden="hidden">Review CPU and memory use by namespace on clusters with the Metrics API.</p>
@@ -287,7 +305,7 @@
     <section class="features" id="features" aria-label="Features">
       <section id="native" class="native" aria-labelledby="native-title">
         <h2 id="native-title">From one cluster to the next, at Mac speed</h2>
-        <p class="native-intro">Built with SwiftUI and AppKit, Macubernetes brings a native sidebar, crisp tables and a folding YAML editor to your Mac. Light and dark appearances follow the system.</p>
+        <p class="native-intro">Built with SwiftUI and AppKit, Macubernetes brings a native sidebar, crisp tables and a folding YAML editor to your Mac. Double-click the title bar to fill the desktop or restore the window.</p>
         <div class="native-grid">
           <div>
             <div class="keys"><kbd>⌘1</kbd> <kbd>⌘2</kbd></div>
@@ -323,15 +341,15 @@
               <button type="button" data-rollout="editor" aria-pressed="true">Edit</button>
               <button type="button" data-rollout="saved" aria-pressed="false">Saved</button>
             </div>
-            <a class="read-note" href="https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/" hreflang="zh-CN">Read the 0.4.2 field note (Chinese) →</a>
+            <a class="read-note" href="https://vibecodingworks.github.io/macubernetes/notes/kubernetes-rollout-on-mac/" hreflang="zh-CN">Read the 0.4.5 rollout guide (Chinese) →</a>
           </div>
           <div class="rollout-window">
             <button type="button" class="app-window enlarge" data-rollout-view="saved" hidden="hidden">
-              <img src="../assets/build-17/deployment-save.png" width="1310" height="764" alt="The original Deployment YAML tab after saving" loading="lazy">
+              <img src="../assets/build-19/deployment-save.png" width="1310" height="764" alt="The original Deployment YAML tab after saving" loading="lazy">
               <i class="lights" aria-hidden="true"></i>
             </button>
             <button type="button" class="app-window enlarge" data-rollout-view="editor">
-              <img src="../assets/build-17/deployment-edit.png" width="1310" height="764" alt="Replica count and image in the api-gateway Deployment tab" loading="lazy">
+              <img src="../assets/build-19/deployment-edit.png" width="1310" height="764" alt="Replica count and image in the api-gateway Deployment tab" loading="lazy">
               <i class="lights" aria-hidden="true"></i>
             </button>
           </div>
@@ -347,10 +365,10 @@
             </div>
           </div>
           <button type="button" class="enlarge detail-shot" data-edit-view="editor">
-            <img loading="lazy" src="../assets/build-17/configmap-keys.png" width="1310" height="764" alt="The region key in api-gateway-settings">
+            <img loading="lazy" src="../assets/build-19/configmap-keys.png" width="1310" height="764" alt="The region key in api-gateway-settings">
           </button>
           <button type="button" class="enlarge detail-shot" data-edit-view="value" hidden="hidden">
-            <img loading="lazy" src="../assets/build-17/configmap-data-edit.png" width="1310" height="764" alt="Editing a multiline value in the ConfigMap key list">
+            <img loading="lazy" src="../assets/build-19/configmap-data-edit.png" width="1310" height="764" alt="Editing a multiline value in the ConfigMap key list">
           </button>
         </article>
         <article class="feature shell" id="cluster-terminal">
@@ -360,7 +378,7 @@
             <p>Use ⌘T for local zsh and your own kubectl. Open a container shell, node SSH or a Linux node shell in a workspace tab.</p>
           </div>
           <button type="button" class="enlarge detail-shot">
-            <img loading="lazy" src="../assets/build-16/node-shell.png" width="1310" height="764" alt="A simulated Lab node shell in a workspace tab">
+            <img loading="lazy" src="../assets/build-19/node-shell.png" width="1310" height="764" alt="A simulated Lab node shell in a workspace tab">
           </button>
           <p class="shell-note">Linux node shells use privileged debug Pods and require cluster permission. Terminal commands use your current identity’s permissions.</p>
         </article>
@@ -371,7 +389,7 @@
             <p>Find a release by name and check its namespace, status and revision history. Supports Helm releases stored in Secrets.</p>
           </div>
           <button type="button" class="enlarge detail-shot">
-            <img loading="lazy" src="../assets/build-16/helm.png" width="1310" height="764" alt="Helm releases demo and ingress with namespaces, revisions and status">
+            <img loading="lazy" src="../assets/build-19/helm.png" width="1310" height="764" alt="Helm releases demo and ingress with namespaces, revisions and status">
           </button>
         </article>
         <article class="feature extensions" id="custom-resources">
@@ -381,7 +399,7 @@
             <p>Pin a custom resource from its definition or instance list. Each cluster gets its own shortcuts under Extensions.</p>
           </div>
           <button type="button" class="enlarge detail-shot">
-            <img loading="lazy" src="../assets/build-16/crd-widget-instances.png" width="1310" height="764" alt="Widget custom resource instances and the pin button">
+            <img loading="lazy" src="../assets/build-19/crd-widget-instances.png" width="1310" height="764" alt="Widget instances with the resource pinned under Extensions">
           </button>
         </article>
         <article class="feature tunnel" id="ssh">
@@ -391,7 +409,7 @@
             <p>Connect directly or use a jump host via OpenSSH. TLS still verifies the original API server’s identity.</p>
           </div>
           <button type="button" class="enlarge setting-shot">
-            <img loading="lazy" src="../assets/build-16/settings.png" width="608" height="756" alt="SSH tunnel settings for the jump host, user, port and remote destination">
+            <img loading="lazy" src="../assets/build-19/settings.png" width="608" height="756" alt="SSH tunnel settings for the jump host, user, port and remote destination">
           </button>
         </article>
         <article class="feature config" id="kubeconfig">
@@ -405,26 +423,29 @@
             </div>
           </div>
           <button type="button" class="enlarge setting-shot" data-import-view="paste" hidden="hidden">
-            <img loading="lazy" src="../assets/build-16/add.png" width="608" height="618" alt="Paste a kubeconfig or import a local file in Add Cluster">
+            <img loading="lazy" src="../assets/build-19/add.png" width="608" height="618" alt="Paste a kubeconfig or import a local file in Add Cluster">
           </button>
           <button type="button" class="enlarge setting-shot" data-import-view="loaded">
-            <img loading="lazy" src="../assets/build-16/add-imported.png" width="608" height="635" alt="Select tunnel-lab from two imported contexts and review the server, user and namespace">
+            <img loading="lazy" src="../assets/build-19/add-imported.png" width="608" height="635" alt="Select tunnel-lab from two imported contexts and review the server, user and namespace">
           </button>
         </article>
-        <article class="feature preferences">
+        <article class="feature preferences" id="themes">
           <div class="feature-copy">
-            <h2>Make the workspace yours</h2>
-            <p>Press ⌘, to change the app theme, YAML indentation or log colors and timestamps.</p>
+            <h2>Customize and share a theme</h2>
+            <p>Press ⌘, and start with a built-in theme. Pick light and dark colors for the workspace, resource status, YAML and logs. Share a file or paste JSON to preview a theme.</p>
             <div class="switcher pref-controls" role="group" aria-label="Settings categories" hidden="hidden">
               <button type="button" data-pref="general" aria-pressed="false">General</button>
-              <button type="button" data-pref="editor" aria-pressed="true">YAML</button>
+              <button type="button" data-pref="theme" aria-pressed="true">Themes</button>
+              <button type="button" data-pref="editor" aria-pressed="false">YAML</button>
               <button type="button" data-pref="console" aria-pressed="false">Logs</button>
             </div>
+            <a class="read-note" href="https://github.com/vibecodingworks/macubernetes/blob/v0.4.5/docs/THEMES.md" hreflang="zh-CN">Theme format and examples (Chinese) →</a>
           </div>
           <div class="preferences-window">
-            <button type="button" class="enlarge" data-pref-view="general" hidden="hidden"><img src="../assets/build-16/settings-general.png" width="536" height="269" loading="lazy" alt="General settings for appearance and the local lab"></button>
-            <button type="button" class="enlarge" data-pref-view="editor"><img src="../assets/build-16/settings-editor.png" width="536" height="364" loading="lazy" alt="YAML font size, indentation and line wrapping"></button>
-            <button type="button" class="enlarge" data-pref-view="console" hidden="hidden"><img src="../assets/build-16/settings-console.png" width="536" height="376" loading="lazy" alt="Log appearance, font size, colors, timestamps and wrapping"></button>
+            <button type="button" class="enlarge" data-pref-view="general" hidden="hidden"><img src="../assets/build-19/settings-general.png" width="536" height="269" loading="lazy" alt="General settings for appearance and the local lab"></button>
+            <button type="button" class="enlarge" data-pref-view="theme"><img src="../assets/build-19/settings-theme.png" width="536" height="446" loading="lazy" alt="Ocean theme previews in light and dark modes with import and export options"></button>
+            <button type="button" class="enlarge" data-pref-view="editor" hidden="hidden"><img src="../assets/build-19/settings-editor.png" width="536" height="488" loading="lazy" alt="YAML theme, font size, indentation and syntax preview"></button>
+            <button type="button" class="enlarge" data-pref-view="console" hidden="hidden"><img src="../assets/build-19/settings-console.png" width="536" height="376" loading="lazy" alt="Log appearance, font size, colors, timestamps and wrapping"></button>
           </div>
         </article>
       </div>
@@ -452,7 +473,7 @@
       <div>
         <details id="native-ui">
           <summary>Is Macubernetes a native macOS app?</summary>
-          <p>Yes. Macubernetes uses SwiftUI and AppKit. Press ⌘1 through ⌘9 to switch clusters. The YAML editor keeps the cursor in place as you start typing. The sidebar, lists and editor follow your Mac’s appearance, and the log console has a separate theme.</p>
+          <p>Yes. Macubernetes uses SwiftUI and AppKit. Press ⌘1 through ⌘9 to switch clusters. The YAML editor keeps the cursor in place as you start typing. Choose a workspace theme and set a separate color scheme for YAML. The app, editor and log console can each follow the system or use a light or dark appearance.</p>
         </details>
         <details id="client">
           <summary>What can I do with Macubernetes?</summary>
@@ -492,7 +513,7 @@
         </details>
         <details id="requirements">
           <summary>Which Macs are supported, and why might macOS block the app?</summary>
-          <p>Macubernetes 0.4.3 (build 17) requires macOS 15 or later. Check your chip in About This Mac, then choose the Apple Silicon or Intel download. Both builds use ad hoc signing without a Developer ID signature or Apple notarization. macOS may block them. See the release notes for validation results by architecture.</p>
+          <p>Macubernetes 0.4.5 (build 19) requires macOS 15 or later. Check your chip in About This Mac, then choose the Apple Silicon or Intel download. Both builds use ad hoc signing without a Developer ID signature or Apple notarization. macOS may block them. See the release notes for validation results by architecture.</p>
         </details>
       </div>
     </section>
@@ -501,17 +522,18 @@
       <h2 id="download-title">Try it on your Mac</h2>
       <p>Explore two built-in lab clusters without connecting to your own.</p>
       <div class="actions">
-        <a class="button primary" data-download-arch="arm64" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/Macubernetes-0.4.3-macOS-arm64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Apple Silicon · DMG</a>
-        <a class="button secondary" data-download-arch="x86_64" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/Macubernetes-0.4.3-macOS-x86_64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Intel · DMG</a>
+        <a class="button primary" data-download-arch="arm64" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.5/Macubernetes-0.4.5-macOS-arm64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Apple Silicon · DMG</a>
+        <a class="button secondary" data-download-arch="x86_64" href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.5/Macubernetes-0.4.5-macOS-x86_64.dmg"><svg class="icon" aria-hidden="true"><use href="#apple"></use></svg>Intel · DMG</a>
       </div>
-      <p class="note"><span id="download-prerelease" hidden="hidden">Pre-release · </span><span>0.4.3 (build 17) · Requires macOS 15 or later.</span></p>
-      <p class="release-links"><a id="release-notes" data-release-tag="v0.4.3" href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.3">Release notes</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.3/SHA256SUMS">0.4.3 SHA-256 checksums</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/docs/ACCEPTANCE-M3.md#043--构建-17" hreflang="zh-CN">0.4.3 test results (Chinese)</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.md#build-from-source" hreflang="en">Build from source</a></p>
+      <p class="note"><span id="download-prerelease" hidden="hidden">Pre-release · </span><span>0.4.5 (build 19) · Requires macOS 15 or later.</span></p>
+      <p class="release-links"><a id="release-notes" data-release-tag="v0.4.5" href="https://github.com/vibecodingworks/macubernetes/releases/tag/v0.4.5">Release notes</a> · <a href="https://github.com/vibecodingworks/macubernetes/releases/download/v0.4.5/SHA256SUMS">0.4.5 SHA-256 checksums</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/docs/ACCEPTANCE-M3.md#045--构建-19" hreflang="zh-CN">0.4.5 test results (Chinese)</a> · <a href="https://github.com/vibecodingworks/macubernetes/blob/main/README.md#build-from-source" hreflang="en">Build from source</a></p>
       <div class="release-summary" id="whats-new">
-        <h3>What’s new in 0.4.3</h3>
+        <h3>What’s new in 0.4.5</h3>
         <ul>
-          <li>Save supported YAML edits in one step with ⌘S or Save. The tab stays on the original resource.</li>
-          <li>Save key edits in a ConfigMap or eligible Opaque Secret with one click. Creating or deleting a whole Secret still requires confirmation.</li>
-          <li>Save checks still protect the target, version and restricted fields. An uncertain result can be checked without sending the write again.</li>
+          <li>Choose one of four workspace themes, customize light and dark colors and share the result as JSON. YAML can use its own theme.</li>
+          <li>See container readiness and failure reasons in the Pods list. Open a namespace’s alerts directly from Overview.</li>
+          <li>Double-click the title bar to fill the desktop, then double-click again to restore the window. The macOS minimize and do-nothing settings are respected.</li>
+          <li>On 0.4.4, choose Check for Updates from the Macubernetes menu. If you use an older version, install this release manually once.</li>
         </ul>
       </div>
     </section>
